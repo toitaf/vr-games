@@ -5,7 +5,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>VR GAME CENTER</title>
+
 <style>
+* {
+  box-sizing: border-box;
+}
 body {
   background: #101426;
   color: white;
@@ -17,47 +21,164 @@ h1 {
   color: #67e8f9;
   font-size: 36px;
 }
-.games {
+#status {
+  color: #67e8f9;
+  margin: 20px;
+}
+#games {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: 15px;
-  max-width: 800px;
+  max-width: 1000px;
   margin: auto;
 }
-a {
+.game {
   display: block;
-  background: linear-gradient(135deg,#4338ca,#0369a1);
+  background: linear-gradient(135deg, #4338ca, #0369a1);
   color: white;
   text-decoration: none;
-  padding: 25px 10px;
+  padding: 25px 15px;
   border-radius: 15px;
   font-size: 22px;
   font-weight: bold;
+  overflow-wrap: anywhere;
 }
-a:hover {
+.game:hover {
   background: #0891b2;
+}
+.icon {
+  font-size: 42px;
+  margin-bottom: 10px;
+}
+.play {
+  background: #ffffff25;
+  border-radius: 8px;
+  padding: 10px;
+  margin-top: 15px;
+  font-size: 15px;
+}
+button {
+  background: #334155;
+  color: white;
+  border: none;
+  padding: 12px 25px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 16px;
+  margin: 25px;
+}
+footer {
+  color: #94a3b8;
+  margin-top: 30px;
 }
 </style>
 </head>
+
 <body>
 
 <h1>🎮 VR GAME CENTER</h1>
 <p>遊びたいゲームを選んでください</p>
 
-<div class="games">
-  <a href="game01.html">🎮 GAME 01</a>
-  <a href="game02.html">👾 GAME 02</a>
-  <a href="game03.html">🚀 GAME 03</a>
-  <a href="game04.html">🎈 GAME 04</a>
-  <a href="game05.html">🏆 GAME 05</a>
-  <a href="game06.html">🎮 GAME 06</a>
-  <a href="game07.html">👾 GAME 07</a>
-  <a href="game08.html">🚀 GAME 08</a>
-  <a href="game09.html">🎈 GAME 09</a>
-  <a href="game10.html">🏆 GAME 10</a>
-</div>
+<div id="status">ゲームを読み込み中...</div>
+<div id="games"></div>
 
-<p>META QUEST 2 / 3 / 3S</p>
+<button onclick="loadGames()">🔄 ゲーム一覧を更新</button>
 
+<footer>META QUEST 2 / 3 / 3S</footer>
+
+<script>
+
+async function loadGames() {
+
+  const container = document.getElementById("games");
+  const status = document.getElementById("status");
+
+  status.textContent = "ゲームを読み込み中...";
+
+  try {
+
+    const owner = location.hostname.split(".")[0];
+    const repo = location.pathname.split("/")[1];
+
+    const api =
+      `https://api.github.com/repos/${owner}/${repo}/contents`;
+
+    const response = await fetch(api, {
+      cache: "no-store"
+    });
+
+    if (!response.ok) {
+      throw new Error("取得できませんでした");
+    }
+
+    const files = await response.json();
+
+    const games = files.filter(file =>
+      file.type === "file" &&
+      file.name.toLowerCase().endsWith(".html") &&
+      file.name.toLowerCase() !== "index.html"
+    );
+
+    // 以前の表示順を保存
+    const storageKey = `vr-order-${owner}-${repo}`;
+    const previousOrder =
+      JSON.parse(localStorage.getItem(storageKey) || "[]");
+
+    const names = games.map(file => file.name);
+
+    const order = previousOrder.filter(name =>
+      names.includes(name)
+    );
+
+    names.forEach(name => {
+      if (!order.includes(name)) {
+        order.push(name);
+      }
+    });
+
+    localStorage.setItem(storageKey, JSON.stringify(order));
+
+    container.replaceChildren();
+
+    const icons = ["🎮", "👾", "🚀", "🎈", "🏆", "💎"];
+
+    order.forEach((name, i) => {
+
+      const link = document.createElement("a");
+      link.className = "game";
+      link.href = "./" + encodeURIComponent(name);
+
+      const icon = document.createElement("div");
+      icon.className = "icon";
+      icon.textContent = icons[i % icons.length];
+
+      const title = document.createElement("div");
+      title.textContent = name.replace(/\.html$/i, "");
+
+      const play = document.createElement("div");
+      play.className = "play";
+      play.textContent = "▶ PLAY VR";
+
+      link.append(icon, title, play);
+      container.appendChild(link);
+
+    });
+
+    status.textContent = games.length + " GAMES AVAILABLE";
+
+    if (games.length === 0) {
+      status.textContent = "まだゲームが登録されていません";
+    }
+
+  } catch (error) {
+    status.textContent =
+      "ゲーム一覧を取得できませんでした。時間をおいて更新してください。";
+  }
+
+}
+
+loadGames();
+
+</script>
 </body>
 </html>
