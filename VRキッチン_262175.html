@@ -1,0 +1,1593 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>VRハイスピード・キッチン - WebXR & 強制終了対応</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@700;900&display=swap');
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    body, html {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'M PLUS Rounded 1c', sans-serif;
+      background-color: #111827;
+      touch-action: none;
+    }
+
+    #game-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      position: fixed;
+      top: 0;
+      left: 0;
+      z-index: 1;
+    }
+
+    #slice-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      position: fixed;
+      top: 0;
+      left: 0;
+      z-index: 2;
+      pointer-events: none;
+    }
+
+    #ui-layer {
+      position: fixed;
+      inset: 0;
+      z-index: 10;
+      pointer-events: none;
+    }
+
+    .interactive {
+      pointer-events: auto;
+    }
+
+    /* 強制終了ボタンのパルスアニメーション */
+    @keyframes danger-pulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+      50% { box-shadow: 0 0 0 10px rgba(239, 68, 68, 0); }
+    }
+    .btn-force-quit {
+      animation: danger-pulse 2s infinite;
+    }
+
+    /* スコアポップアップ演出 */
+    @keyframes float-up {
+      0% { transform: translate(-50%, 0) scale(0.8); opacity: 1; }
+      100% { transform: translate(-50%, -70px) scale(1.2); opacity: 0; }
+    }
+    .floating-text {
+      position: fixed;
+      z-index: 15;
+      font-weight: 900;
+      text-shadow: 0 3px 6px rgba(0, 0, 0, 0.8);
+      pointer-events: none;
+      animation: float-up 0.9s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 3Dゲームキャンバス -->
+  <canvas id="game-canvas"></canvas>
+  <!-- 斬撃トレイル用2Dキャンバス -->
+  <canvas id="slice-canvas"></canvas>
+
+  <!-- UIオーバーレイ -->
+  <div id="ui-layer" class="flex flex-col justify-between p-4 sm:p-6">
+    
+    <!-- トップバー：スコア・タイマー・強制終了ボタン -->
+    <div class="flex items-start justify-between gap-2">
+      <!-- ステータス表示 -->
+      <div id="hud-stats" class="hidden flex-wrap items-center gap-3 sm:gap-5 bg-gray-900/80 backdrop-blur-md border border-white/15 px-4 py-2.5 rounded-2xl text-white shadow-xl">
+        <div>
+          <div class="text-[10px] sm:text-xs text-amber-400 font-bold tracking-wider">TIME</div>
+          <div id="timer-display" class="text-2xl sm:text-3xl font-black tabular-nums leading-none">60.0</div>
+        </div>
+        <div class="h-8 w-px bg-white/15"></div>
+        <div>
+          <div class="text-[10px] sm:text-xs text-emerald-400 font-bold tracking-wider">SCORE</div>
+          <div id="score-display" class="text-2xl sm:text-3xl font-black tabular-nums leading-none">0</div>
+        </div>
+        <div class="h-8 w-px bg-white/15"></div>
+        <div>
+          <div class="text-[10px] sm:text-xs text-pink-400 font-bold tracking-wider">COMBO</div>
+          <div id="combo-display" class="text-2xl sm:text-3xl font-black tabular-nums leading-none text-pink-300">0</div>
+        </div>
+        <div class="h-8 w-px bg-white/15 hidden sm:block"></div>
+        <div class="hidden sm:block">
+          <div class="text-[10px] sm:text-xs text-orange-300 font-bold tracking-wider">POT (鍋)</div>
+          <div id="pot-gauge" class="flex gap-1.5 mt-1">
+            <span class="w-4 h-4 rounded-full bg-gray-700 border border-white/30 transition-colors" id="pot-dot-0"></span>
+            <span class="w-4 h-4 rounded-full bg-gray-700 border border-white/30 transition-colors" id="pot-dot-1"></span>
+            <span class="w-4 h-4 rounded-full bg-gray-700 border border-white/30 transition-colors" id="pot-dot-2"></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 右上：いつでも押せる強制終了ボタン -->
+      <div class="ml-auto flex items-center gap-2">
+        <button id="vr-btn" class="interactive bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white font-bold px-3.5 py-2.5 rounded-xl shadow-lg border border-indigo-400/50 text-xs sm:text-sm transition cursor-pointer">
+          🥽 Enter VR (WebXR)
+        </button>
+        <button id="force-quit-btn" class="interactive btn-force-quit bg-red-600 hover:bg-red-500 active:scale-95 text-white font-black px-4 py-2.5 sm:px-5 sm:py-3 rounded-xl shadow-2xl border-2 border-red-300 text-sm sm:text-base flex items-center gap-2 transition cursor-pointer" title="EscキーまたはVRコントローラーのB/Yボタンでも即座に強制終了します">
+          <span>🛑 強制終了</span>
+          <span class="hidden md:inline text-xs bg-red-800/80 px-1.5 py-0.5 rounded text-red-100">ESC</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- ボトム操作ガイド（プレイ中） -->
+    <div id="hud-guide" class="hidden self-center bg-black/65 backdrop-blur-sm text-white/90 text-xs sm:text-sm px-5 py-2 rounded-full border border-white/10 text-center">
+      ⚔️ VR右手包丁/ドラッグで食材を斬る → 🍲 カット食材が3つ鍋に入ると料理完成 → 🍜 VR左手トリガー/タップで丼を掴んで客へ投げる！
+    </div>
+  </div>
+
+  <!-- スタート画面 -->
+  <div id="start-screen" class="fixed inset-0 z-20 flex items-center justify-center bg-gray-950/75 backdrop-blur-md p-4">
+    <div class="max-w-lg w-full bg-gray-900 border-2 border-amber-500/40 rounded-3xl p-6 sm:p-8 text-center text-white shadow-2xl">
+      <div class="inline-block bg-amber-500/20 text-amber-300 border border-amber-400/30 text-xs font-bold px-3 py-1 rounded-full mb-3">
+        VR-STYLE HIGH-SPEED COOKING ACTION
+      </div>
+      <h1 class="text-3xl sm:text-4xl font-black tracking-tight mb-2 bg-gradient-to-r from-amber-300 via-orange-400 to-red-400 bg-clip-text text-transparent">
+        VRハイスピード・キッチン
+      </h1>
+      <p class="text-gray-300 text-sm sm:text-base mb-6">
+        Meta Quest / WebXR完全対応！右手の中華刀で食材を斬って鍋に入れ、<br class="hidden sm:inline" />完成した丼を左手で掴んで腹ペコな客へ投げ渡せ！（PC/スマホ操作も可）
+      </p>
+
+      <div class="grid grid-cols-3 gap-2.5 text-left bg-gray-800/80 p-3.5 rounded-2xl mb-6 border border-white/10 text-xs sm:text-sm">
+        <div class="bg-gray-900/90 p-2.5 rounded-xl">
+          <div class="text-xl mb-1">🔪</div>
+          <div class="font-bold text-amber-300">1. 斬る (右手)</div>
+          <div class="text-gray-400 text-[11px] leading-snug mt-0.5">VRの刀を振るか、画面を素早くスワイプして食材を真っ二つ！</div>
+        </div>
+        <div class="bg-gray-900/90 p-2.5 rounded-xl">
+          <div class="text-xl mb-1">🍲</div>
+          <div class="font-bold text-emerald-300">2. 煮込む</div>
+          <div class="text-gray-400 text-[11px] leading-snug mt-0.5">切った食材が3つ鍋に入ると黄金の特製丼が完成！</div>
+        </div>
+        <div class="bg-gray-900/90 p-2.5 rounded-xl">
+          <div class="text-xl mb-1">🍜</div>
+          <div class="font-bold text-pink-300">3. 投げる (左手)</div>
+          <div class="text-gray-400 text-[11px] leading-snug mt-0.5">トリガーで掴んで離すか、タップで客へ自動エイム投擲！</div>
+        </div>
+      </div>
+
+      <div class="flex flex-col sm:flex-row gap-3">
+        <button id="start-btn" class="flex-1 py-4 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 active:scale-98 text-white font-black text-lg sm:text-xl shadow-lg shadow-orange-600/30 transition cursor-pointer">
+          🔥 通常スタート
+        </button>
+        <button id="start-vr-btn" class="py-4 px-5 rounded-2xl bg-indigo-600 hover:bg-indigo-500 active:scale-98 text-white font-black text-lg shadow-lg shadow-indigo-600/30 border border-indigo-400/50 transition cursor-pointer">
+          🥽 VRで開始
+        </button>
+      </div>
+      <p class="text-[11px] text-gray-400 mt-3">
+        ※ VR空間内の赤い「強制終了」ボタン、コントローラーのB/Yボタン、または <kbd class="bg-gray-800 px-1.5 py-0.5 rounded border border-gray-600">Esc</kbd> で即停止
+      </p>
+    </div>
+  </div>
+
+  <!-- リザルト画面 -->
+  <div id="result-screen" class="hidden fixed inset-0 z-20 flex items-center justify-center bg-gray-950/80 backdrop-blur-md p-4">
+    <div class="max-w-md w-full bg-gray-900 border-2 border-emerald-500/40 rounded-3xl p-6 sm:p-8 text-center text-white shadow-2xl">
+      <div class="text-4xl mb-2">🎉</div>
+      <h2 class="text-3xl font-black text-emerald-400 mb-1">営業終了！</h2>
+      <p class="text-gray-400 text-sm mb-6">本日のキッチン売上リザルト</p>
+
+      <div class="bg-gray-800/90 rounded-2xl p-5 mb-6 border border-white/10 space-y-3">
+        <div class="flex justify-between items-center">
+          <span class="text-gray-400 font-bold">最終スコア</span>
+          <span id="final-score" class="text-3xl font-black text-amber-400">0</span>
+        </div>
+        <div class="h-px bg-white/10"></div>
+        <div class="flex justify-between items-center text-sm">
+          <span class="text-gray-400">提供した料理数</span>
+          <span id="final-dishes" class="font-bold text-white">0 杯</span>
+        </div>
+        <div class="flex justify-between items-center text-sm">
+          <span class="text-gray-400">最大コンボ</span>
+          <span id="final-combo" class="font-bold text-pink-400">0 COMBO</span>
+        </div>
+      </div>
+
+      <button id="restart-from-result-btn" class="w-full py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 active:scale-98 text-white font-black text-lg shadow-lg transition cursor-pointer">
+        🔄 もう一度プレイする
+      </button>
+    </div>
+  </div>
+
+  <!-- 強制終了完了画面 -->
+  <div id="force-quit-screen" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black p-4">
+    <div class="max-w-md w-full bg-gray-900 border-2 border-red-600 rounded-3xl p-7 sm:p-9 text-center text-white shadow-2xl">
+      <div class="w-16 h-16 mx-auto mb-4 rounded-full bg-red-600/20 border-2 border-red-500 flex items-center justify-center text-3xl">
+        🛑
+      </div>
+      <h2 class="text-2xl sm:text-3xl font-black text-red-500 mb-2">強制終了しました</h2>
+      <p class="text-gray-300 text-sm leading-relaxed mb-6">
+        ゲームループ・タイマー・音声・3D描画処理をすべて即座に停止し、メモリを解放しました。
+      </p>
+      <div class="bg-gray-950 border border-gray-800 rounded-xl p-3 text-xs text-gray-400 font-mono mb-6 text-left">
+        <div>[SYSTEM] XRSession: TERMINATED</div>
+        <div>[SYSTEM] AnimationLoop: STOPPED</div>
+        <div>[SYSTEM] AudioContext: CLOSED</div>
+        <div>[SYSTEM] WebGLRenderer: DISPOSED</div>
+      </div>
+      <button id="restart-from-quit-btn" class="w-full py-3.5 rounded-2xl bg-gray-100 hover:bg-white active:scale-98 text-gray-900 font-black text-base sm:text-lg transition cursor-pointer">
+        最初からやり直す
+      </button>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * VRハイスピード・キッチン - WebXR & 2Dフォールバック完全版
+     * いつでも強制終了（XRSession終了・ループ停止・タイマー破棄・WebAudio完全停止・Three.jsリソース解放）が可能
+     */
+
+    // ==========================================
+    // 1. グローバル状態管理 & 強制終了コントローラ
+    // ==========================================
+    const GameState = {
+      IDLE: 'IDLE',
+      PLAYING: 'PLAYING',
+      FINISHED: 'FINISHED',
+      FORCE_QUIT: 'FORCE_QUIT'
+    };
+
+    let currentState = GameState.IDLE;
+    let spawnIntervalId = null;
+
+    // WebXR 関連変数
+    let activeXRSession = null;
+    let xrControllers = [];
+    let rightBladeMesh = null;
+    let leftHandMesh = null;
+    let prevRightPos = new THREE.Vector3();
+    let prevLeftPos = new THREE.Vector3();
+    let rightVelocity = new THREE.Vector3();
+    let leftVelocity = new THREE.Vector3();
+    let heldBowl = null; // VR左手で掴んでいる丼
+
+    // 3Dワールド内UI（VR空間用スコアボード＆3D強制終了ボタン）
+    let worldHudCanvas, worldHudCtx, worldHudTexture, worldHudMesh;
+    let worldForceQuitMesh = null;
+
+    // ゲームプレイ変数
+    let timeRemaining = 60.0;
+    let score = 0;
+    let combo = 0;
+    let maxCombo = 0;
+    let dishesServed = 0;
+    let potCount = 0; // 0〜3で料理完成
+    let lastTimestamp = 0;
+
+    // UI要素参照
+    const ui = {
+      gameCanvas: document.getElementById('game-canvas'),
+      sliceCanvas: document.getElementById('slice-canvas'),
+      hudStats: document.getElementById('hud-stats'),
+      hudGuide: document.getElementById('hud-guide'),
+      timerDisplay: document.getElementById('timer-display'),
+      scoreDisplay: document.getElementById('score-display'),
+      comboDisplay: document.getElementById('combo-display'),
+      potDots: [
+        document.getElementById('pot-dot-0'),
+        document.getElementById('pot-dot-1'),
+        document.getElementById('pot-dot-2')
+      ],
+      startScreen: document.getElementById('start-screen'),
+      resultScreen: document.getElementById('result-screen'),
+      forceQuitScreen: document.getElementById('force-quit-screen'),
+      forceQuitBtn: document.getElementById('force-quit-btn'),
+      vrBtn: document.getElementById('vr-btn'),
+      finalScore: document.getElementById('final-score'),
+      finalDishes: document.getElementById('final-dishes'),
+      finalCombo: document.getElementById('final-combo')
+    };
+
+    // ハプティクス（VRコントローラー振動）ヘルパー
+    function triggerHaptic(handIndex, intensity = 0.8, durationMs = 60) {
+      if (!activeXRSession || !activeXRSession.inputSources) return;
+      let idx = 0;
+      for (const source of activeXRSession.inputSources) {
+        if (idx === handIndex && source.gamepad && source.gamepad.hapticActuators && source.gamepad.hapticActuators.length > 0) {
+          try {
+            source.gamepad.hapticActuators[0].pulse(intensity, durationMs);
+          } catch (e) {}
+        }
+        idx++;
+      }
+    }
+
+    // ==========================================
+    // 2. Web Audio API 効果音エンジン（即座に停止可能）
+    // ==========================================
+    class SoundEngine {
+      constructor() {
+        this.ctx = null;
+      }
+
+      init() {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) {
+            this.ctx = new AudioCtx();
+          }
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume();
+        }
+      }
+
+      // 強制終了時にオーディオコンテキストを完全に破棄
+      killAll() {
+        if (this.ctx) {
+          try {
+            this.ctx.close();
+          } catch (e) {
+            // 無視
+          }
+          this.ctx = null;
+        }
+      }
+
+      playSlice() {
+        if (!this.ctx || currentState !== GameState.PLAYING) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(950, now);
+        osc.frequency.exponentialRampToValueAtTime(180, now + 0.12);
+        gain.gain.setValueAtTime(0.22, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.13);
+      }
+
+      playPotSplash() {
+        if (!this.ctx || currentState !== GameState.PLAYING) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(260, now);
+        osc.frequency.exponentialRampToValueAtTime(520, now + 0.15);
+        gain.gain.setValueAtTime(0.25, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.17);
+      }
+
+      playDishReady() {
+        if (!this.ctx || currentState !== GameState.PLAYING) return;
+        const now = this.ctx.currentTime;
+        [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(freq, now + idx * 0.05);
+          gain.gain.setValueAtTime(0.18, now + idx * 0.05);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.05 + 0.25);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now + idx * 0.05);
+          osc.stop(now + idx * 0.05 + 0.26);
+        });
+      }
+
+      playThrow() {
+        if (!this.ctx || currentState !== GameState.PLAYING) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(300, now);
+        osc.frequency.exponentialRampToValueAtTime(750, now + 0.18);
+        gain.gain.setValueAtTime(0.2, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.2);
+      }
+
+      playCustomerCheer() {
+        if (!this.ctx || currentState !== GameState.PLAYING) return;
+        const now = this.ctx.currentTime;
+        [587.33, 880].forEach((freq, i) => {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now + i * 0.08);
+          gain.gain.setValueAtTime(0.22, now + i * 0.08);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.08 + 0.28);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now + i * 0.08);
+          osc.stop(now + i * 0.08 + 0.3);
+        });
+      }
+    }
+
+    const sound = new SoundEngine();
+
+    // ==========================================
+    // 3. Three.js 3Dシーン & ゲームオブジェクト管理
+    // ==========================================
+    let scene, camera, renderer;
+    let potMesh, potLiquidMesh;
+    let ingredients = [];      // 飛んでくる未カット食材
+    let slicedPieces = [];     // カットされた半身ピース
+    let particles = [];        // 果汁・湯気パーティクル
+    let finishedBowls = [];    // 完成した丼（カウンター上＆飛行中）
+    let customers = [];        // 奥で手を振る客
+    let sliceTrail = [];       // 2D斬撃軌跡
+
+    const raycaster = new THREE.Raycaster();
+    const pointerNDC = new THREE.Vector2();
+    let isPointerDown = false;
+    let lastPointerPos = { x: 0, y: 0 };
+
+    // 2D斬撃キャンバスコンテキスト
+    const sliceCtx = ui.sliceCanvas.getContext('2d');
+
+    function resizeCanvases() {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      ui.sliceCanvas.width = w;
+      ui.sliceCanvas.height = h;
+      if (renderer && camera) {
+        renderer.setSize(w, h);
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+      }
+    }
+    window.addEventListener('resize', resizeCanvases);
+
+    function initThreeScene() {
+      disposeThreeScene();
+
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x1e1b2e);
+      scene.fog = new THREE.FogExp2(0x1e1b2e, 0.032);
+
+      camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 100);
+      // 2Dフォールバック時のキッチンカウンター前視点（VR時はHMDのトラッキングが基準になる）
+      camera.position.set(0, 1.65, 2.35);
+      camera.lookAt(0, 1.15, -1.5);
+
+      renderer = new THREE.WebGLRenderer({ canvas: ui.gameCanvas, antialias: true });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.shadowMap.enabled = true;
+      renderer.xr.enabled = true;
+
+      // ライティング
+      const ambientLight = new THREE.AmbientLight(0xffeedd, 0.8);
+      scene.add(ambientLight);
+
+      const dirLight = new THREE.DirectionalLight(0xffffff, 1.0);
+      dirLight.position.set(4, 8, 5);
+      dirLight.castShadow = true;
+      scene.add(dirLight);
+
+      const warmSpot = new THREE.PointLight(0xff7b00, 1.5, 10);
+      warmSpot.position.set(0, 2.2, 0.8);
+      scene.add(warmSpot);
+
+      // 厨房の床
+      const floorGeo = new THREE.PlaneGeometry(24, 24);
+      const floorMat = new THREE.MeshStandardMaterial({ color: 0x2a263d, roughness: 0.8 });
+      const floor = new THREE.Mesh(floorGeo, floorMat);
+      floor.rotation.x = -Math.PI / 2;
+      floor.receiveShadow = true;
+      scene.add(floor);
+
+      // キッチンカウンター台（VRプレイヤーの目の前 z = 1.15, 高さ 0.85m）
+      const counterGeo = new THREE.BoxGeometry(4.2, 0.85, 0.95);
+      const counterMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.5 });
+      const counter = new THREE.Mesh(counterGeo, counterMat);
+      counter.position.set(0, 0.425, 1.15);
+      counter.receiveShadow = true;
+      scene.add(counter);
+
+      // カウンター天板（ステンレス風）
+      const topGeo = new THREE.BoxGeometry(4.3, 0.06, 1.05);
+      const topMat = new THREE.MeshStandardMaterial({ color: 0xe5e7eb, metalness: 0.4, roughness: 0.3 });
+      const counterTop = new THREE.Mesh(topGeo, topMat);
+      counterTop.position.set(0, 0.88, 1.15);
+      counterTop.receiveShadow = true;
+      scene.add(counterTop);
+
+      // 中央の大鍋（Pot）
+      const potGroup = new THREE.Group();
+      const potBodyGeo = new THREE.CylinderGeometry(0.42, 0.35, 0.36, 24);
+      const potBodyMat = new THREE.MeshStandardMaterial({ color: 0x374151, metalness: 0.7, roughness: 0.25 });
+      potMesh = new THREE.Mesh(potBodyGeo, potBodyMat);
+      potMesh.castShadow = true;
+      potGroup.add(potMesh);
+
+      // 鍋のフチ
+      const rimGeo = new THREE.TorusGeometry(0.42, 0.03, 12, 24);
+      const rimMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, metalness: 0.8, roughness: 0.2 });
+      const rim = new THREE.Mesh(rimGeo, rimMat);
+      rim.rotation.x = Math.PI / 2;
+      rim.position.y = 0.18;
+      potGroup.add(rim);
+
+      // 鍋のグツグツスープ
+      const soupGeo = new THREE.CircleGeometry(0.39, 24);
+      const soupMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
+      potLiquidMesh = new THREE.Mesh(soupGeo, soupMat);
+      potLiquidMesh.rotation.x = -Math.PI / 2;
+      potLiquidMesh.position.y = 0.14;
+      potGroup.add(potLiquidMesh);
+
+      potGroup.position.set(0, 1.08, 1.12);
+      scene.add(potGroup);
+
+      // 奥の客席カウンター
+      const guestBarGeo = new THREE.BoxGeometry(8, 0.9, 0.8);
+      const guestBarMat = new THREE.MeshStandardMaterial({ color: 0x7c2d12 });
+      const guestBar = new THREE.Mesh(guestBarGeo, guestBarMat);
+      guestBar.position.set(0, 0.45, -2.6);
+      scene.add(guestBar);
+
+      // 3人の腹ペコなお客さんを配置
+      customers = [];
+      const customerX = [-2.0, 0, 2.0];
+      const shirtColors = [0xef4444, 0x3b82f6, 0x10b981];
+
+      customerX.forEach((xPos, idx) => {
+        const cust = createCustomerMesh(shirtColors[idx]);
+        cust.position.set(xPos, 0.9, -3.15);
+        cust.userData = {
+          baseX: xPos,
+          baseY: 0.9,
+          phase: idx * 2.1,
+          happyTimer: 0
+        };
+        scene.add(cust);
+        customers.push(cust);
+      });
+
+      // 3Dワールド内スコアボード＆3D緊急「強制終了」ボタンを構築
+      setupWorldSpaceUI();
+
+      // WebXR コントローラー（右手：発光中華刀、左手：グラバーハンド）をセットアップ
+      setupVRControllers();
+
+      resizeCanvases();
+    }
+
+    // VR空間内の頭上スコアボード＆浮かぶ赤い「強制終了」ボタン
+    function setupWorldSpaceUI() {
+      worldHudCanvas = document.createElement('canvas');
+      worldHudCanvas.width = 512;
+      worldHudCanvas.height = 160;
+      worldHudCtx = worldHudCanvas.getContext('2d');
+      worldHudTexture = new THREE.CanvasTexture(worldHudCanvas);
+
+      const boardGeo = new THREE.PlaneGeometry(2.2, 0.68);
+      const boardMat = new THREE.MeshBasicMaterial({ map: worldHudTexture, transparent: true });
+      worldHudMesh = new THREE.Mesh(boardGeo, boardMat);
+      worldHudMesh.position.set(0, 2.45, -2.5);
+      scene.add(worldHudMesh);
+      updateWorldHudTexture();
+
+      // VR空間内の緊急「強制終了」ボタン（右上・視界の端に配置）
+      const fqCanvas = document.createElement('canvas');
+      fqCanvas.width = 256;
+      fqCanvas.height = 96;
+      const fqCtx = fqCanvas.getContext('2d');
+      fqCtx.fillStyle = '#dc2626';
+      fqCtx.beginPath();
+      fqCtx.roundRect(6, 6, 244, 84, 20);
+      fqCtx.fill();
+      fqCtx.strokeStyle = '#fca5a5';
+      fqCtx.lineWidth = 6;
+      fqCtx.stroke();
+      fqCtx.fillStyle = '#ffffff';
+      fqCtx.font = 'bold 34px sans-serif';
+      fqCtx.textAlign = 'center';
+      fqCtx.textBaseline = 'middle';
+      fqCtx.fillText('🛑 強制終了', 128, 48);
+
+      const fqTex = new THREE.CanvasTexture(fqCanvas);
+      const fqGeo = new THREE.BoxGeometry(0.55, 0.21, 0.06);
+      const fqMat = new THREE.MeshBasicMaterial({ map: fqTex });
+      worldForceQuitMesh = new THREE.Mesh(fqGeo, fqMat);
+      worldForceQuitMesh.position.set(1.25, 1.55, 1.05);
+      worldForceQuitMesh.rotation.y = -0.45;
+      scene.add(worldForceQuitMesh);
+    }
+
+    function updateWorldHudTexture() {
+      if (!worldHudCtx || !worldHudTexture) return;
+      const ctx = worldHudCtx;
+      ctx.clearRect(0, 0, 512, 160);
+      ctx.fillStyle = 'rgba(17, 24, 39, 0.85)';
+      ctx.beginPath();
+      ctx.roundRect(8, 8, 496, 144, 24);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.6)';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+
+      ctx.fillStyle = '#fbbf24';
+      ctx.font = 'bold 22px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('TIME', 100, 48);
+      ctx.fillStyle = timeRemaining <= 10 ? '#f87171' : '#ffffff';
+      ctx.font = '900 52px sans-serif';
+      ctx.fillText(timeRemaining.toFixed(1), 100, 108);
+
+      ctx.fillStyle = '#34d399';
+      ctx.font = 'bold 22px sans-serif';
+      ctx.fillText('SCORE', 275, 48);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 52px sans-serif';
+      ctx.fillText(score.toString(), 275, 108);
+
+      ctx.fillStyle = '#f472b6';
+      ctx.font = 'bold 22px sans-serif';
+      ctx.fillText('POT', 430, 48);
+      ctx.fillStyle = '#fde047';
+      ctx.font = '900 44px sans-serif';
+      ctx.fillText(`${potCount}/3`, 430, 106);
+
+      worldHudTexture.needsUpdate = true;
+    }
+
+    function setupVRControllers() {
+      xrControllers = [];
+      heldBowl = null;
+
+      for (let i = 0; i < 2; i++) {
+        const controller = renderer.xr.getController(i);
+        controller.userData.index = i;
+
+        // トリガー押下（丼を掴む / 3D強制終了ボタンを押す）
+        controller.addEventListener('selectstart', () => {
+          if (currentState !== GameState.PLAYING) return;
+          const ctrlPos = new THREE.Vector3();
+          controller.getWorldPosition(ctrlPos);
+
+          // 3D緊急「強制終了」ボタンに触れてトリガーを引いたら即座に強制終了
+          if (worldForceQuitMesh && ctrlPos.distanceTo(worldForceQuitMesh.position) < 0.42) {
+            forceQuitGame();
+            return;
+          }
+
+          // 完成した丼が近くにあれば掴む
+          for (const bowl of finishedBowls) {
+            if (bowl.userData.state === 'READY' && ctrlPos.distanceTo(bowl.position) < 0.45) {
+              heldBowl = bowl;
+              bowl.userData.state = 'HELD';
+              bowl.userData.holder = controller;
+              triggerHaptic(i, 0.5, 40);
+              break;
+            }
+          }
+        });
+
+        // トリガーを離した瞬間（掴んでいた丼を客に向かって投げる！）
+        controller.addEventListener('selectend', () => {
+          if (heldBowl && heldBowl.userData.holder === controller) {
+            const vel = i === 0 ? rightVelocity : leftVelocity;
+            throwBowlVR(heldBowl, vel);
+            heldBowl = null;
+          }
+        });
+
+        // メニューボタン / B / Y ボタン（squeezeイベント）でも即座に強制終了
+        controller.addEventListener('squeezestart', () => {
+          // 強制終了ボタン付近でのグリップ、または緊急停止用
+          const ctrlPos = new THREE.Vector3();
+          controller.getWorldPosition(ctrlPos);
+          if (worldForceQuitMesh && ctrlPos.distanceTo(worldForceQuitMesh.position) < 0.55) {
+            forceQuitGame();
+          }
+        });
+
+        if (i === 0) {
+          // 右手（またはコントローラー0）：発光する中華包丁（Katana Cleaver）
+          const bladeGroup = new THREE.Group();
+          const handleGeo = new THREE.CylinderGeometry(0.02, 0.022, 0.16, 12);
+          const handleMat = new THREE.MeshStandardMaterial({ color: 0x1f2937 });
+          const handle = new THREE.Mesh(handleGeo, handleMat);
+          handle.rotation.x = Math.PI / 2;
+          bladeGroup.add(handle);
+
+          const bladeGeo = new THREE.BoxGeometry(0.012, 0.11, 0.52);
+          const bladeMat = new THREE.MeshStandardMaterial({
+            color: 0xe0f2fe,
+            emissive: 0x38bdf8,
+            emissiveIntensity: 0.7,
+            metalness: 0.9,
+            roughness: 0.1
+          });
+          const blade = new THREE.Mesh(bladeGeo, bladeMat);
+          blade.position.set(0, 0.02, -0.32);
+          bladeGroup.add(blade);
+
+          rightBladeMesh = blade;
+          controller.add(bladeGroup);
+        } else {
+          // 左手（またはコントローラー1）：グラバー＆キャッチャーハンド
+          const handGeo = new THREE.SphereGeometry(0.075, 16, 16);
+          const handMat = new THREE.MeshStandardMaterial({
+            color: 0xfbbf24,
+            emissive: 0xd97706,
+            emissiveIntensity: 0.4
+          });
+          leftHandMesh = new THREE.Mesh(handGeo, handMat);
+          controller.add(leftHandMesh);
+        }
+
+        scene.add(controller);
+        xrControllers.push(controller);
+      }
+    }
+
+    function createCustomerMesh(colorHex) {
+      const group = new THREE.Group();
+
+      // 胴体
+      const bodyGeo = new THREE.CylinderGeometry(0.28, 0.34, 0.75, 16);
+      const bodyMat = new THREE.MeshStandardMaterial({ color: colorHex });
+      const body = new THREE.Mesh(bodyGeo, bodyMat);
+      body.position.y = 0.38;
+      group.add(body);
+
+      // 頭
+      const headGeo = new THREE.SphereGeometry(0.25, 16, 16);
+      const headMat = new THREE.MeshStandardMaterial({ color: 0xfde68a });
+      const head = new THREE.Mesh(headGeo, headMat);
+      head.position.y = 0.95;
+      group.add(head);
+
+      // 振る腕（右手）
+      const armGeo = new THREE.CylinderGeometry(0.07, 0.07, 0.52, 8);
+      const armMat = new THREE.MeshStandardMaterial({ color: colorHex });
+      const arm = new THREE.Mesh(armGeo, armMat);
+      arm.position.set(0.38, 0.85, 0);
+      arm.rotation.z = -0.5;
+      group.add(arm);
+      group.userData.arm = arm;
+
+      // 注文吹き出し（丼ターゲットリング）
+      const ringGeo = new THREE.RingGeometry(0.32, 0.42, 24);
+      const ringMat = new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide });
+      const ring = new THREE.Mesh(ringGeo, ringMat);
+      ring.position.set(0, 1.5, 0.15);
+      group.add(ring);
+      group.userData.ring = ring;
+
+      return group;
+    }
+
+    // 3Dリソースの完全破棄（強制終了時）
+    function disposeThreeScene() {
+      ingredients = [];
+      slicedPieces = [];
+      particles = [];
+      finishedBowls = [];
+      customers = [];
+      sliceTrail = [];
+      xrControllers = [];
+      heldBowl = null;
+
+      if (scene) {
+        scene.traverse((obj) => {
+          if (obj.geometry) obj.geometry.dispose();
+          if (obj.material) {
+            if (Array.isArray(obj.material)) {
+              obj.material.forEach((m) => m.dispose());
+            } else {
+              obj.material.dispose();
+            }
+          }
+        });
+        scene = null;
+      }
+
+      if (renderer) {
+        try {
+          renderer.setAnimationLoop(null);
+          renderer.dispose();
+          renderer.forceContextLoss();
+        } catch (e) {}
+        renderer = null;
+      }
+
+      // 2Dキャンバスもクリア
+      if (sliceCtx) {
+        sliceCtx.clearRect(0, 0, ui.sliceCanvas.width, ui.sliceCanvas.height);
+      }
+    }
+
+    // ==========================================
+    // 4. 食材スポーン・切断・鍋投入・投擲ロジック
+    // ==========================================
+    const INGREDIENT_TYPES = [
+      { name: 'トマト', color: 0xef4444, innerColor: 0xfca5a5, shape: 'sphere' },
+      { name: 'ニンジン', color: 0xf97316, innerColor: 0xfdba74, shape: 'cone' },
+      { name: 'マッシュルーム', color: 0xd97706, innerColor: 0xfef3c7, shape: 'sphere' },
+      { name: 'サーモン', color: 0xf43f5e, innerColor: 0xfecdd3, shape: 'box' }
+    ];
+
+    function spawnIngredient() {
+      if (currentState !== GameState.PLAYING || !scene) return;
+
+      const type = INGREDIENT_TYPES[Math.floor(Math.random() * INGREDIENT_TYPES.length)];
+      let geo;
+      if (type.shape === 'sphere') {
+        geo = new THREE.SphereGeometry(0.18, 16, 16);
+      } else if (type.shape === 'cone') {
+        geo = new THREE.ConeGeometry(0.14, 0.38, 14);
+      } else {
+        geo = new THREE.BoxGeometry(0.34, 0.14, 0.22);
+      }
+
+      const mat = new THREE.MeshStandardMaterial({ color: type.color, roughness: 0.4 });
+      const mesh = new THREE.Mesh(geo, mat);
+
+      // 左右どちらかの端からキッチン中央（VRプレイヤーの手が届く範囲）に向かって飛んでくる
+      const fromLeft = Math.random() < 0.5;
+      const startX = fromLeft ? -2.4 : 2.4;
+      const startY = 1.05 + Math.random() * 0.45;
+      const startZ = 1.05 + (Math.random() - 0.5) * 0.35;
+
+      mesh.position.set(startX, startY, startZ);
+
+      const targetX = (Math.random() - 0.5) * 0.8;
+      const flightTime = 1.45 + Math.random() * 0.35;
+      const vx = (targetX - startX) / flightTime;
+      const vy = 4.2 + Math.random() * 0.8;
+      const vz = (1.12 - startZ) / flightTime;
+
+      mesh.userData = {
+        type,
+        vel: new THREE.Vector3(vx, vy, vz),
+        rotVel: new THREE.Vector3(
+          (Math.random() - 0.5) * 8,
+          (Math.random() - 0.5) * 8,
+          (Math.random() - 0.5) * 8
+        ),
+        sliced: false
+      };
+
+      scene.add(mesh);
+      ingredients.push(mesh);
+    }
+
+    // 食材を真っ二つに斬る！
+    function sliceIngredient(ingMesh) {
+      if (ingMesh.userData.sliced) return;
+      ingMesh.userData.sliced = true;
+
+      sound.playSlice();
+      triggerHaptic(0, 0.95, 70);
+      addScore(50);
+      spawnFloatingText(ingMesh.position, '+50 斬!', '#fde047');
+
+      const pos = ingMesh.position.clone();
+      const type = ingMesh.userData.type;
+
+      // 元の食材を削除
+      scene.remove(ingMesh);
+
+      // 2つの半身（カット済みピース）を生成し、鍋に向かって吸い込まれつつ落下させる
+      for (let side of [-1, 1]) {
+        const halfGeo = new THREE.SphereGeometry(0.13, 12, 12, 0, Math.PI);
+        const halfMat = new THREE.MeshStandardMaterial({
+          color: type.innerColor,
+          emissive: type.color,
+          emissiveIntensity: 0.25
+        });
+        const half = new THREE.Mesh(halfGeo, halfMat);
+        half.position.copy(pos);
+        half.position.x += side * 0.08;
+
+        // 鍋（0, 1.08, 1.12）方向への誘導ベクトルを与えて気持ちよく鍋に入るようにする
+        const toPotX = (0 - half.position.x) * 1.6 + side * 0.35;
+        const toPotZ = (1.12 - half.position.z) * 1.6;
+
+        half.userData = {
+          vel: new THREE.Vector3(toPotX, 1.8 + Math.random() * 0.6, toPotZ),
+          rotVel: new THREE.Vector3(Math.random() * 10, Math.random() * 10, Math.random() * 10)
+        };
+
+        scene.add(half);
+        slicedPieces.push(half);
+      }
+
+      // 果汁パーティクル
+      spawnParticles(pos, type.color, 10);
+    }
+
+    // カット食材が鍋に入ったときの処理
+    function onPieceEnterPot(pos) {
+      sound.playPotSplash();
+      spawnParticles(pos, 0xfb923c, 8);
+      addScore(80);
+
+      potCount++;
+      updatePotUI();
+      updateWorldHudTexture();
+
+      // 鍋が弾むアニメーション
+      if (potMesh && potMesh.parent) {
+        potMesh.parent.scale.set(1.18, 0.85, 1.18);
+      }
+
+      if (potCount >= 3) {
+        potCount = 0;
+        updatePotUI();
+        updateWorldHudTexture();
+        spawnFinishedBowl();
+      }
+    }
+
+    function updatePotUI() {
+      ui.potDots.forEach((dot, i) => {
+        if (i < potCount) {
+          dot.classList.remove('bg-gray-700');
+          dot.classList.add('bg-amber-400', 'shadow-md', 'shadow-amber-400/60');
+        } else {
+          dot.classList.add('bg-gray-700');
+          dot.classList.remove('bg-amber-400', 'shadow-md', 'shadow-amber-400/60');
+        }
+      });
+    }
+
+    // 鍋から特製丼がポップアップ！
+    function spawnFinishedBowl() {
+      if (!scene) return;
+      sound.playDishReady();
+      triggerHaptic(1, 0.7, 90);
+      spawnFloatingText(new THREE.Vector3(0, 1.45, 1.12), '🍜 料理完成！客へ投げろ！', '#34d399');
+
+      const bowlGroup = new THREE.Group();
+
+      // 黄金の丼器
+      const dishGeo = new THREE.CylinderGeometry(0.22, 0.12, 0.16, 20);
+      const dishMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.3, roughness: 0.2 });
+      const dish = new THREE.Mesh(dishGeo, dishMat);
+      bowlGroup.add(dish);
+
+      // 具材ドーム
+      const foodGeo = new THREE.SphereGeometry(0.18, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2);
+      const foodMat = new THREE.MeshStandardMaterial({ color: 0xea580c });
+      const food = new THREE.Mesh(foodGeo, foodMat);
+      food.position.y = 0.06;
+      bowlGroup.add(food);
+
+      // カウンター上の空きスペース（左または右）に配置
+      const slotX = (finishedBowls.length % 2 === 0 ? -1 : 1) * (0.72 + Math.random() * 0.28);
+      bowlGroup.position.set(slotX, 1.04, 1.25);
+
+      bowlGroup.userData = {
+        state: 'READY', // 'READY', 'HELD', or 'FLYING'
+        vel: new THREE.Vector3(),
+        targetCustomer: null,
+        holder: null
+      };
+
+      scene.add(bowlGroup);
+      finishedBowls.push(bowlGroup);
+    }
+
+    // VRコントローラーで投げた時のスマートエイムアシスト投擲
+    function throwBowlVR(bowl, handVel) {
+      if (customers.length === 0) return;
+      sound.playThrow();
+      triggerHaptic(1, 0.8, 60);
+      bowl.userData.state = 'FLYING';
+      bowl.userData.holder = null;
+
+      // 投擲方向のX成分から一番近い客を選択（ジェネラス・エイムアシスト）
+      let chosen = customers[1];
+      if (handVel.x < -0.45) chosen = customers[0];
+      else if (handVel.x > 0.45) chosen = customers[2];
+      else {
+        // 最も距離が近い客を選ぶ
+        let minDist = Infinity;
+        for (const c of customers) {
+          const d = Math.abs(c.position.x - bowl.position.x);
+          if (d < minDist) {
+            minDist = d;
+            chosen = c;
+          }
+        }
+      }
+
+      bowl.userData.targetCustomer = chosen;
+      const start = bowl.position.clone();
+      const end = chosen.position.clone().add(new THREE.Vector3(0, 0.9, 0.15));
+      const flightTime = 0.5;
+
+      bowl.userData.vel.set(
+        (end.x - start.x) / flightTime,
+        (end.y - start.y) / flightTime + 0.5 * 9.8 * flightTime,
+        (end.z - start.z) / flightTime
+      );
+    }
+
+    // 2D画面操作で丼を客に向かって投擲（スマートエイムアシスト付き）
+    function throwBowlToCustomer(bowl, swipeDx = 0) {
+      if (bowl.userData.state !== 'READY' || customers.length === 0) return;
+
+      sound.playThrow();
+      bowl.userData.state = 'FLYING';
+
+      // スワイプ方向またはランダムな客を自動ロックオン
+      let chosen = customers[0];
+      if (swipeDx < -40) {
+        chosen = customers[0];
+      } else if (swipeDx > 40) {
+        chosen = customers[customers.length - 1];
+      } else {
+        chosen = customers[Math.floor(Math.random() * customers.length)];
+      }
+
+      bowl.userData.targetCustomer = chosen;
+
+      const start = bowl.position.clone();
+      const end = chosen.position.clone().add(new THREE.Vector3(0, 0.9, 0.15));
+      const flightTime = 0.5;
+
+      bowl.userData.vel.set(
+        (end.x - start.x) / flightTime,
+        (end.y - start.y) / flightTime + 0.5 * 9.8 * flightTime,
+        (end.z - start.z) / flightTime
+      );
+    }
+
+    // パーティクル生成
+    function spawnParticles(origin, colorHex, count) {
+      if (!scene) return;
+      for (let i = 0; i < count; i++) {
+        const geo = new THREE.SphereGeometry(0.04, 6, 6);
+        const mat = new THREE.MeshBasicMaterial({ color: colorHex });
+        const p = new THREE.Mesh(geo, mat);
+        p.position.copy(origin);
+        p.userData = {
+          vel: new THREE.Vector3(
+            (Math.random() - 0.5) * 3,
+            Math.random() * 2.5 + 0.6,
+            (Math.random() - 0.5) * 3
+          ),
+          life: 0.45 + Math.random() * 0.25
+        };
+        scene.add(p);
+        particles.push(p);
+      }
+    }
+
+    // 3D座標から画面上のフローティングテキストを表示（2Dモード時）
+    function spawnFloatingText(worldPos, text, color) {
+      if (!camera || currentState !== GameState.PLAYING || activeXRSession) return;
+      const projected = worldPos.clone().project(camera);
+      const x = (projected.x * 0.5 + 0.5) * window.innerWidth;
+      const y = (-projected.y * 0.5 + 0.5) * window.innerHeight;
+
+      const el = document.createElement('div');
+      el.className = 'floating-text text-lg sm:text-2xl';
+      el.style.left = `${x}px`;
+      el.style.top = `${y}px`;
+      el.style.color = color;
+      el.textContent = text;
+      document.body.appendChild(el);
+      setTimeout(() => el.remove(), 900);
+    }
+
+    function addScore(pts) {
+      score += pts;
+      ui.scoreDisplay.textContent = score.toLocaleString();
+      updateWorldHudTexture();
+    }
+
+    // ==========================================
+    // 5. ポインター操作（斬撃スライス＆丼の投擲）
+    // ==========================================
+    function updatePointerNDC(clientX, clientY) {
+      pointerNDC.x = (clientX / window.innerWidth) * 2 - 1;
+      pointerNDC.y = -(clientY / window.innerHeight) * 2 + 1;
+    }
+
+    function handlePointerDown(clientX, clientY) {
+      if (currentState !== GameState.PLAYING) return;
+      isPointerDown = true;
+      lastPointerPos = { x: clientX, y: clientY };
+      sliceTrail.push({ x: clientX, y: clientY, time: performance.now() });
+
+      // 完成した丼をクリック/タップしたら即投擲！
+      updatePointerNDC(clientX, clientY);
+      raycaster.setFromCamera(pointerNDC, camera);
+
+      for (const bowl of finishedBowls) {
+        if (bowl.userData.state === 'READY') {
+          const hits = raycaster.intersectObjects(bowl.children, true);
+          if (hits.length > 0) {
+            throwBowlToCustomer(bowl, 0);
+            isPointerDown = false;
+            return;
+          }
+        }
+      }
+    }
+
+    function handlePointerMove(clientX, clientY) {
+      if (!isPointerDown || currentState !== GameState.PLAYING || !camera) return;
+
+      const dx = clientX - lastPointerPos.x;
+      const dy = clientY - lastPointerPos.y;
+      lastPointerPos = { x: clientX, y: clientY };
+
+      sliceTrail.push({ x: clientX, y: clientY, time: performance.now() });
+
+      updatePointerNDC(clientX, clientY);
+      raycaster.setFromCamera(pointerNDC, camera);
+
+      // 1. 飛んでいる食材との交差判定（斬る）
+      for (const ing of ingredients) {
+        if (!ing.userData.sliced) {
+          const distToRay = raycaster.ray.distanceToPoint(ing.position);
+          if (distToRay < 0.38) {
+            sliceIngredient(ing);
+          }
+        }
+      }
+
+      // 2. カウンター上の丼をスワイプした場合も投擲
+      for (const bowl of finishedBowls) {
+        if (bowl.userData.state === 'READY') {
+          const distToRay = raycaster.ray.distanceToPoint(bowl.position);
+          if (distToRay < 0.42 && (Math.abs(dx) > 4 || dy < -4)) {
+            throwBowlToCustomer(bowl, dx);
+          }
+        }
+      }
+    }
+
+    function handlePointerUp() {
+      isPointerDown = false;
+    }
+
+    window.addEventListener('mousedown', (e) => handlePointerDown(e.clientX, e.clientY));
+    window.addEventListener('mousemove', (e) => handlePointerMove(e.clientX, e.clientY));
+    window.addEventListener('mouseup', handlePointerUp);
+
+    window.addEventListener('touchstart', (e) => {
+      if (e.touches.length > 0) {
+        handlePointerDown(e.touches[0].clientX, e.touches[0].clientY);
+      }
+    }, { passive: true });
+
+    window.addEventListener('touchmove', (e) => {
+      if (e.touches.length > 0) {
+        handlePointerMove(e.touches[0].clientX, e.touches[0].clientY);
+      }
+    }, { passive: true });
+
+    window.addEventListener('touchend', handlePointerUp);
+
+    // ==========================================
+    // 6. メインゲームループ（WebXR & 60FPS共通更新）
+    // ==========================================
+    function gameLoop(timestamp) {
+      if (currentState !== GameState.PLAYING) return;
+
+      const dt = Math.min((timestamp - lastTimestamp) / 1000, 0.05);
+      lastTimestamp = timestamp;
+
+      // 制限時間カウントダウン
+      timeRemaining -= dt;
+      if (timeRemaining <= 0) {
+        timeRemaining = 0;
+        ui.timerDisplay.textContent = '0.0';
+        updateWorldHudTexture();
+        finishGame();
+        return;
+      }
+      ui.timerDisplay.textContent = timeRemaining.toFixed(1);
+      if (timeRemaining <= 10) {
+        ui.timerDisplay.classList.add('text-red-400');
+      }
+      updateWorldHudTexture();
+
+      // WebXR コントローラーの速度計算＆刀の当たり判定・B/Yボタン監視
+      if (activeXRSession && xrControllers.length > 0 && dt > 0) {
+        // コントローラーのゲームパッドボタン（B/Yボタン等）での即座の強制終了
+        for (const src of activeXRSession.inputSources) {
+          if (src.gamepad && src.gamepad.buttons) {
+            // ボタン4(X/A)やボタン5(Y/B)が押されたら緊急停止チェック（B/Y = index 5）
+            if (src.gamepad.buttons[5] && src.gamepad.buttons[5].pressed) {
+              forceQuitGame();
+              return;
+            }
+          }
+        }
+
+        // 右手（コントローラー0）：刀の速度計算＆食材スライス判定
+        if (xrControllers[0] && rightBladeMesh) {
+          const curRight = new THREE.Vector3();
+          rightBladeMesh.getWorldPosition(curRight);
+          rightVelocity.subVectors(curRight, prevRightPos).divideScalar(dt);
+          prevRightPos.copy(curRight);
+
+          const bladeSpeed = rightVelocity.length();
+          if (bladeSpeed > 0.65) {
+            for (const ing of ingredients) {
+              if (!ing.userData.sliced && curRight.distanceTo(ing.position) < 0.36) {
+                sliceIngredient(ing);
+              }
+            }
+          }
+        }
+
+        // 左手（コントローラー1）：速度計算＆掴んでいる丼の追従
+        if (xrControllers[1]) {
+          const curLeft = new THREE.Vector3();
+          xrControllers[1].getWorldPosition(curLeft);
+          leftVelocity.subVectors(curLeft, prevLeftPos).divideScalar(dt);
+          prevLeftPos.copy(curLeft);
+
+          if (heldBowl && heldBowl.userData.state === 'HELD') {
+            heldBowl.position.copy(curLeft);
+          }
+        }
+      }
+
+      // 鍋のスケール復帰
+      if (potMesh && potMesh.parent) {
+        potMesh.parent.scale.lerp(new THREE.Vector3(1, 1, 1), dt * 10);
+      }
+
+      // 1. 未カット食材の物理更新
+      for (let i = ingredients.length - 1; i >= 0; i--) {
+        const ing = ingredients[i];
+        ing.userData.vel.y -= 9.8 * dt;
+        ing.position.addScaledVector(ing.userData.vel, dt);
+        ing.rotation.x += ing.userData.rotVel.x * dt;
+        ing.rotation.y += ing.userData.rotVel.y * dt;
+
+        if (ing.position.y < -0.5 || ing.userData.sliced) {
+          if (!ing.userData.sliced) {
+            scene.remove(ing);
+          }
+          ingredients.splice(i, 1);
+        }
+      }
+
+      // 2. カット済みピースの落下＆鍋イン判定
+      for (let i = slicedPieces.length - 1; i >= 0; i--) {
+        const piece = slicedPieces[i];
+        piece.userData.vel.y -= 9.8 * dt;
+        piece.position.addScaledVector(piece.userData.vel, dt);
+        piece.rotation.x += piece.userData.rotVel.x * dt;
+
+        // 鍋の開口部付近（x: 0, z: 1.12, 半径0.48）に入ったら鍋イン！
+        const dx = piece.position.x - 0;
+        const dz = piece.position.z - 1.12;
+        const horizDist = Math.sqrt(dx * dx + dz * dz);
+
+        if (horizDist < 0.5 && piece.position.y <= 1.32 && piece.position.y >= 0.92) {
+          onPieceEnterPot(piece.position.clone());
+          scene.remove(piece);
+          slicedPieces.splice(i, 1);
+          continue;
+        }
+
+        if (piece.position.y < 0.3) {
+          scene.remove(piece);
+          slicedPieces.splice(i, 1);
+        }
+      }
+
+      // 3. 完成した丼のアニメーション＆飛行判定
+      for (let i = finishedBowls.length - 1; i >= 0; i--) {
+        const bowl = finishedBowls[i];
+        if (bowl.userData.state === 'READY') {
+          bowl.rotation.y += dt * 1.8;
+          bowl.position.y = 1.04 + Math.sin(timestamp * 0.006 + i) * 0.025;
+        } else if (bowl.userData.state === 'FLYING') {
+          bowl.userData.vel.y -= 9.8 * dt;
+          bowl.position.addScaledVector(bowl.userData.vel, dt);
+          bowl.rotation.x += dt * 8;
+
+          const target = bowl.userData.targetCustomer;
+          if (target && bowl.position.distanceTo(target.position.clone().add(new THREE.Vector3(0, 0.9, 0))) < 0.85) {
+            // 客がキャッチ成功！
+            sound.playCustomerCheer();
+            triggerHaptic(0, 0.6, 50);
+            triggerHaptic(1, 0.6, 50);
+            combo++;
+            if (combo > maxCombo) maxCombo = combo;
+            dishesServed++;
+
+            const bonus = 300 + combo * 100;
+            addScore(bonus);
+            ui.comboDisplay.textContent = combo;
+            target.userData.happyTimer = 0.8;
+
+            spawnParticles(bowl.position, 0xfacc15, 16);
+            spawnFloatingText(bowl.position, `ナイスパス! +${bonus} (${combo}COMBO)`, '#f472b6');
+
+            scene.remove(bowl);
+            finishedBowls.splice(i, 1);
+            continue;
+          }
+
+          if (bowl.position.y < 0 || bowl.position.z < -5) {
+            combo = 0;
+            ui.comboDisplay.textContent = '0';
+            scene.remove(bowl);
+            finishedBowls.splice(i, 1);
+          }
+        }
+      }
+
+      // 4. 客のアニメーション（手を振る＆喜ぶジャンプ）
+      customers.forEach((cust) => {
+        cust.userData.phase += dt * 5;
+        if (cust.userData.arm) {
+          cust.userData.arm.rotation.z = -0.5 + Math.sin(cust.userData.phase * 1.6) * 0.45;
+        }
+        if (cust.userData.ring) {
+          cust.userData.ring.rotation.z += dt * 1.5;
+        }
+        if (cust.userData.happyTimer > 0) {
+          cust.userData.happyTimer -= dt;
+          cust.position.y = cust.userData.baseY + Math.abs(Math.sin(cust.userData.happyTimer * 15)) * 0.35;
+        } else {
+          cust.position.y = cust.userData.baseY;
+        }
+      });
+
+      // 5. パーティクル更新
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.userData.life -= dt;
+        p.userData.vel.y -= 7.5 * dt;
+        p.position.addScaledVector(p.userData.vel, dt);
+        p.scale.setScalar(Math.max(p.userData.life * 1.5, 0.01));
+        if (p.userData.life <= 0) {
+          scene.remove(p);
+          particles.splice(i, 1);
+        }
+      }
+
+      // 6. 2D斬撃トレイル描画（非VR時）
+      if (!activeXRSession) {
+        drawSliceTrail();
+      }
+
+      // 3Dレンダリング
+      if (renderer && scene && camera) {
+        renderer.render(scene, camera);
+      }
+    }
+
+    function drawSliceTrail() {
+      const now = performance.now();
+      sliceTrail = sliceTrail.filter((pt) => now - pt.time < 140);
+
+      sliceCtx.clearRect(0, 0, ui.sliceCanvas.width, ui.sliceCanvas.height);
+      if (sliceTrail.length < 2) return;
+
+      sliceCtx.lineCap = 'round';
+      sliceCtx.lineJoin = 'round';
+
+      for (let i = 1; i < sliceTrail.length; i++) {
+        const p0 = sliceTrail[i - 1];
+        const p1 = sliceTrail[i];
+        const age = (now - p1.time) / 140;
+        const alpha = 1 - age;
+
+        sliceCtx.beginPath();
+        sliceCtx.moveTo(p0.x, p0.y);
+        sliceCtx.lineTo(p1.x, p1.y);
+        sliceCtx.strokeStyle = `rgba(255, 255, 255, ${alpha})`;
+        sliceCtx.lineWidth = 10 * alpha;
+        sliceCtx.shadowColor = '#38bdf8';
+        sliceCtx.shadowBlur = 14;
+        sliceCtx.stroke();
+      }
+    }
+
+    // ==========================================
+    // 7. ゲーム開始・終了・強制終了の制御
+    // ==========================================
+    function clearTimers() {
+      if (renderer) {
+        try {
+          renderer.setAnimationLoop(null);
+        } catch (e) {}
+      }
+      if (spawnIntervalId !== null) {
+        clearInterval(spawnIntervalId);
+        spawnIntervalId = null;
+      }
+    }
+
+    async function enterVRMode() {
+      if (!navigator.xr) {
+        spawnFloatingText(new THREE.Vector3(0, 1.4, 1.1), 'このブラウザはWebXRに未対応です', '#f87171');
+        return;
+      }
+      try {
+        const supported = await navigator.xr.isSessionSupported('immersive-vr');
+        if (!supported) {
+          spawnFloatingText(new THREE.Vector3(0, 1.4, 1.1), 'VRヘッドセットが検出されません', '#f87171');
+          return;
+        }
+        if (currentState !== GameState.PLAYING) {
+          startGame();
+        }
+        const session = await navigator.xr.requestSession('immersive-vr', {
+          optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking']
+        });
+        activeXRSession = session;
+        renderer.xr.setReferenceSpaceType('local-floor');
+        await renderer.xr.setSession(session);
+
+        session.addEventListener('end', () => {
+          activeXRSession = null;
+          if (currentState === GameState.PLAYING) {
+            forceQuitGame();
+          }
+        });
+      } catch (err) {
+        // キャンセルまたはVR未接続時はそのまま2Dモードで継続
+      }
+    }
+
+    function startGame() {
+      clearTimers();
+      sound.init();
+
+      // 変数リセット
+      currentState = GameState.PLAYING;
+      timeRemaining = 60.0;
+      score = 0;
+      combo = 0;
+      maxCombo = 0;
+      dishesServed = 0;
+      potCount = 0;
+
+      ui.timerDisplay.textContent = '60.0';
+      ui.timerDisplay.classList.remove('text-red-400');
+      ui.scoreDisplay.textContent = '0';
+      ui.comboDisplay.textContent = '0';
+      updatePotUI();
+
+      // 画面切り替え
+      ui.startScreen.classList.add('hidden');
+      ui.resultScreen.classList.add('hidden');
+      ui.forceQuitScreen.classList.add('hidden');
+      ui.hudStats.classList.remove('hidden');
+      ui.hudStats.classList.add('flex');
+      ui.hudGuide.classList.remove('hidden');
+
+      initThreeScene();
+
+      // 食材を定期的に飛ばす
+      spawnIngredient();
+      spawnIntervalId = setInterval(() => {
+        if (currentState === GameState.PLAYING) {
+          spawnIngredient();
+          // 残り時間が少なくなるとハイスピード化！
+          if (timeRemaining < 30 && Math.random() < 0.45) {
+            setTimeout(spawnIngredient, 260);
+          }
+        }
+      }, 1150);
+
+      lastTimestamp = performance.now();
+      // WebXRと通常60FPSの両方に対応した setAnimationLoop を使用
+      renderer.setAnimationLoop(gameLoop);
+    }
+
+    function finishGame() {
+      currentState = GameState.FINISHED;
+      clearTimers();
+
+      if (activeXRSession) {
+        try {
+          activeXRSession.end();
+        } catch (e) {}
+        activeXRSession = null;
+      }
+
+      ui.hudStats.classList.add('hidden');
+      ui.hudGuide.classList.add('hidden');
+      ui.finalScore.textContent = score.toLocaleString();
+      ui.finalDishes.textContent = `${dishesServed} 杯`;
+      ui.finalCombo.textContent = `${maxCombo} COMBO`;
+      ui.resultScreen.classList.remove('hidden');
+    }
+
+    // ★ 最重要：強制終了処理（VRセッション終了・全停止・メモリ解放）
+    function forceQuitGame() {
+      if (currentState === GameState.FORCE_QUIT) return;
+
+      currentState = GameState.FORCE_QUIT;
+
+      // 1. WebXRセッション実行中であれば即座に終了
+      if (activeXRSession) {
+        const sessionToEnd = activeXRSession;
+        activeXRSession = null;
+        try {
+          sessionToEnd.end();
+        } catch (e) {}
+      }
+
+      // 2. すべてのループとインターバルを即座に破棄
+      clearTimers();
+
+      // 3. すべての音声を即座に遮断
+      sound.killAll();
+
+      // 4. 3DシーンとWebGLコンテキストを破棄
+      disposeThreeScene();
+
+      // 5. 残っているフローティングテキストを削除
+      document.querySelectorAll('.floating-text').forEach((el) => el.remove());
+
+      // 6. 全UIを隠して強制終了画面のみを表示
+      ui.hudStats.classList.add('hidden');
+      ui.hudGuide.classList.add('hidden');
+      ui.startScreen.classList.add('hidden');
+      ui.resultScreen.classList.add('hidden');
+      ui.forceQuitScreen.classList.remove('hidden');
+    }
+
+    // イベントリスナー登録
+    document.getElementById('start-btn').addEventListener('click', startGame);
+    document.getElementById('start-vr-btn').addEventListener('click', enterVRMode);
+    document.getElementById('restart-from-result-btn').addEventListener('click', startGame);
+    document.getElementById('restart-from-quit-btn').addEventListener('click', startGame);
+
+    // 右上「強制終了」ボタン
+    ui.forceQuitBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      forceQuitGame();
+    });
+
+    // Escapeキーでも即座に強制終了
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        forceQuitGame();
+      }
+    });
+
+    // ヘッダー内 Enter VR ボタン
+    ui.vrBtn.addEventListener('click', enterVRMode);
+  </script>
+</body>
+</html>
