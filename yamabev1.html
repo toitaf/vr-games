@@ -1,0 +1,1213 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ガラスの踏み石 VR / 3D (Glass Bridge)</title>
+<style>
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    margin: 0;
+    overflow: hidden;
+    background-color: #7eb6e6;
+    font-family: 'Inter', 'Helvetica Neue', Arial, 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+    user-select: none;
+  }
+  #ui-overlay {
+    position: absolute;
+    top: 20px;
+    left: 20px;
+    color: #fff;
+    pointer-events: none;
+    text-shadow: 0 2px 6px rgba(0,0,0,0.85);
+    z-index: 10;
+    max-width: calc(100vw - 170px);
+  }
+  h1 {
+    margin: 0 0 8px 0;
+    font-size: clamp(18px, 2.5vw, 24px);
+    color: #38bdf8;
+    letter-spacing: 1px;
+  }
+  .stats {
+    font-size: clamp(15px, 2vw, 18px);
+    margin-bottom: 10px;
+    font-weight: bold;
+  }
+  .controls {
+    background: rgba(15, 23, 42, 0.78);
+    border: 1px solid rgba(56, 189, 248, 0.4);
+    padding: 10px 14px;
+    border-radius: 10px;
+    font-size: 12.5px;
+    line-height: 1.55;
+  }
+  .key {
+    display: inline-block;
+    background: #334155;
+    border: 1px solid #64748b;
+    border-radius: 5px;
+    padding: 1px 6px;
+    font-family: monospace;
+    font-weight: bold;
+    color: #f8fafc;
+  }
+  #abort-btn {
+    position: absolute;
+    top: 20px;
+    right: 20px;
+    background: rgba(185, 28, 28, 0.9);
+    color: #fff;
+    border: 1px solid rgba(254, 202, 202, 0.5);
+    padding: 10px 16px;
+    font-size: 14px;
+    font-weight: bold;
+    border-radius: 10px;
+    cursor: pointer;
+    z-index: 25;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+    transition: background 0.2s, transform 0.1s;
+  }
+  #abort-btn:hover {
+    background: #dc2626;
+    transform: scale(1.04);
+  }
+  #center-message {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    text-align: center;
+    color: white;
+    background: rgba(15, 23, 42, 0.92);
+    border: 2px solid #38bdf8;
+    padding: 28px 36px;
+    border-radius: 14px;
+    box-shadow: 0 12px 36px rgba(0,0,0,0.85);
+    z-index: 20;
+    width: min(92vw, 540px);
+  }
+  #center-message h2 {
+    margin-top: 0;
+    font-size: clamp(24px, 4vw, 32px);
+    color: #38bdf8;
+  }
+  #center-message p {
+    font-size: 15px;
+    color: #cbd5e1;
+    line-height: 1.65;
+    margin-bottom: 22px;
+  }
+  button.primary-btn {
+    background: linear-gradient(135deg, #0284c7, #0369a1);
+    color: white;
+    border: 1px solid rgba(125, 211, 252, 0.5);
+    padding: 12px 28px;
+    font-size: 17px;
+    font-weight: bold;
+    border-radius: 10px;
+    cursor: pointer;
+    box-shadow: 0 6px 18px rgba(2, 132, 199, 0.45);
+    transition: transform 0.1s, filter 0.2s;
+  }
+  button.primary-btn:hover {
+    filter: brightness(1.1);
+    transform: scale(1.04);
+  }
+  #crosshair {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 8px;
+    height: 8px;
+    background: rgba(255, 255, 255, 0.75);
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    z-index: 5;
+  }
+  #hint-toast {
+    position: absolute;
+    bottom: 84px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(0, 0, 0, 0.82);
+    color: #fde047;
+    padding: 8px 20px;
+    border-radius: 20px;
+    font-size: 14px;
+    font-weight: bold;
+    opacity: 0;
+    transition: opacity 0.25s;
+    pointer-events: none;
+    z-index: 15;
+    white-space: nowrap;
+  }
+  #fall-vignette {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0;
+    background: radial-gradient(circle at center, rgba(0, 0, 0, 0.1) 30%, rgba(0, 0, 0, 0.92) 100%);
+    transition: opacity 0.15s ease-out;
+    z-index: 8;
+  }
+</style>
+<script type="importmap">
+  {
+    "imports": {
+      "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+    }
+  }
+</script>
+</head>
+<body>
+
+<div id="fall-vignette"></div>
+
+<div id="ui-overlay">
+  <h1>GLASS BRIDGE VR</h1>
+  <div class="stats">ステージ: <span id="step-count">0</span> / 8 列目</div>
+  <div class="controls">
+    <div><strong>【PC操作（歩いて進む）】</strong></div>
+    <div><span class="key">W</span><span class="key">A</span><span class="key">S</span><span class="key">D</span> / <span class="key">矢印</span> : 歩く　|　<span class="key">V</span> : 一人称/三人称切替</div>
+    <div><span class="key">マウス移動</span> : 視点操作（画面クリックでロック）</div>
+    <div><span class="key">E</span> または <span class="key">右クリック</span> : 目の前のガラスを叩く（音はどちらも同じ）</div>
+    <div style="margin-top:6px; color:#93c5fd;"><strong>【VRゴーグル】</strong> 右下の「ENTER VR」でVRプレイ可能！（スティックで歩く・トリガーで叩く）</div>
+  </div>
+</div>
+
+<button id="abort-btn" type="button">強制終了</button>
+
+<div id="crosshair"></div>
+<div id="hint-toast">コンコン…（どちらのガラスも同じ音がする）</div>
+
+<div id="center-message">
+  <h2 id="msg-title">ガラスの踏み石 VR</h2>
+  <p id="msg-desc">超高層の橋に敷き詰められた2枚のガラスのうち、片方は「強化ガラス」、もう片方は「割れるガラス」です。<br>見た目も叩いた音も同じ――慎重に一歩ずつ踏み出し、ゴールを目指してください！</p>
+  <button id="start-btn" class="primary-btn" type="button">ゲームスタート</button>
+</div>
+
+<script type="module">
+  import * as THREE from 'three';
+  import { VRButton } from 'three/addons/webxr/VRButton.js';
+
+  // --- Web Audio API 効果音・落下風切り音 ---
+  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+  const audioCtx = new AudioContextClass();
+
+  let windNoiseNode = null;
+  let windFilterNode = null;
+  let windGainNode = null;
+
+  function ensureAudioReady() {
+    try {
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+    } catch (err) {
+      console.warn('AudioContext resume failed:', err);
+    }
+  }
+  function playGlassKnock(_isTempered) {
+    ensureAudioReady();
+    try {
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      // 強化ガラス・割れるガラスともに同一の音響特性にして判別不能にする
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(1120, now);
+      osc.frequency.exponentialRampToValueAtTime(640, now + 0.14);
+
+      gain.gain.setValueAtTime(0.4, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 0.16);
+    } catch (err) {
+      console.warn('Knock sound error:', err);
+    }
+  }
+
+  function playGlassShatter() {
+    ensureAudioReady();
+    try {
+      const now = audioCtx.currentTime;
+      const bufferSize = Math.floor(audioCtx.sampleRate * 0.65);
+      const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (audioCtx.sampleRate * 0.16));
+      }
+      const noise = audioCtx.createBufferSource();
+      noise.buffer = buffer;
+
+      const filter = audioCtx.createBiquadFilter();
+      filter.type = 'highpass';
+      filter.frequency.value = 1150;
+
+      const gain = audioCtx.createGain();
+      gain.gain.setValueAtTime(0.85, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+
+      noise.connect(filter);
+      filter.connect(gain);
+      gain.connect(audioCtx.destination);
+      noise.start(now);
+    } catch (err) {
+      console.warn('Shatter sound error:', err);
+    }
+  }
+
+  function playStepSound() {
+    ensureAudioReady();
+    try {
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(150, now);
+      osc.frequency.exponentialRampToValueAtTime(52, now + 0.07);
+
+      gain.gain.setValueAtTime(0.2, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 0.07);
+    } catch (err) {
+      console.warn('Step sound error:', err);
+    }
+  }
+
+  function playWinSound() {
+    ensureAudioReady();
+    try {
+      const notes = [523.25, 659.25, 783.99, 1046.5];
+      notes.forEach((freq, idx) => {
+        const now = audioCtx.currentTime + idx * 0.12;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now);
+        gain.gain.setValueAtTime(0.3, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + 0.35);
+      });
+    } catch (err) {
+      console.warn('Win sound error:', err);
+    }
+  }
+
+  function startFallWindSound() {
+    ensureAudioReady();
+    try {
+      if (windNoiseNode) return;
+      const now = audioCtx.currentTime;
+      const bufferSize = audioCtx.sampleRate * 2;
+      const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) {
+        data[i] = Math.random() * 2 - 1;
+      }
+
+      windNoiseNode = audioCtx.createBufferSource();
+      windNoiseNode.buffer = buffer;
+      windNoiseNode.loop = true;
+
+      windFilterNode = audioCtx.createBiquadFilter();
+      windFilterNode.type = 'bandpass';
+      windFilterNode.frequency.setValueAtTime(260, now);
+      windFilterNode.Q.setValueAtTime(1.4, now);
+
+      windGainNode = audioCtx.createGain();
+      windGainNode.gain.setValueAtTime(0.04, now);
+
+      windNoiseNode.connect(windFilterNode);
+      windFilterNode.connect(windGainNode);
+      windGainNode.connect(audioCtx.destination);
+      windNoiseNode.start(now);
+    } catch (err) {
+      console.warn('Wind sound start error:', err);
+    }
+  }
+
+  function startFallWindSoundIfNeeded() {
+    if (!windNoiseNode) {
+      startFallWindSound();
+    }
+  }
+
+  function updateFallWindSound(fallSpeed) {
+    if (!windFilterNode || !windGainNode) return;
+    try {
+      const now = audioCtx.currentTime;
+      const clampedSpeed = Math.min(Math.max(fallSpeed, 0), 35);
+      windFilterNode.frequency.setTargetAtTime(260 + clampedSpeed * 28, now, 0.05);
+      windGainNode.gain.setTargetAtTime(Math.min(0.65, 0.08 + clampedSpeed * 0.018), now, 0.05);
+    } catch (err) {
+      console.warn('Wind sound update error:', err);
+    }
+  }
+
+  function stopFallWindSound() {
+    try {
+      if (windNoiseNode) {
+        windNoiseNode.stop();
+        windNoiseNode.disconnect();
+        windNoiseNode = null;
+      }
+      if (windFilterNode) {
+        windFilterNode.disconnect();
+        windFilterNode = null;
+      }
+      if (windGainNode) {
+        windGainNode.disconnect();
+        windGainNode = null;
+      }
+    } catch (err) {
+      console.warn('Wind sound stop error:', err);
+    }
+  }
+
+  function triggerHapticPulse(intensity = 0.7, duration = 180) {
+    try {
+      const session = renderer.xr.getSession();
+      if (!session) return;
+      for (const source of session.inputSources) {
+        if (source.gamepad && source.gamepad.hapticActuators && source.gamepad.hapticActuators.length > 0) {
+          source.gamepad.hapticActuators[0].pulse(intensity, duration);
+        }
+      }
+    } catch (err) {
+      // Haptics unsupported on device
+    }
+  }
+
+  // --- Three.js シーンと超高層環境の構築 ---
+  const scene = new THREE.Scene();
+  // 実写的な昼下がり〜夕暮れ前の空と大気遠近フォグ
+  const skyColor = new THREE.Color(0x8ec5fc);
+  scene.background = skyColor;
+  scene.fog = new THREE.FogExp2(0x9fc9eb, 0.0042);
+
+  const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 450);
+  const playerRig = new THREE.Group();
+  playerRig.add(camera);
+  scene.add(playerRig);
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.05;
+  renderer.xr.enabled = true;
+  document.body.appendChild(renderer.domElement);
+  document.body.appendChild(VRButton.createButton(renderer));
+
+  // 自然光（空・地面のバウンス光＋斜めからの太陽光）
+  const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x4b5563, 1.35);
+  hemiLight.position.set(0, 120, 0);
+  scene.add(hemiLight);
+
+  const dirLight = new THREE.DirectionalLight(0xfff4dc, 2.3);
+  dirLight.position.set(45, 75, 35);
+  scene.add(dirLight);
+
+  // 眼下115m下の街並み・川・ビル群・山並み・雲海
+  const abyssY = -115;
+  const groundPlane = new THREE.Mesh(
+    new THREE.PlaneGeometry(600, 600),
+    new THREE.MeshStandardMaterial({ color: 0x3f4e42, roughness: 0.92, metalness: 0.05 })
+  );
+  groundPlane.rotation.x = -Math.PI / 2;
+  groundPlane.position.y = abyssY;
+  scene.add(groundPlane);
+
+  // 眼下を流れる自然色の川
+  const river = new THREE.Mesh(
+    new THREE.PlaneGeometry(26, 600),
+    new THREE.MeshStandardMaterial({ color: 0x2b6cb0, roughness: 0.25, metalness: 0.45 })
+  );
+  river.rotation.x = -Math.PI / 2;
+  river.position.set(-28, abyssY + 0.15, -60);
+  scene.add(river);
+
+  // 街の灯り・建物窓の反射（昼〜夕景に馴染む温かみのある光）
+  const cityLightsCount = 700;
+  const cityPositions = new Float32Array(cityLightsCount * 3);
+  const cityColors = new Float32Array(cityLightsCount * 3);
+  for (let i = 0; i < cityLightsCount; i++) {
+    cityPositions[i * 3] = (Math.random() - 0.5) * 320;
+    cityPositions[i * 3 + 1] = abyssY + 0.5 + Math.random() * 24;
+    cityPositions[i * 3 + 2] = -160 + (Math.random() - 0.5) * 320;
+
+    const warm = Math.random() > 0.3;
+    cityColors[i * 3] = warm ? 0.96 : 0.72;
+    cityColors[i * 3 + 1] = warm ? 0.82 : 0.84;
+    cityColors[i * 3 + 2] = warm ? 0.56 : 0.92;
+  }
+  const cityGeo = new THREE.BufferGeometry();
+  cityGeo.setAttribute('position', new THREE.BufferAttribute(cityPositions, 3));
+  cityGeo.setAttribute('color', new THREE.BufferAttribute(cityColors, 3));
+  const cityPoints = new THREE.Points(
+    cityGeo,
+    new THREE.PointsMaterial({ size: 1.35, vertexColors: true, transparent: true, opacity: 0.65 })
+  );
+  scene.add(cityPoints);
+
+  // リアルな都市ビル群（コンクリート・ガラスカーテンウォール・レンガ調の自然な色調）
+  const buildingPalette = [0x6b7785, 0x8d99ae, 0x5c6773, 0x9aa5b1, 0x7c8594];
+  for (let i = 0; i < 72; i++) {
+    const w = 6 + Math.random() * 11;
+    const d = 6 + Math.random() * 11;
+    const h = 25 + Math.random() * 78;
+    let bx = (Math.random() - 0.5) * 220;
+    if (Math.abs(bx) < 9) bx += bx >= 0 ? 13 : -13;
+    const bz = 20 - Math.random() * 190;
+
+    const bMat = new THREE.MeshStandardMaterial({
+      color: buildingPalette[i % buildingPalette.length],
+      roughness: 0.55,
+      metalness: 0.25
+    });
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), bMat);
+    tower.position.set(bx, abyssY + h / 2, bz);
+    scene.add(tower);
+  }
+
+  // 遠くの山並み（大気遠近で青みがかった緑灰色の山肌）
+  const mountainMat = new THREE.MeshStandardMaterial({ color: 0x4b6578, roughness: 0.95, metalness: 0.02 });
+  for (let i = 0; i < 16; i++) {
+    const radius = 30 + Math.random() * 24;
+    const height = 30 + Math.random() * 28;
+    const angle = (i / 16) * Math.PI * 2;
+    const dist = 165 + Math.random() * 35;
+    const peak = new THREE.Mesh(new THREE.ConeGeometry(radius, height, 7), mountainMat);
+    peak.position.set(Math.cos(angle) * dist, abyssY + height / 2 - 4, -50 + Math.sin(angle) * dist);
+    scene.add(peak);
+  }
+
+  // 漂う雲海レイヤー（太陽光を受けた白〜淡いグレーの雲）
+  const clouds = [];
+  const cloudGeo = new THREE.SphereGeometry(7.5, 12, 10);
+  const cloudMat = new THREE.MeshStandardMaterial({
+    color: 0xf1f5f9,
+    transparent: true,
+    opacity: 0.42,
+    roughness: 0.95
+  });
+  for (let i = 0; i < 40; i++) {
+    const cloud = new THREE.Mesh(cloudGeo, cloudMat);
+    cloud.scale.set(1.7 + Math.random(), 0.35 + Math.random() * 0.2, 1.3 + Math.random());
+    cloud.position.set(
+      (Math.random() - 0.5) * 165,
+      -26 - Math.random() * 48,
+      20 - Math.random() * 150
+    );
+    scene.add(cloud);
+    clouds.push({ mesh: cloud, speed: 0.4 + Math.random() * 0.8 });
+  }
+
+  // --- 道（超高層の歩道・ガードレール・街灯・ガラスの踏み石） ---
+  const walkwayGroup = new THREE.Group();
+  scene.add(walkwayGroup);
+
+  const TOTAL_ROWS = 8;
+  const ROW_SPACING = 2.05;
+  const PANEL_WIDTH = 2.1;
+  const PANEL_DEPTH = 2.05;
+  const bridgeLength = TOTAL_ROWS * ROW_SPACING;
+  const goalZ = -bridgeLength - 3.0;
+
+  // スタート足場（現実的な舗装コンクリート色）
+  const startPlatform = new THREE.Mesh(
+    new THREE.BoxGeometry(6.6, 1, 6.5),
+    new THREE.MeshStandardMaterial({ color: 0x646b73, roughness: 0.78, metalness: 0.12 })
+  );
+  startPlatform.position.set(0, -0.5, 3.25);
+  walkwayGroup.add(startPlatform);
+
+  // ゴール足場（安全なデッキ・舗装色）
+  const goalPlatform = new THREE.Mesh(
+    new THREE.BoxGeometry(7.0, 1, 6.0),
+    new THREE.MeshStandardMaterial({ color: 0x4b6358, roughness: 0.72, metalness: 0.15 })
+  );
+  goalPlatform.position.set(0, -0.5, goalZ);
+  walkwayGroup.add(goalPlatform);
+
+  // ゴールゲート
+  const archMat = new THREE.MeshStandardMaterial({ color: 0x2e7d5b, roughness: 0.45, metalness: 0.35 });
+  const archLeft = new THREE.Mesh(new THREE.BoxGeometry(0.3, 4.2, 0.3), archMat);
+  archLeft.position.set(-2.6, 2.1, goalZ);
+  const archRight = new THREE.Mesh(new THREE.BoxGeometry(0.3, 4.2, 0.3), archMat);
+  archRight.position.set(2.6, 2.1, goalZ);
+  const archTop = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.3, 0.3), archMat);
+  archTop.position.set(0, 4.2, goalZ);
+  walkwayGroup.add(archLeft, archRight, archTop);
+
+  // 道の歩道縁石・中央仕切り・ガードレール・街灯（現実的な塗装・鋼材色）
+  const curbMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.72, metalness: 0.15 });
+  const railMat = new THREE.MeshStandardMaterial({ color: 0x525d68, roughness: 0.4, metalness: 0.72 });
+
+  const leftCurb = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.25, bridgeLength + 12.5), curbMat);
+  leftCurb.position.set(-2.55, -0.05, -bridgeLength / 2 + 3.25);
+  const rightCurb = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.25, bridgeLength + 12.5), curbMat);
+  rightCurb.position.set(2.55, -0.05, -bridgeLength / 2 + 3.25);
+  const centerDivider = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.16, bridgeLength), curbMat);
+  centerDivider.position.set(0, -0.08, -bridgeLength / 2);
+  walkwayGroup.add(leftCurb, rightCurb, centerDivider);
+
+  [-2.75, 2.75].forEach(rx => {
+    const topRail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, bridgeLength + 12), railMat);
+    topRail.position.set(rx, 0.95, -bridgeLength / 2 + 3.0);
+    const midRail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, bridgeLength + 12), railMat);
+    midRail.position.set(rx, 0.5, -bridgeLength / 2 + 3.0);
+    walkwayGroup.add(topRail, midRail);
+
+    for (let z = 6; z >= goalZ - 2; z -= 3.2) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.0, 0.08), railMat);
+      post.position.set(rx, 0.45, z);
+      walkwayGroup.add(post);
+    }
+  });
+
+  // 街灯（ポールライト）
+  const lampBulbMat = new THREE.MeshStandardMaterial({
+    color: 0xfffbeb,
+    emissive: 0xfde68a,
+    emissiveIntensity: 0.5,
+    roughness: 0.2
+  });
+  for (let z = 3; z >= goalZ; z -= 8.5) {
+    [-2.85, 2.85].forEach(lx => {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 3.2, 8), railMat);
+      pole.position.set(lx, 1.6, z);
+      const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), lampBulbMat);
+      lamp.position.set(lx, 3.25, z);
+      walkwayGroup.add(pole, lamp);
+    });
+  }
+
+  let glassPanels = [];
+
+  function buildBridge() {
+    glassPanels.forEach(p => scene.remove(p.mesh));
+    glassPanels = [];
+
+    for (let row = 0; row < TOTAL_ROWS; row++) {
+      const z = -(row + 0.5) * ROW_SPACING;
+      const safeSide = Math.random() < 0.5 ? 0 : 1; // 0: 左が安全, 1: 右が安全
+
+      for (let side = 0; side < 2; side++) {
+        const x = side === 0 ? -1.275 : 1.275;
+        const isSafe = side === safeSide;
+
+        // 見た目では見分けられないように同一の現実的な板ガラス設定にする
+        const glassMat = new THREE.MeshPhysicalMaterial({
+          color: 0xdbeafe,
+          transparent: true,
+          opacity: 0.36,
+          roughness: 0.08,
+          metalness: 0.08
+        });
+
+        const mesh = new THREE.Mesh(
+          new THREE.BoxGeometry(PANEL_WIDTH, 0.12, PANEL_DEPTH),
+          glassMat
+        );
+        mesh.position.set(x, -0.06, z);
+
+        const edges = new THREE.EdgesGeometry(mesh.geometry);
+        const line = new THREE.LineSegments(
+          edges,
+          new THREE.LineBasicMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.55 })
+        );
+        mesh.add(line);
+
+        scene.add(mesh);
+        glassPanels.push({
+          mesh,
+          x,
+          z,
+          row: row + 1,
+          isSafe,
+          broken: false
+        });
+      }
+    }
+  }
+
+  function shatterGlass(panel) {
+    if (panel.broken) return;
+    panel.broken = true;
+    scene.remove(panel.mesh);
+    playGlassShatter();
+    triggerHapticPulse(0.9, 240);
+  }
+
+  // --- プレイヤーキャラクター（一人称/三人称切替＆ノック腕演出） ---
+  function createCharacter(jerseyColor = 0x0f766e, trimColor = 0xfef08a) {
+    const root = new THREE.Group();
+    const bodyMat = new THREE.MeshStandardMaterial({ color: jerseyColor, roughness: 0.6 });
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xf1c27d, roughness: 0.5 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: trimColor, roughness: 0.4 });
+
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.72, 0.28), bodyMat);
+    torso.position.y = 1.05;
+    root.add(torso);
+
+    const badge = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.14, 0.02), trimMat);
+    badge.position.set(0, 1.15, 0.15);
+    root.add(badge);
+
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 14, 12), skinMat);
+    head.position.y = 1.62;
+    root.add(head);
+
+    const leftArmPivot = new THREE.Group();
+    leftArmPivot.position.set(-0.34, 1.36, 0);
+    const leftArm = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.58, 0.14), bodyMat);
+    leftArm.position.y = -0.25;
+    leftArmPivot.add(leftArm);
+    root.add(leftArmPivot);
+
+    const rightArmPivot = new THREE.Group();
+    rightArmPivot.position.set(0.34, 1.36, 0);
+    const rightArm = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.58, 0.14), bodyMat);
+    rightArm.position.y = -0.25;
+    rightArmPivot.add(rightArm);
+    root.add(rightArmPivot);
+
+    const leftLegPivot = new THREE.Group();
+    leftLegPivot.position.set(-0.14, 0.68, 0);
+    const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.68, 0.18), bodyMat);
+    leftLeg.position.y = -0.34;
+    leftLegPivot.add(leftLeg);
+    root.add(leftLegPivot);
+
+    const rightLegPivot = new THREE.Group();
+    rightLegPivot.position.set(0.14, 0.68, 0);
+    const rightLeg = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.68, 0.18), bodyMat);
+    rightLeg.position.y = -0.34;
+    rightLegPivot.add(rightLeg);
+    root.add(rightLegPivot);
+
+    return { root, leftArmPivot, rightArmPivot, leftLegPivot, rightLegPivot };
+  }
+
+  const playerChar = createCharacter(0x0f766e, 0xfef08a);
+  scene.add(playerChar.root);
+
+  // 一人称の右腕（ガラスを叩くモーション用）
+  const firstPersonHandPivot = new THREE.Group();
+  const fpArm = new THREE.Mesh(
+    new THREE.BoxGeometry(0.09, 0.09, 0.42),
+    new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.6 })
+  );
+  fpArm.position.set(0.28, -0.26, -0.25);
+  firstPersonHandPivot.add(fpArm);
+  camera.add(firstPersonHandPivot);
+
+  function animateCharacterLimbs(charObj, walkPhase, isFalling, knockBoost = 0) {
+    if (isFalling) {
+      charObj.leftArmPivot.rotation.x = -2.3 + Math.sin(walkPhase * 2.5) * 0.4;
+      charObj.rightArmPivot.rotation.x = -2.2 + Math.cos(walkPhase * 2.5) * 0.4;
+      charObj.leftLegPivot.rotation.x = 0.6 + Math.sin(walkPhase * 2.0) * 0.35;
+      charObj.rightLegPivot.rotation.x = -0.5 + Math.cos(walkPhase * 2.0) * 0.35;
+    } else {
+      const swing = Math.sin(walkPhase) * 0.55;
+      charObj.leftLegPivot.rotation.x = swing;
+      charObj.rightLegPivot.rotation.x = -swing;
+      charObj.leftArmPivot.rotation.x = -swing * 0.7;
+      charObj.rightArmPivot.rotation.x = swing * 0.7 - knockBoost * 1.1;
+    }
+  }
+
+  // --- 他の参加者（NPC）たち ---
+  let npcs = [];
+  const npcConfigs = [
+    { color: 0x1d4ed8, delay: 0.8 },
+    { color: 0xbe123c, delay: 2.0 },
+    { color: 0xb45309, delay: 3.3 },
+    { color: 0x4338ca, delay: 4.6 }
+  ];
+
+  function buildNPCs() {
+    npcs.forEach(npc => scene.remove(npc.char.root));
+    npcs = [];
+
+    npcConfigs.forEach((cfg, idx) => {
+      const char = createCharacter(cfg.color, 0xffffff);
+      const startX = -1.5 + idx * 1.0;
+      const startZ = 2.4 - idx * 0.35;
+      char.root.position.set(startX, 0, startZ);
+      scene.add(char.root);
+
+      npcs.push({
+        char,
+        delay: cfg.delay,
+        elapsed: 0,
+        pos: new THREE.Vector3(startX, 0, startZ),
+        velY: 0,
+        currentRow: 0,
+        chosenSide: Math.random() < 0.5 ? 0 : 1,
+        walkPhase: idx * 1.3,
+        falling: false,
+        finished: false,
+        gone: false
+      });
+    });
+  }
+
+  function updateNPCs(dt) {
+    for (const npc of npcs) {
+      if (npc.gone) continue;
+      npc.elapsed += dt;
+      if (npc.elapsed < npc.delay) continue;
+
+      if (!npc.falling && !npc.finished) {
+        const nextRow = npc.currentRow + 1;
+        let targetX = npc.pos.x;
+        let targetZ = npc.pos.z;
+
+        if (nextRow <= TOTAL_ROWS) {
+          const panel = glassPanels.find(p => p.row === nextRow && (p.x < 0 ? 0 : 1) === npc.chosenSide);
+          if (panel) {
+            targetX = panel.x;
+            targetZ = panel.z;
+          }
+        } else {
+          targetX = 0;
+          targetZ = goalZ;
+        }
+
+        const dx = targetX - npc.pos.x;
+        const dz = targetZ - npc.pos.z;
+        const dist = Math.hypot(dx, dz);
+        const walkSpeed = 2.4;
+
+        if (dist > 0.08) {
+          npc.pos.x += (dx / dist) * walkSpeed * dt;
+          npc.pos.z += (dz / dist) * walkSpeed * dt;
+          npc.walkPhase += dt * 9.5;
+          npc.char.root.rotation.y = Math.atan2(-dx, -dz);
+          animateCharacterLimbs(npc.char, npc.walkPhase, false, 0);
+        } else {
+          if (nextRow <= TOTAL_ROWS) {
+            const panel = glassPanels.find(p => p.row === nextRow && (p.x < 0 ? 0 : 1) === npc.chosenSide);
+            if (panel) {
+              if (!panel.isSafe) {
+                shatterGlass(panel);
+                npc.falling = true;
+                npc.velY = -1.2;
+              } else {
+                npc.currentRow = nextRow;
+                npc.chosenSide = Math.random() < 0.5 ? 0 : 1;
+              }
+            } else {
+              npc.currentRow = nextRow;
+            }
+          } else {
+            npc.finished = true;
+          }
+        }
+      } else if (npc.falling) {
+        npc.velY -= 21 * dt;
+        npc.pos.y += npc.velY * dt;
+        npc.walkPhase += dt * 14;
+        animateCharacterLimbs(npc.char, npc.walkPhase, true, 0);
+        if (npc.pos.y < abyssY - 10) {
+          npc.gone = true;
+          scene.remove(npc.char.root);
+        }
+      } else {
+        animateCharacterLimbs(npc.char, 0, false, 0);
+      }
+
+      npc.char.root.position.copy(npc.pos);
+    }
+  }
+
+  // --- プレイヤー状態・操作（歩くだけ・ジャンプなし） ---
+  let gameState = 'MENU'; // MENU, PLAYING, FALLING
+  let firstPersonView = true;
+  let playerPos = new THREE.Vector3(0, 0, 3.0);
+  let playerVelY = 0;
+  let yaw = 0;
+  let pitch = -0.12;
+  let currentStep = 0;
+  let walkCycle = 0;
+  let knockTimer = 0;
+  let lastStepRowOrZone = 'start';
+
+  const keys = {};
+  window.addEventListener('keydown', e => {
+    keys[e.code] = true;
+    if (e.code === 'KeyE' && gameState === 'PLAYING') {
+      testGlassInFront();
+    }
+    if (e.code === 'KeyV') {
+      firstPersonView = !firstPersonView;
+      playerChar.root.visible = !firstPersonView;
+      firstPersonHandPivot.visible = firstPersonView;
+      showToast(firstPersonView ? '視点: 一人称（プレイヤー目線）' : '視点: 三人称（キャラクター視点）', '#93c5fd');
+    }
+  });
+  window.addEventListener('keyup', e => {
+    keys[e.code] = false;
+  });
+
+  document.addEventListener('mousemove', e => {
+    if (document.pointerLockElement === renderer.domElement && gameState === 'PLAYING') {
+      yaw -= e.movementX * 0.0022;
+      pitch -= e.movementY * 0.0022;
+      pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, pitch));
+    }
+  });
+
+  renderer.domElement.addEventListener('mousedown', e => {
+    if (gameState === 'PLAYING') {
+      if (document.pointerLockElement !== renderer.domElement) {
+        renderer.domElement.requestPointerLock();
+      } else if (e.button === 2) {
+        testGlassInFront();
+      }
+    }
+  });
+  window.addEventListener('contextmenu', e => e.preventDefault());
+
+  let toastTimeout;
+  function showToast(text, color = '#fde047') {
+    const toast = document.getElementById('hint-toast');
+    toast.textContent = text;
+    toast.style.color = color;
+    toast.style.opacity = '1';
+    clearTimeout(toastTimeout);
+    toastTimeout = setTimeout(() => {
+      toast.style.opacity = '0';
+    }, 2000);
+  }
+
+  function testGlassInFront() {
+    knockTimer = 0.28;
+    const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+    const checkPos = playerPos.clone().addScaledVector(forward, 1.85);
+
+    let closest = null;
+    let minDist = 1.9;
+
+    for (const p of glassPanels) {
+      if (p.broken) continue;
+      const dist = Math.hypot(p.x - checkPos.x, p.z - checkPos.z);
+      if (dist < minDist) {
+        minDist = dist;
+        closest = p;
+      }
+    }
+
+    if (closest) {
+      playGlassKnock(closest.isSafe);
+      triggerHapticPulse(0.35, 80);
+      const origOpacity = closest.mesh.material.opacity;
+      closest.mesh.material.opacity = 0.88;
+      setTimeout(() => {
+        if (!closest.broken) closest.mesh.material.opacity = origOpacity;
+      }, 180);
+
+      if (closest.isSafe) {
+        showToast('コンコン…（手応えも音も変わらない）', '#cbd5e1');
+      } else {
+        showToast('コンコン…（手応えも音も変わらない）', '#cbd5e1');
+      }
+    } else {
+      playStepSound();
+    }
+  }
+
+  const controller1 = renderer.xr.getController(0);
+  const controller2 = renderer.xr.getController(1);
+  controller1.addEventListener('selectstart', () => {
+    if (gameState === 'PLAYING') testGlassInFront();
+  });
+  controller2.addEventListener('selectstart', () => {
+    if (gameState === 'PLAYING') testGlassInFront();
+  });
+  playerRig.add(controller1, controller2);
+
+  // --- UI制御・強制終了 ---
+  const centerMsg = document.getElementById('center-message');
+  const msgTitle = document.getElementById('msg-title');
+  const msgDesc = document.getElementById('msg-desc');
+  const startBtn = document.getElementById('start-btn');
+  const abortBtn = document.getElementById('abort-btn');
+  const vignetteEl = document.getElementById('fall-vignette');
+
+  function setVignetteOpacity(val) {
+    vignetteEl.style.opacity = String(Math.max(0, Math.min(1, val)));
+  }
+
+  function startGame() {
+    ensureAudioReady();
+    stopFallWindSound();
+    setVignetteOpacity(0);
+    buildBridge();
+    buildNPCs();
+    playerPos.set(0, 0, 3.0);
+    playerVelY = 0;
+    yaw = 0;
+    pitch = -0.12;
+    currentStep = 0;
+    walkCycle = 0;
+    lastStepRowOrZone = 'start';
+    document.getElementById('step-count').textContent = '0';
+    playerChar.root.visible = !firstPersonView;
+    firstPersonHandPivot.visible = firstPersonView;
+    gameState = 'PLAYING';
+    centerMsg.style.display = 'none';
+    if (!renderer.xr.isPresenting) {
+      try {
+        renderer.domElement.requestPointerLock();
+      } catch (err) {
+        // Pointer lock optional in sandboxed preview
+      }
+    }
+  }
+
+  function abortGame() {
+    stopFallWindSound();
+    setVignetteOpacity(0);
+    gameState = 'MENU';
+    playerVelY = 0;
+    playerPos.set(0, 0, 3.0);
+    yaw = 0;
+    pitch = -0.15;
+    if (document.pointerLockElement) {
+      try {
+        document.exitPointerLock();
+      } catch (err) {
+        // Ignore
+      }
+    }
+    msgTitle.textContent = 'プレイを終了しました';
+    msgDesc.innerHTML = 'スタート画面に戻りました。いつでも再挑戦できます！';
+    startBtn.textContent = 'もう一度プレイする';
+    centerMsg.style.display = 'block';
+  }
+
+  function endGame(title, desc, btnText) {
+    stopFallWindSound();
+    setVignetteOpacity(0);
+    gameState = 'MENU';
+    if (document.pointerLockElement) {
+      try {
+        document.exitPointerLock();
+      } catch (err) {
+        // Ignore
+      }
+    }
+    msgTitle.textContent = title;
+    msgDesc.innerHTML = desc;
+    startBtn.textContent = btnText;
+    centerMsg.style.display = 'block';
+  }
+
+  startBtn.addEventListener('click', startGame);
+  abortBtn.addEventListener('click', abortGame);
+
+  // 接地判定（スタート足場前端 z=0 からガラス列へ途切れなく接続）
+  function checkGround(x, z) {
+    if (x >= -3.2 && x <= 3.2 && z >= -0.05 && z <= 6.4) {
+      return { onGround: true, type: 'start', key: 'start' };
+    }
+    if (x >= -3.5 && x <= 3.5 && z <= goalZ + 3.0 && z >= goalZ - 3.0) {
+      return { onGround: true, type: 'goal', key: 'goal' };
+    }
+
+    for (const p of glassPanels) {
+      if (p.broken) continue;
+      if (Math.abs(x - p.x) <= PANEL_WIDTH / 2 + 0.06 && Math.abs(z - p.z) <= PANEL_DEPTH / 2 + 0.06) {
+        return { onGround: true, type: 'glass', panel: p, key: `row_${p.row}_${p.x < 0 ? 'L' : 'R'}` };
+      }
+    }
+    return { onGround: false, key: null };
+  }
+
+  // 初期状態でも景色と橋が見えるように配置
+  buildBridge();
+  buildNPCs();
+  playerChar.root.visible = false;
+  firstPersonHandPivot.visible = false;
+
+  // --- メインループ ---
+  const clock = new THREE.Clock();
+
+  renderer.setAnimationLoop(() => {
+    const dt = Math.min(clock.getDelta(), 0.05);
+
+    // 雲海のゆっくりとした流れ
+    for (const c of clouds) {
+      c.mesh.position.x += c.speed * dt;
+      if (c.mesh.position.x > 85) c.mesh.position.x = -85;
+    }
+
+    if (knockTimer > 0) {
+      knockTimer = Math.max(0, knockTimer - dt);
+    }
+
+    if (gameState === 'PLAYING' || gameState === 'FALLING') {
+      updateNPCs(dt);
+
+      let moveForward = 0;
+      let moveRight = 0;
+      if (keys['KeyW'] || keys['ArrowUp']) moveForward += 1;
+      if (keys['KeyS'] || keys['ArrowDown']) moveForward -= 1;
+      if (keys['KeyD'] || keys['ArrowRight']) moveRight += 1;
+      if (keys['KeyA'] || keys['ArrowLeft']) moveRight -= 1;
+
+      const session = renderer.xr.getSession();
+      if (session) {
+        for (const source of session.inputSources) {
+          if (source.gamepad && source.gamepad.axes.length >= 4) {
+            moveRight += source.gamepad.axes[2];
+            moveForward -= source.gamepad.axes[3];
+          }
+        }
+      }
+
+      const walkSpeed = 3.6;
+      const forwardVec = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+      const rightVec = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+
+      let isWalking = false;
+      if (gameState === 'PLAYING') {
+        const horizLen = Math.hypot(moveForward, moveRight);
+        if (horizLen > 0.05) {
+          isWalking = true;
+          const normF = moveForward / Math.max(1, horizLen);
+          const normR = moveRight / Math.max(1, horizLen);
+          playerPos.addScaledVector(forwardVec, normF * walkSpeed * dt);
+          playerPos.addScaledVector(rightVec, normR * walkSpeed * dt);
+          walkCycle += dt * 9.0;
+        }
+      }
+
+      // 歩行時の接地と落下処理（ジャンプなし）
+      if (gameState === 'PLAYING') {
+        const ground = checkGround(playerPos.x, playerPos.z);
+        if (ground.onGround && playerPos.y >= -0.05) {
+          playerPos.y = 0;
+          playerVelY = 0;
+
+          if (ground.key !== lastStepRowOrZone) {
+            lastStepRowOrZone = ground.key;
+            playStepSound();
+          }
+
+          if (ground.type === 'glass') {
+            if (!ground.panel.isSafe) {
+              shatterGlass(ground.panel);
+              gameState = 'FALLING';
+              playerVelY = -1.5;
+              startFallWindSoundIfNeeded();
+              showToast('足元のガラスが砕けた！！', '#f87171');
+            } else if (ground.panel.row > currentStep) {
+              currentStep = ground.panel.row;
+              document.getElementById('step-count').textContent = String(currentStep);
+            }
+          } else if (ground.type === 'goal') {
+            playWinSound();
+            endGame('🎉 クリアおめでとう！', '超高層のガラスの道を歩いて渡り切りました！', 'もう一度挑戦する');
+          }
+        } else {
+          // 踏み外して落下開始
+          gameState = 'FALLING';
+          playerVelY = -1.2;
+          startFallWindSoundIfNeeded();
+        }
+      }
+
+      if (gameState === 'FALLING') {
+        playerVelY -= 24 * dt;
+        playerPos.y += playerVelY * dt;
+        walkCycle += dt * 15;
+        updateFallWindSound(Math.abs(playerVelY));
+        const fallProgress = Math.min(1, Math.abs(playerPos.y) / 45);
+        setVignetteOpacity(0.25 + fallProgress * 0.72);
+
+        if (playerPos.y <= abyssY + 2) {
+          endGame(
+            '💥 奈落へ落下してしまった…',
+            `${currentStep}列目まで到達しました。音の違いを聞き分けて再挑戦しましょう！`,
+            'リトライする'
+          );
+        }
+      }
+
+      // キャラクター＆カメラ位置更新
+      playerChar.root.position.copy(playerPos);
+      playerChar.root.rotation.y = yaw;
+      animateCharacterLimbs(playerChar, walkCycle, gameState === 'FALLING', knockTimer > 0 ? 1 : 0);
+
+      // 一人称の右腕ノックアニメーション
+      const knockAnim = knockTimer > 0 ? Math.sin((knockTimer / 0.28) * Math.PI) : 0;
+      firstPersonHandPivot.position.set(0, -knockAnim * 0.05, -knockAnim * 0.24);
+      firstPersonHandPivot.rotation.x = knockAnim * 0.45;
+
+      const bobOffset = isWalking && gameState === 'PLAYING' ? Math.sin(walkCycle * 2) * 0.045 : 0;
+      const fallShakeX = gameState === 'FALLING' ? (Math.random() - 0.5) * 0.09 : 0;
+      const fallShakeY = gameState === 'FALLING' ? (Math.random() - 0.5) * 0.09 : 0;
+
+      if (renderer.xr.isPresenting) {
+        playerRig.position.set(playerPos.x + fallShakeX, playerPos.y + fallShakeY, playerPos.z);
+      } else if (firstPersonView) {
+        playerRig.position.set(
+          playerPos.x + fallShakeX,
+          playerPos.y + 1.65 + bobOffset + fallShakeY,
+          playerPos.z
+        );
+        camera.rotation.order = 'YXZ';
+        camera.rotation.y = yaw;
+        camera.rotation.x = pitch - (gameState === 'FALLING' ? 0.22 : 0);
+        camera.rotation.z = gameState === 'FALLING' ? Math.sin(walkCycle) * 0.08 : 0;
+      } else {
+        const backDist = 4.2;
+        const camX = playerPos.x + Math.sin(yaw) * backDist + fallShakeX;
+        const camZ = playerPos.z + Math.cos(yaw) * backDist;
+        const camY = playerPos.y + 2.35 + bobOffset * 0.5 + fallShakeY;
+        playerRig.position.set(camX, camY, camZ);
+        camera.rotation.order = 'YXZ';
+        camera.rotation.y = yaw;
+        camera.rotation.x = pitch - 0.18;
+        camera.rotation.z = 0;
+      }
+    } else {
+      // メニュー画面：橋と超高層の景色を望む待機カメラ
+      playerRig.position.set(0, 2.2, 6.2);
+      camera.rotation.order = 'YXZ';
+      camera.rotation.y = 0;
+      camera.rotation.x = -0.16;
+      camera.rotation.z = 0;
+    }
+
+    renderer.render(scene, camera);
+  });
+
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+</script>
+</body>
+</html>
