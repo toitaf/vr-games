@@ -1,0 +1,1472 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>CYBER RANGE // VR Gun Trainer</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js r128 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #050811;
+            font-family: 'Orbitron', 'Noto Sans JP', sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+        canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+        }
+        .hud-glow {
+            text-shadow: 0 0 10px rgba(0, 243, 255, 0.7), 0 0 20px rgba(0, 243, 255, 0.4);
+        }
+        .hud-glow-amber {
+            text-shadow: 0 0 10px rgba(255, 170, 0, 0.8), 0 0 20px rgba(255, 170, 0, 0.4);
+        }
+        .hud-glow-red {
+            text-shadow: 0 0 10px rgba(255, 42, 85, 0.8), 0 0 20px rgba(255, 42, 85, 0.5);
+        }
+        .glass-panel {
+            background: rgba(10, 18, 36, 0.72);
+            backdrop-filter: blur(8px);
+            border: 1px solid rgba(0, 243, 255, 0.3);
+            box-shadow: 0 0 25px rgba(0, 243, 255, 0.15), inset 0 0 15px rgba(0, 243, 255, 0.05);
+        }
+        .btn-cyber {
+            background: linear-gradient(135deg, rgba(0, 243, 255, 0.2), rgba(0, 119, 255, 0.35));
+            border: 1px solid #00f3ff;
+            box-shadow: 0 0 15px rgba(0, 243, 255, 0.3);
+            transition: all 0.2s ease;
+        }
+        .btn-cyber:hover {
+            background: linear-gradient(135deg, rgba(0, 243, 255, 0.45), rgba(0, 119, 255, 0.6));
+            box-shadow: 0 0 25px rgba(0, 243, 255, 0.6);
+            transform: translateY(-2px);
+        }
+        .btn-cyber:active {
+            transform: translateY(1px);
+        }
+        /* Crosshair hitmarker animation */
+        @keyframes hitPop {
+            0% { transform: translate(-50%, -50%) scale(1.6) rotate(45deg); opacity: 1; }
+            100% { transform: translate(-50%, -50%) scale(0.8) rotate(45deg); opacity: 0; }
+        }
+        .hitmarker-active {
+            animation: hitPop 0.22s ease-out forwards;
+        }
+        /* Damage / Low ammo vignette */
+        .vignette-flash {
+            box-shadow: inset 0 0 80px rgba(255, 42, 85, 0.6);
+        }
+    </style>
+</head>
+<body class="text-cyan-50">
+
+    <!-- 3D Viewport Container -->
+    <div id="canvas-container" class="relative w-screen h-screen"></div>
+
+    <!-- Screen Vignette Overlay -->
+    <div id="vignette" class="pointer-events-none fixed inset-0 transition-opacity duration-200 opacity-0"></div>
+
+    <!-- Desktop / Mobile Crosshair -->
+    <div id="crosshair" class="pointer-events-none fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 hidden">
+        <!-- Outer subtle ring -->
+        <div class="w-8 h-8 rounded-full border border-cyan-400/50 flex items-center justify-center relative">
+            <div class="w-1.5 h-1.5 rounded-full bg-cyan-300 shadow-[0_0_8px_#00f3ff]"></div>
+            <!-- Cross ticks -->
+            <div class="absolute -top-1.5 left-1/2 -translate-x-1/2 w-0.5 h-2 bg-cyan-400"></div>
+            <div class="absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-0.5 h-2 bg-cyan-400"></div>
+            <div class="absolute -left-1.5 top-1/2 -translate-y-1/2 w-2 h-0.5 bg-cyan-400"></div>
+            <div class="absolute -right-1.5 top-1/2 -translate-y-1/2 w-2 h-0.5 bg-cyan-400"></div>
+        </div>
+        <!-- Hitmarker X -->
+        <div id="hitmarker" class="fixed top-1/2 left-1/2 w-6 h-6 opacity-0 pointer-events-none">
+            <div class="absolute top-1/2 left-0 w-full h-0.5 bg-rose-500 -translate-y-1/2"></div>
+            <div class="absolute left-1/2 top-0 h-full w-0.5 bg-rose-500 -translate-x-1/2"></div>
+        </div>
+    </div>
+
+    <!-- Top HUD Bar -->
+    <div id="hud-top" class="fixed top-0 left-0 right-0 p-3 sm:p-5 flex justify-between items-start pointer-events-none z-20 hidden">
+        <!-- Score & Combo -->
+        <div class="glass-panel rounded-xl px-4 py-2.5 sm:px-6 sm:py-3">
+            <div class="text-[10px] sm:text-xs text-cyan-400 tracking-widest uppercase">SCORE</div>
+            <div id="hud-score" class="text-2xl sm:text-4xl font-black hud-glow tracking-wider">00000</div>
+            <div class="flex items-center gap-2 mt-1">
+                <span class="text-xs text-slate-400">COMBO</span>
+                <span id="hud-combo" class="text-sm sm:text-base font-bold text-amber-400 hud-glow-amber">x1.0</span>
+            </div>
+        </div>
+
+        <!-- Timer & Wave -->
+        <div class="glass-panel rounded-xl px-4 py-2.5 sm:px-6 sm:py-3 text-center">
+            <div id="hud-wave" class="text-[10px] sm:text-xs text-cyan-300 tracking-widest uppercase">WAVE 1 // SIMULATION</div>
+            <div id="hud-timer" class="text-2xl sm:text-4xl font-black text-white hud-glow">60.0</div>
+            <div class="text-[10px] text-slate-400 mt-0.5">TARGETS HIT: <span id="hud-hits" class="text-cyan-300 font-bold">0</span></div>
+        </div>
+
+        <!-- Mode & VR Trigger -->
+        <div class="flex flex-col items-end gap-2 pointer-events-auto">
+            <button id="vr-button" class="hidden btn-cyber rounded-xl px-4 py-2 text-xs sm:text-sm font-bold text-cyan-200 tracking-wider flex items-center gap-2">
+                <span>🥽 ENTER VR</span>
+            </button>
+            <button id="pause-btn" class="glass-panel hover:bg-cyan-950/60 rounded-xl px-3 py-2 text-xs text-cyan-300 border border-cyan-500/30">
+                MENU
+            </button>
+        </div>
+    </div>
+
+    <!-- Floating Feedback Toast (e.g. RELOAD! / WAVE CLEAR!) -->
+    <div id="center-toast" class="pointer-events-none fixed top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 text-center opacity-0 transition-opacity duration-200">
+        <div id="center-toast-text" class="text-2xl sm:text-4xl font-black tracking-widest text-amber-400 hud-glow-amber">RELOAD!</div>
+    </div>
+
+    <!-- Bottom HUD Bar (Ammo & Controls) -->
+    <div id="hud-bottom" class="fixed bottom-0 left-0 right-0 p-3 sm:p-6 flex justify-between items-end pointer-events-none z-20 hidden">
+        <!-- Control Hints -->
+        <div class="hidden md:block glass-panel rounded-xl px-4 py-3 text-xs text-slate-300 space-y-1">
+            <div><span class="text-cyan-400 font-bold">[MOUSE]</span> 照準移動 (クリックで視点ロック)</div>
+            <div><span class="text-cyan-400 font-bold">[CLICK / SPACE]</span> ショット発射</div>
+            <div><span class="text-cyan-400 font-bold">[R / RIGHT CLICK]</span> リロード</div>
+        </div>
+
+        <!-- Mobile Touch Reload Button -->
+        <div class="md:hidden pointer-events-auto">
+            <button id="mobile-reload-btn" class="glass-panel active:bg-cyan-500/40 rounded-2xl px-5 py-4 text-sm font-bold text-amber-300 border border-amber-400/50 shadow-lg">
+                🔄 RELOAD
+            </button>
+        </div>
+
+        <!-- Ammo Counter -->
+        <div class="glass-panel rounded-xl px-5 py-3 sm:px-7 sm:py-4 text-right pointer-events-auto cursor-pointer" id="ammo-panel" title="クリックでリロード">
+            <div class="flex items-center justify-end gap-2">
+                <span id="reload-status" class="text-[10px] sm:text-xs font-bold tracking-widest text-cyan-400">PLASMA CELL READY</span>
+            </div>
+            <div class="flex items-baseline justify-end gap-1.5 mt-0.5">
+                <span id="hud-ammo" class="text-3xl sm:text-5xl font-black text-cyan-300 hud-glow">12</span>
+                <span class="text-base sm:text-xl text-slate-400 font-bold">/ 12</span>
+            </div>
+            <!-- Visual Ammo Pips -->
+            <div id="ammo-pips" class="flex gap-1 justify-end mt-2"></div>
+        </div>
+    </div>
+
+    <!-- Start / Pause / Game Over Overlay Modal -->
+    <div id="menu-overlay" class="fixed inset-0 z-30 flex items-center justify-center bg-slate-950/80 backdrop-blur-md p-4">
+        <div class="glass-panel rounded-2xl max-w-lg w-full p-6 sm:p-8 text-center relative overflow-hidden">
+            <!-- Decorative corner lines -->
+            <div class="absolute top-0 left-0 w-16 h-16 border-t-2 border-l-2 border-cyan-400 rounded-tl-2xl pointer-events-none"></div>
+            <div class="absolute bottom-0 right-0 w-16 h-16 border-b-2 border-r-2 border-cyan-400 rounded-br-2xl pointer-events-none"></div>
+
+            <div class="inline-block px-3 py-1 rounded-full bg-cyan-500/10 border border-cyan-400/40 text-cyan-300 text-xs tracking-widest mb-3">
+                WEBXR & DESKTOP TACTICAL SIMULATOR
+            </div>
+            <h1 id="menu-title" class="text-3xl sm:text-5xl font-black tracking-wider text-white hud-glow mb-2">
+                CYBER RANGE
+            </h1>
+            <p id="menu-subtitle" class="text-sm sm:text-base text-slate-300 mb-6 font-sans">
+                VR対応ガンシューティング・トレーニング空間。<br>
+                ホログラムターゲットと機動ドローンを撃ち抜け！
+            </p>
+
+            <!-- Results Box (Shown on Game Over) -->
+            <div id="result-box" class="hidden bg-slate-900/80 border border-cyan-500/30 rounded-xl p-4 mb-6">
+                <div class="text-xs text-cyan-400 tracking-widest mb-2">TRAINING COMPLETE</div>
+                <div class="grid grid-cols-3 gap-2 text-center">
+                    <div>
+                        <div class="text-[10px] text-slate-400">FINAL SCORE</div>
+                        <div id="final-score" class="text-xl sm:text-2xl font-black text-cyan-300">0</div>
+                    </div>
+                    <div>
+                        <div class="text-[10px] text-slate-400">TARGETS HIT</div>
+                        <div id="final-hits" class="text-xl sm:text-2xl font-black text-white">0</div>
+                    </div>
+                    <div>
+                        <div class="text-[10px] text-slate-400">ACCURACY</div>
+                        <div id="final-accuracy" class="text-xl sm:text-2xl font-black text-amber-400">0%</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Action Buttons -->
+            <div class="flex flex-col sm:flex-row gap-3 justify-center">
+                <button id="start-btn" class="btn-cyber rounded-xl px-8 py-4 text-base sm:text-lg font-black text-white tracking-widest flex-1">
+                    START TRAINING
+                </button>
+                <button id="menu-vr-btn" class="hidden btn-cyber rounded-xl px-6 py-4 text-base font-bold text-amber-300 border-amber-400 tracking-wider">
+                    🥽 VR START
+                </button>
+            </div>
+
+            <!-- Instructions -->
+            <div class="mt-6 pt-4 border-t border-slate-800 text-xs text-slate-400 font-sans text-left space-y-1.5">
+                <div class="flex items-center gap-2">
+                    <span class="text-cyan-400 font-bold">● PC操作:</span>
+                    <span>マウスで照準・左クリックで射撃・[R]キーまたは右クリックでリロード</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="text-cyan-400 font-bold">● スマホ操作:</span>
+                    <span>画面ドラッグで照準・タップで射撃・左下のRELOADボタンで装填</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="text-amber-400 font-bold">● VRゴーグル:</span>
+                    <span>コントローラーのトリガーで射撃・銃を下に向けるかグリップボタンでリロード</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * CYBER RANGE - 3D VR / Desktop Sci-Fi Gun Shooter
+         * Built with Three.js (r128), WebXR Device API, and Web Audio API
+         * ============================================================================
+         */
+
+        // --- Web Audio API Synthesizer (No external audio URLs needed) ---
+        class SoundFX {
+            constructor() {
+                this.ctx = null;
+            }
+
+            init() {
+                if (!this.ctx) {
+                    const AudioContext = window.AudioContext || window.webkitAudioContext;
+                    this.ctx = new AudioContext();
+                }
+                if (this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+            }
+
+            playLaserShot() {
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+
+                // Punchy sci-fi blaster sweep
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(920, now);
+                osc.frequency.exponentialRampToValueAtTime(110, now + 0.14);
+
+                gain.gain.setValueAtTime(0.32, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+
+                // High-tech harmonic layer
+                const osc2 = this.ctx.createOscillator();
+                const gain2 = this.ctx.createGain();
+                osc2.type = 'triangle';
+                osc2.frequency.setValueAtTime(1850, now);
+                osc2.frequency.exponentialRampToValueAtTime(240, now + 0.09);
+
+                gain2.gain.setValueAtTime(0.22, now);
+                gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc2.connect(gain2);
+                gain2.connect(this.ctx.destination);
+
+                osc.start(now);
+                osc.stop(now + 0.15);
+                osc2.start(now);
+                osc2.stop(now + 0.1);
+            }
+
+            playEmptyClick() {
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'square';
+                osc.frequency.setValueAtTime(420, now);
+                osc.frequency.setValueAtTime(280, now + 0.02);
+
+                gain.gain.setValueAtTime(0.15, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.05);
+            }
+
+            playReload() {
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+
+                // Mechanical eject + energy charge up
+                const osc1 = this.ctx.createOscillator();
+                const gain1 = this.ctx.createGain();
+                osc1.type = 'triangle';
+                osc1.frequency.setValueAtTime(300, now);
+                osc1.frequency.setValueAtTime(480, now + 0.08);
+                gain1.gain.setValueAtTime(0.2, now);
+                gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+
+                osc1.connect(gain1);
+                gain1.connect(this.ctx.destination);
+                osc1.start(now);
+                osc1.stop(now + 0.14);
+
+                // Plasma cell lock-in whine
+                const osc2 = this.ctx.createOscillator();
+                const gain2 = this.ctx.createGain();
+                osc2.type = 'sine';
+                osc2.frequency.setValueAtTime(280, now + 0.18);
+                osc2.frequency.exponentialRampToValueAtTime(1150, now + 0.42);
+                gain2.gain.setValueAtTime(0.01, now + 0.18);
+                gain2.gain.linearRampToValueAtTime(0.22, now + 0.36);
+                gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+
+                osc2.connect(gain2);
+                gain2.connect(this.ctx.destination);
+                osc2.start(now + 0.18);
+                osc2.stop(now + 0.45);
+            }
+
+            playTargetExplosion(isDrone = false) {
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+
+                // White noise burst for shattering/explosion
+                const bufferSize = this.ctx.sampleRate * 0.25;
+                const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) {
+                    data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (this.ctx.sampleRate * 0.07));
+                }
+
+                const noise = this.ctx.createBufferSource();
+                noise.buffer = buffer;
+
+                const filter = this.ctx.createBiquadFilter();
+                filter.type = 'bandpass';
+                filter.frequency.setValueAtTime(isDrone ? 650 : 1200, now);
+                filter.Q.value = 1.2;
+
+                const gain = this.ctx.createGain();
+                gain.gain.setValueAtTime(0.35, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+
+                noise.connect(filter);
+                filter.connect(gain);
+                gain.connect(this.ctx.destination);
+                noise.start(now);
+
+                // Crisp confirmation chime
+                const chime = this.ctx.createOscillator();
+                const chimeGain = this.ctx.createGain();
+                chime.type = 'sine';
+                chime.frequency.setValueAtTime(isDrone ? 1046.5 : 880, now);
+                chime.frequency.setValueAtTime(isDrone ? 1567.98 : 1318.5, now + 0.06);
+                chimeGain.gain.setValueAtTime(0.2, now);
+                chimeGain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+
+                chime.connect(chimeGain);
+                chimeGain.connect(this.ctx.destination);
+                chime.start(now);
+                chime.stop(now + 0.22);
+            }
+        }
+
+        const sfx = new SoundFX();
+
+        // --- Game State ---
+        const GAME_CONFIG = {
+            maxAmmo: 12,
+            reloadDuration: 0.65, // seconds
+            roundTime: 60.0,
+            maxTargets: 6
+        };
+
+        const state = {
+            isPlaying: false,
+            isVR: false,
+            score: 0,
+            combo: 1.0,
+            hits: 0,
+            shotsFired: 0,
+            ammo: GAME_CONFIG.maxAmmo,
+            isReloading: false,
+            reloadTimer: 0,
+            timeRemaining: GAME_CONFIG.roundTime,
+            wave: 1,
+            // Camera look angles (Desktop / Touch)
+            yaw: 0,
+            pitch: 0,
+            // Gun animation state
+            recoilOffset: 0,
+            recoilPitch: 0,
+            reloadSpin: 0,
+            muzzleFlashTimer: 0,
+            // Input helpers
+            isPointerLocked: false,
+            touchStartX: 0,
+            touchStartY: 0,
+            touchMoved: false
+        };
+
+        // --- Three.js Core Setup ---
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x040711);
+        scene.fog = new THREE.FogExp2(0x040711, 0.022);
+
+        const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.05, 120);
+        // Player rig (allows smooth positioning in both Desktop and WebXR)
+        const playerRig = new THREE.Group();
+        playerRig.position.set(0, 1.6, 4);
+        playerRig.add(camera);
+        scene.add(playerRig);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.xr.enabled = true;
+        container.appendChild(renderer.domElement);
+
+        // --- Lighting ---
+        const ambientLight = new THREE.AmbientLight(0x1a2b4c, 1.1);
+        scene.add(ambientLight);
+
+        const dirLight = new THREE.DirectionalLight(0x00f3ff, 1.2);
+        dirLight.position.set(6, 14, 8);
+        dirLight.castShadow = true;
+        scene.add(dirLight);
+
+        const rimLight = new THREE.PointLight(0xff2a55, 1.5, 35);
+        rimLight.position.set(-10, 6, -12);
+        scene.add(rimLight);
+
+        const centerArenaLight = new THREE.PointLight(0x00aaff, 1.8, 30);
+        centerArenaLight.position.set(0, 8, -8);
+        scene.add(centerArenaLight);
+
+        // --- Futuristic Shooting Arena Environment ---
+        function buildArenaEnvironment() {
+            const arenaGroup = new THREE.Group();
+
+            // 1. Reflective Grid Floor
+            const floorGeo = new THREE.PlaneGeometry(50, 60);
+            const floorMat = new THREE.MeshStandardMaterial({
+                color: 0x070d1d,
+                roughness: 0.25,
+                metalness: 0.8
+            });
+            const floor = new THREE.Mesh(floorGeo, floorMat);
+            floor.rotation.x = -Math.PI / 2;
+            floor.receiveShadow = true;
+            arenaGroup.add(floor);
+
+            // Neon Grid Overlay
+            const gridHelper = new THREE.GridHelper(50, 50, 0x00f3ff, 0x0d2847);
+            gridHelper.position.y = 0.01;
+            arenaGroup.add(gridHelper);
+
+            // 2. Firing Booth Barrier (Waist-high tactical console in front of player)
+            const boothGeo = new THREE.BoxGeometry(4.2, 0.95, 0.45);
+            const boothMat = new THREE.MeshStandardMaterial({
+                color: 0x111a2e,
+                roughness: 0.4,
+                metalness: 0.7
+            });
+            const booth = new THREE.Mesh(boothGeo, boothMat);
+            booth.position.set(0, 0.475, 2.7);
+            arenaGroup.add(booth);
+
+            // Glowing trim strip on firing booth
+            const trimGeo = new THREE.BoxGeometry(4.24, 0.04, 0.48);
+            const trimMat = new THREE.MeshBasicMaterial({ color: 0x00f3ff });
+            const trim = new THREE.Mesh(trimGeo, trimMat);
+            trim.position.set(0, 0.96, 2.7);
+            arenaGroup.add(trim);
+
+            // 3. Side Architectural Pillars & Neon Strips
+            const pillarGeo = new THREE.BoxGeometry(0.8, 12, 0.8);
+            const pillarMat = new THREE.MeshStandardMaterial({
+                color: 0x0b1326,
+                roughness: 0.3,
+                metalness: 0.85
+            });
+            const neonStripGeo = new THREE.BoxGeometry(0.08, 11.5, 0.08);
+            const neonCyanMat = new THREE.MeshBasicMaterial({ color: 0x00f3ff });
+            const neonPinkMat = new THREE.MeshBasicMaterial({ color: 0xff2a55 });
+
+            for (let z = 2; z >= -26; z -= 7) {
+                // Left pillar
+                const leftPillar = new THREE.Mesh(pillarGeo, pillarMat);
+                leftPillar.position.set(-11, 6, z);
+                arenaGroup.add(leftPillar);
+
+                const leftStrip = new THREE.Mesh(neonStripGeo, z % 14 === 0 ? neonPinkMat : neonCyanMat);
+                leftStrip.position.set(-10.55, 6, z);
+                arenaGroup.add(leftStrip);
+
+                // Right pillar
+                const rightPillar = new THREE.Mesh(pillarGeo, pillarMat);
+                rightPillar.position.set(11, 6, z);
+                arenaGroup.add(rightPillar);
+
+                const rightStrip = new THREE.Mesh(neonStripGeo, z % 14 === 0 ? neonPinkMat : neonCyanMat);
+                rightStrip.position.set(10.55, 6, z);
+                arenaGroup.add(rightStrip);
+
+                // Overhead arch beam
+                const beamGeo = new THREE.BoxGeometry(22.8, 0.5, 0.6);
+                const beam = new THREE.Mesh(beamGeo, pillarMat);
+                beam.position.set(0, 11.8, z);
+                arenaGroup.add(beam);
+            }
+
+            // 4. Back Wall Hologram Backdrop
+            const backWallGeo = new THREE.PlaneGeometry(24, 14);
+            const backWallMat = new THREE.MeshStandardMaterial({
+                color: 0x060b19,
+                roughness: 0.5,
+                metalness: 0.6
+            });
+            const backWall = new THREE.Mesh(backWallGeo, backWallMat);
+            backWall.position.set(0, 7, -28);
+            arenaGroup.add(backWall);
+
+            // Giant Decorative Target Rings on Back Wall
+            const ringGeo1 = new THREE.RingGeometry(3.8, 4.0, 64);
+            const ringMat1 = new THREE.MeshBasicMaterial({ color: 0x00f3ff, side: THREE.DoubleSide, transparent: true, opacity: 0.35 });
+            const backRing1 = new THREE.Mesh(ringGeo1, ringMat1);
+            backRing1.position.set(0, 5.5, -27.8);
+            arenaGroup.add(backRing1);
+
+            const ringGeo2 = new THREE.RingGeometry(5.5, 5.65, 64);
+            const ringMat2 = new THREE.MeshBasicMaterial({ color: 0xff2a55, side: THREE.DoubleSide, transparent: true, opacity: 0.25 });
+            const backRing2 = new THREE.Mesh(ringGeo2, ringMat2);
+            backRing2.position.set(0, 5.5, -27.85);
+            arenaGroup.add(backRing2);
+
+            scene.add(arenaGroup);
+        }
+
+        buildArenaEnvironment();
+
+        // --- Detailed 3D Sci-Fi Handgun / Blaster Model ---
+        function createSciFiPistol() {
+            const gunRoot = new THREE.Group();
+
+            // Materials
+            const bodyMat = new THREE.MeshStandardMaterial({
+                color: 0x1b2436,
+                roughness: 0.32,
+                metalness: 0.85
+            });
+            const slideMat = new THREE.MeshStandardMaterial({
+                color: 0x2d3b55,
+                roughness: 0.25,
+                metalness: 0.9
+            });
+            const gripMat = new THREE.MeshStandardMaterial({
+                color: 0x0e131d,
+                roughness: 0.85,
+                metalness: 0.2
+            });
+            const plasmaMat = new THREE.MeshBasicMaterial({ color: 0x00f3ff });
+            const sightMat = new THREE.MeshBasicMaterial({ color: 0xff2a55 });
+
+            // 1. Ergonomic Grip (angled slightly)
+            const gripGeo = new THREE.BoxGeometry(0.036, 0.125, 0.052);
+            const grip = new THREE.Mesh(gripGeo, gripMat);
+            grip.position.set(0, -0.055, 0.035);
+            grip.rotation.x = 0.24;
+            gunRoot.add(grip);
+
+            // Magazine base plate with glowing cell indicator
+            const magBase = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.015, 0.056), bodyMat);
+            magBase.position.set(0, -0.118, 0.05);
+            magBase.rotation.x = 0.24;
+            gunRoot.add(magBase);
+
+            // 2. Lower Frame & Trigger Guard
+            const frameGeo = new THREE.BoxGeometry(0.038, 0.032, 0.21);
+            const frame = new THREE.Mesh(frameGeo, bodyMat);
+            frame.position.set(0, 0.005, -0.045);
+            gunRoot.add(frame);
+
+            const guardFront = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.035, 0.01), bodyMat);
+            guardFront.position.set(0, -0.025, -0.035);
+            guardFront.rotation.x = -0.3;
+            gunRoot.add(guardFront);
+
+            const guardBottom = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.008, 0.055), bodyMat);
+            guardBottom.position.set(0, -0.042, -0.005);
+            gunRoot.add(guardBottom);
+
+            // Trigger
+            const trigger = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.022, 0.008), sightMat);
+            trigger.position.set(0, -0.022, 0.002);
+            trigger.rotation.x = 0.35;
+            gunRoot.add(trigger);
+
+            // 3. Upper Heavy Slide / Barrel Shroud
+            const slideGeo = new THREE.BoxGeometry(0.044, 0.045, 0.235);
+            const slide = new THREE.Mesh(slideGeo, slideMat);
+            slide.position.set(0, 0.042, -0.055);
+            gunRoot.add(slide);
+
+            // Muzzle Barrel Tip
+            const barrelGeo = new THREE.CylinderGeometry(0.012, 0.012, 0.03, 16);
+            barrelGeo.rotateX(Math.PI / 2);
+            const barrel = new THREE.Mesh(barrelGeo, gripMat);
+            barrel.position.set(0, 0.042, -0.18);
+            gunRoot.add(barrel);
+
+            // 4. Glowing Plasma Coils on Sides & Top Holo-Sight
+            const coilLeft = new THREE.Mesh(new THREE.BoxGeometry(0.047, 0.009, 0.14), plasmaMat);
+            coilLeft.position.set(0, 0.044, -0.065);
+            gunRoot.add(coilLeft);
+
+            // Rear Holo-Sight Housing
+            const sightFrameLeft = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.022, 0.035), bodyMat);
+            sightFrameLeft.position.set(-0.016, 0.074, 0.025);
+            gunRoot.add(sightFrameLeft);
+
+            const sightFrameRight = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.022, 0.035), bodyMat);
+            sightFrameRight.position.set(0.016, 0.074, 0.025);
+            gunRoot.add(sightFrameRight);
+
+            // Holo-Sight Reticle Dot
+            const holoDot = new THREE.Mesh(new THREE.CircleGeometry(0.003, 12), sightMat);
+            holoDot.position.set(0, 0.074, 0.025);
+            gunRoot.add(holoDot);
+
+            // 5. Under-barrel Tactical Laser Sight & Beam
+            const laserUnit = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.02, 0.055), gripMat);
+            laserUnit.position.set(0, -0.018, -0.11);
+            gunRoot.add(laserUnit);
+
+            // Laser Beam Line (pointing forward -Z)
+            const laserGeo = new THREE.CylinderGeometry(0.0012, 0.0012, 35, 6);
+            laserGeo.rotateX(Math.PI / 2);
+            laserGeo.translate(0, 0, -17.5);
+            const laserMat = new THREE.MeshBasicMaterial({
+                color: 0xff2a55,
+                transparent: true,
+                opacity: 0.45
+            });
+            const laserBeam = new THREE.Mesh(laserGeo, laserMat);
+            laserBeam.position.set(0, -0.018, -0.138);
+            gunRoot.add(laserBeam);
+
+            // Laser Dot at impact point
+            const laserDot = new THREE.Mesh(
+                new THREE.SphereGeometry(0.025, 8, 8),
+                new THREE.MeshBasicMaterial({ color: 0xff2a55 })
+            );
+            laserDot.position.set(0, -0.018, -10);
+            gunRoot.add(laserDot);
+
+            // 6. Muzzle Flash Mesh & Dynamic PointLight
+            const flashGroup = new THREE.Group();
+            flashGroup.position.set(0, 0.042, -0.2);
+
+            const flashCore = new THREE.Mesh(
+                new THREE.OctahedronGeometry(0.065, 0),
+                new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95 })
+            );
+            flashCore.scale.set(1, 1, 2.2);
+            flashGroup.add(flashCore);
+
+            const flashOuter = new THREE.Mesh(
+                new THREE.OctahedronGeometry(0.11, 0),
+                new THREE.MeshBasicMaterial({ color: 0x00f3ff, transparent: true, opacity: 0.7 })
+            );
+            flashOuter.scale.set(1.2, 1.2, 1.8);
+            flashGroup.add(flashOuter);
+
+            const muzzleLight = new THREE.PointLight(0x00f3ff, 0, 8);
+            flashGroup.add(muzzleLight);
+
+            flashGroup.visible = false;
+            gunRoot.add(flashGroup);
+
+            return {
+                root: gunRoot,
+                plasmaCoil: coilLeft,
+                laserBeam,
+                laserDot,
+                flashGroup,
+                muzzleLight,
+                muzzleWorldAnchor: flashGroup
+            };
+        }
+
+        const gun = createSciFiPistol();
+
+        // Mount gun to camera for Desktop/Mobile mode
+        const desktopGunHolder = new THREE.Group();
+        desktopGunHolder.position.set(0.24, -0.22, -0.45);
+        desktopGunHolder.add(gun.root);
+        camera.add(desktopGunHolder);
+
+        // --- WebXR VR Controller Setup ---
+        let vrController = null;
+        let vrControllerGrip = null;
+
+        function setupWebXR() {
+            if (!('xr' in navigator)) return;
+
+            navigator.xr.isSessionSupported('immersive-vr').then((supported) => {
+                if (!supported) return;
+
+                const vrBtn = document.getElementById('vr-button');
+                const menuVrBtn = document.getElementById('menu-vr-btn');
+                vrBtn.classList.remove('hidden');
+                menuVrBtn.classList.remove('hidden');
+
+                const enterVR = async () => {
+                    sfx.init();
+                    try {
+                        const session = await navigator.xr.requestSession('immersive-vr', {
+                            optionalFeatures: ['local-floor', 'bounded-floor']
+                        });
+                        renderer.xr.setSession(session);
+                    } catch (err) {
+                        console.warn('WebXR session failed:', err);
+                    }
+                };
+
+                vrBtn.addEventListener('click', enterVR);
+                menuVrBtn.addEventListener('click', () => {
+                    if (!state.isPlaying) startGame();
+                    enterVR();
+                });
+
+                // Primary Right-Hand Controller (index 0)
+                vrController = renderer.xr.getController(0);
+                vrController.addEventListener('selectstart', () => {
+                    if (state.isPlaying) fireWeapon();
+                });
+                vrController.addEventListener('squeezestart', () => {
+                    if (state.isPlaying) startReload();
+                });
+                playerRig.add(vrController);
+
+                renderer.xr.addEventListener('sessionstart', () => {
+                    state.isVR = true;
+                    playerRig.position.set(0, 0, 3.2); // Floor-level origin in VR
+                    // Attach gun directly to VR controller
+                    vrController.add(gun.root);
+                    gun.root.position.set(0, -0.02, -0.05);
+                    gun.root.rotation.set(-0.25, 0, 0);
+                    document.getElementById('crosshair').classList.add('hidden');
+                });
+
+                renderer.xr.addEventListener('sessionend', () => {
+                    state.isVR = false;
+                    playerRig.position.set(0, 1.6, 4);
+                    // Re-attach gun to desktop camera
+                    desktopGunHolder.add(gun.root);
+                    gun.root.position.set(0, 0, 0);
+                    gun.root.rotation.set(0, 0, 0);
+                    if (state.isPlaying) {
+                        document.getElementById('crosshair').classList.remove('hidden');
+                    }
+                });
+            });
+        }
+        setupWebXR();
+
+        // --- Targets, Drones, Projectiles & Explosion Particles ---
+        const activeTargets = [];
+        const activeBolts = [];
+        const activeParticles = [];
+
+        function spawnTarget() {
+            const isDrone = Math.random() < Math.min(0.25 + state.wave * 0.12, 0.65);
+            const targetGroup = new THREE.Group();
+
+            // Random position inside the shooting range
+            const x = (Math.random() - 0.5) * 15;
+            const y = 1.3 + Math.random() * 4.2;
+            const z = -6 - Math.random() * 16;
+            targetGroup.position.set(x, y, z);
+
+            let hitRadius = 0.65;
+
+            if (isDrone) {
+                // Moving Combat Drone Target (Amber/Red armored core with spinning rotor rings)
+                hitRadius = 0.6;
+                const coreMat = new THREE.MeshStandardMaterial({
+                    color: 0x1e293b,
+                    roughness: 0.2,
+                    metalness: 0.9
+                });
+                const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.38, 1), coreMat);
+                targetGroup.add(core);
+
+                // Glowing Cyclops Eye
+                const eye = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.18, 16, 16),
+                    new THREE.MeshBasicMaterial({ color: 0xffaa00 })
+                );
+                eye.position.z = 0.28;
+                targetGroup.add(eye);
+
+                // Spinning Rotor Ring
+                const ring = new THREE.Mesh(
+                    new THREE.TorusGeometry(0.55, 0.035, 8, 28),
+                    new THREE.MeshBasicMaterial({ color: 0xff2a55 })
+                );
+                ring.rotation.x = Math.PI / 2.4;
+                targetGroup.add(ring);
+
+                targetGroup.userData = {
+                    type: 'drone',
+                    points: 250,
+                    hitRadius,
+                    baseX: x,
+                    baseY: y,
+                    speed: (1.5 + Math.random() * 1.5) * (Math.random() < 0.5 ? 1 : -1),
+                    phase: Math.random() * Math.PI * 2,
+                    ringMesh: ring,
+                    color: 0xffaa00
+                };
+            } else {
+                // Stationary / Hovering Holographic Bullseye Target
+                hitRadius = 0.68;
+                const outerRing = new THREE.Mesh(
+                    new THREE.RingGeometry(0.45, 0.62, 32),
+                    new THREE.MeshBasicMaterial({ color: 0x00f3ff, side: THREE.DoubleSide })
+                );
+                targetGroup.add(outerRing);
+
+                const midRing = new THREE.Mesh(
+                    new THREE.RingGeometry(0.22, 0.34, 32),
+                    new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide })
+                );
+                midRing.position.z = 0.01;
+                targetGroup.add(midRing);
+
+                const bullseye = new THREE.Mesh(
+                    new THREE.CircleGeometry(0.15, 24),
+                    new THREE.MeshBasicMaterial({ color: 0xff2a55, side: THREE.DoubleSide })
+                );
+                bullseye.position.z = 0.02;
+                targetGroup.add(bullseye);
+
+                targetGroup.userData = {
+                    type: 'holo',
+                    points: 100,
+                    hitRadius,
+                    baseX: x,
+                    baseY: y,
+                    speed: 0.6,
+                    phase: Math.random() * Math.PI * 2,
+                    color: 0x00f3ff
+                };
+            }
+
+            // Pop-in scale animation
+            targetGroup.scale.set(0.01, 0.01, 0.01);
+            scene.add(targetGroup);
+            activeTargets.push(targetGroup);
+        }
+
+        function createExplosion(position, colorHex) {
+            const particleCount = 18;
+            const geo = new THREE.OctahedronGeometry(0.11, 0);
+
+            for (let i = 0; i < particleCount; i++) {
+                const mat = new THREE.MeshBasicMaterial({
+                    color: i % 3 === 0 ? 0xffffff : colorHex,
+                    transparent: true,
+                    opacity: 1
+                });
+                const mesh = new THREE.Mesh(geo, mat);
+                mesh.position.copy(position);
+
+                const velocity = new THREE.Vector3(
+                    (Math.random() - 0.5) * 9,
+                    (Math.random() - 0.3) * 9,
+                    (Math.random() - 0.5) * 9
+                );
+
+                scene.add(mesh);
+                activeParticles.push({
+                    mesh,
+                    velocity,
+                    life: 1.0
+                });
+            }
+        }
+
+        function spawnTracerBolt(startPos, endPos) {
+            const distance = startPos.distanceTo(endPos);
+            const boltGeo = new THREE.CylinderGeometry(0.018, 0.018, Math.min(distance, 3.2), 6);
+            boltGeo.rotateX(Math.PI / 2);
+            const boltMat = new THREE.MeshBasicMaterial({ color: 0x00f3ff });
+            const bolt = new THREE.Mesh(boltGeo, boltMat);
+
+            bolt.position.copy(startPos);
+            bolt.lookAt(endPos);
+
+            const dir = new THREE.Vector3().subVectors(endPos, startPos).normalize();
+            scene.add(bolt);
+            activeBolts.push({
+                mesh: bolt,
+                velocity: dir.multiplyScalar(95),
+                remainingDist: distance
+            });
+        }
+
+        // --- HUD & UI Updates ---
+        const ammoPipsContainer = document.getElementById('ammo-pips');
+        for (let i = 0; i < GAME_CONFIG.maxAmmo; i++) {
+            const pip = document.createElement('div');
+            pip.className = 'w-1.5 sm:w-2 h-3.5 sm:h-4 rounded-sm bg-cyan-400 shadow-[0_0_6px_#00f3ff] transition-all duration-150';
+            ammoPipsContainer.appendChild(pip);
+        }
+
+        function updateHUD() {
+            document.getElementById('hud-score').textContent = String(state.score).padStart(5, '0');
+            document.getElementById('hud-combo').textContent = `x${state.combo.toFixed(1)}`;
+            document.getElementById('hud-hits').textContent = state.hits;
+            document.getElementById('hud-wave').textContent = `WAVE ${state.wave} // SIMULATION`;
+            document.getElementById('hud-timer').textContent = Math.max(0, state.timeRemaining).toFixed(1);
+
+            const ammoEl = document.getElementById('hud-ammo');
+            const statusEl = document.getElementById('reload-status');
+            ammoEl.textContent = state.ammo;
+
+            if (state.isReloading) {
+                statusEl.textContent = 'RECHARGING CELL...';
+                statusEl.className = 'text-[10px] sm:text-xs font-bold tracking-widest text-amber-400 animate-pulse';
+                ammoEl.className = 'text-3xl sm:text-5xl font-black text-amber-400 hud-glow-amber';
+            } else if (state.ammo === 0) {
+                statusEl.textContent = 'EMPTY! PRESS [R]';
+                statusEl.className = 'text-[10px] sm:text-xs font-bold tracking-widest text-rose-500 animate-bounce';
+                ammoEl.className = 'text-3xl sm:text-5xl font-black text-rose-500 hud-glow-red';
+            } else if (state.ammo <= 3) {
+                statusEl.textContent = 'LOW ENERGY';
+                statusEl.className = 'text-[10px] sm:text-xs font-bold tracking-widest text-amber-300';
+                ammoEl.className = 'text-3xl sm:text-5xl font-black text-amber-300 hud-glow-amber';
+            } else {
+                statusEl.textContent = 'PLASMA CELL READY';
+                statusEl.className = 'text-[10px] sm:text-xs font-bold tracking-widest text-cyan-400';
+                ammoEl.className = 'text-3xl sm:text-5xl font-black text-cyan-300 hud-glow';
+            }
+
+            // Update visual pips
+            const pips = ammoPipsContainer.children;
+            for (let i = 0; i < GAME_CONFIG.maxAmmo; i++) {
+                if (i < state.ammo) {
+                    pips[i].className = 'w-1.5 sm:w-2 h-3.5 sm:h-4 rounded-sm bg-cyan-400 shadow-[0_0_6px_#00f3ff] transition-all duration-150';
+                } else {
+                    pips[i].className = 'w-1.5 sm:w-2 h-3.5 sm:h-4 rounded-sm bg-slate-800 border border-slate-700 transition-all duration-150';
+                }
+            }
+        }
+
+        let toastTimeout = null;
+        function showCenterToast(text, colorClass = 'text-amber-400 hud-glow-amber') {
+            const toast = document.getElementById('center-toast');
+            const toastText = document.getElementById('center-toast-text');
+            toastText.textContent = text;
+            toastText.className = `text-2xl sm:text-4xl font-black tracking-widest ${colorClass}`;
+            toast.classList.remove('opacity-0');
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                toast.classList.add('opacity-0');
+            }, 650);
+        }
+
+        function triggerHitmarker() {
+            const hm = document.getElementById('hitmarker');
+            hm.classList.remove('hitmarker-active');
+            void hm.offsetWidth; // trigger reflow
+            hm.classList.add('hitmarker-active');
+        }
+
+        // --- Shooting & Reload Mechanics ---
+        function startReload() {
+            if (state.isReloading || state.ammo === GAME_CONFIG.maxAmmo) return;
+            state.isReloading = true;
+            state.reloadTimer = GAME_CONFIG.reloadDuration;
+            state.reloadSpin = Math.PI * 2;
+            gun.plasmaCoil.material.color.setHex(0xffaa00);
+            sfx.playReload();
+            showCenterToast('RELOADING...', 'text-amber-400 hud-glow-amber');
+            updateHUD();
+        }
+
+        function fireWeapon() {
+            if (!state.isPlaying) return;
+            sfx.init();
+
+            if (state.isReloading) return;
+
+            if (state.ammo <= 0) {
+                sfx.playEmptyClick();
+                showCenterToast('OUT OF AMMO! [R]', 'text-rose-500 hud-glow-red');
+                return;
+            }
+
+            // Consume ammo & record shot
+            state.ammo--;
+            state.shotsFired++;
+            updateHUD();
+
+            // Audio & Recoil Animation
+            sfx.playLaserShot();
+            state.recoilOffset = 0.065;
+            state.recoilPitch = 0.22;
+            state.muzzleFlashTimer = 0.055;
+            gun.flashGroup.visible = true;
+            gun.flashGroup.rotation.z = Math.random() * Math.PI * 2;
+            gun.muzzleLight.intensity = 4.5;
+
+            // VR Controller Haptic Pulse (if supported)
+            if (state.isVR && vrController) {
+                const session = renderer.xr.getSession();
+                if (session && session.inputSources) {
+                    for (const source of session.inputSources) {
+                        if (source.gamepad && source.gamepad.hapticActuators && source.gamepad.hapticActuators[0]) {
+                            source.gamepad.hapticActuators[0].pulse(0.85, 45);
+                        }
+                    }
+                }
+            }
+
+            // Determine Ray Origin & Direction
+            const rayOrigin = new THREE.Vector3();
+            const rayDir = new THREE.Vector3();
+
+            if (state.isVR && vrController) {
+                // Shoot along the physical VR gun barrel direction
+                gun.root.getWorldPosition(rayOrigin);
+                const forward = new THREE.Vector3(0, 0, -1);
+                forward.applyQuaternion(gun.root.getWorldQuaternion(new THREE.Quaternion()));
+                rayDir.copy(forward).normalize();
+            } else {
+                // Shoot straight through center crosshair in Desktop/Mobile mode
+                camera.getWorldPosition(rayOrigin);
+                camera.getWorldDirection(rayDir);
+            }
+
+            // Muzzle world position for visual laser bolt
+            const muzzlePos = new THREE.Vector3();
+            gun.muzzleWorldAnchor.getWorldPosition(muzzlePos);
+
+            // Hitscan check against active targets (generous sphere intersection for great VR feel)
+            let closestTarget = null;
+            let closestDist = 60;
+            const ray = new THREE.Ray(rayOrigin, rayDir);
+
+            for (let i = 0; i < activeTargets.length; i++) {
+                const target = activeTargets[i];
+                const targetPos = target.position;
+                const distToRay = ray.distanceSqToPoint(targetPos);
+                const radius = target.userData.hitRadius;
+
+                // Ensure target is in front of player
+                const toTarget = new THREE.Vector3().subVectors(targetPos, rayOrigin);
+                const forwardProj = toTarget.dot(rayDir);
+
+                if (forwardProj > 0 && distToRay <= radius * radius) {
+                    if (forwardProj < closestDist) {
+                        closestDist = forwardProj;
+                        closestTarget = target;
+                    }
+                }
+            }
+
+            if (closestTarget) {
+                // HIT!
+                const hitPoint = closestTarget.position.clone();
+                spawnTracerBolt(muzzlePos, hitPoint);
+                createExplosion(hitPoint, closestTarget.userData.color);
+                sfx.playTargetExplosion(closestTarget.userData.type === 'drone');
+                triggerHitmarker();
+
+                // Update Score & Combo
+                const gained = Math.round(closestTarget.userData.points * state.combo);
+                state.score += gained;
+                state.hits++;
+                state.combo = Math.min(5.0, state.combo + 0.2);
+
+                // Wave progression every 10 hits
+                const newWave = Math.floor(state.hits / 10) + 1;
+                if (newWave > state.wave) {
+                    state.wave = newWave;
+                    state.timeRemaining = Math.min(99, state.timeRemaining + 10);
+                    showCenterToast(`WAVE ${state.wave}! +10s`, 'text-cyan-300 hud-glow');
+                }
+
+                // Remove destroyed target & spawn replacement
+                scene.remove(closestTarget);
+                const idx = activeTargets.indexOf(closestTarget);
+                if (idx > -1) activeTargets.splice(idx, 1);
+                spawnTarget();
+            } else {
+                // MISS - Bolt travels into distance, reset combo
+                const farPoint = rayOrigin.clone().addScaledVector(rayDir, 45);
+                spawnTracerBolt(muzzlePos, farPoint);
+                state.combo = 1.0;
+            }
+
+            // Auto-prompt reload if last bullet fired
+            if (state.ammo === 0) {
+                gun.plasmaCoil.material.color.setHex(0xff2a55);
+            }
+            updateHUD();
+        }
+
+        // --- Game Lifecycle Controls ---
+        function startGame() {
+            sfx.init();
+            state.isPlaying = true;
+            state.score = 0;
+            state.combo = 1.0;
+            state.hits = 0;
+            state.shotsFired = 0;
+            state.ammo = GAME_CONFIG.maxAmmo;
+            state.isReloading = false;
+            state.timeRemaining = GAME_CONFIG.roundTime;
+            state.wave = 1;
+            gun.plasmaCoil.material.color.setHex(0x00f3ff);
+
+            // Clear old targets
+            while (activeTargets.length > 0) {
+                scene.remove(activeTargets.pop());
+            }
+            for (let i = 0; i < GAME_CONFIG.maxTargets; i++) {
+                spawnTarget();
+            }
+
+            // Toggle UI
+            document.getElementById('menu-overlay').classList.add('hidden');
+            document.getElementById('hud-top').classList.remove('hidden');
+            document.getElementById('hud-bottom').classList.remove('hidden');
+            if (!state.isVR) {
+                document.getElementById('crosshair').classList.remove('hidden');
+            }
+
+            // Request Pointer Lock on Desktop for smooth FPS aiming
+            if (!state.isVR && renderer.domElement.requestPointerLock) {
+                try {
+                    renderer.domElement.requestPointerLock();
+                } catch (e) {}
+            }
+
+            updateHUD();
+        }
+
+        function endGame() {
+            state.isPlaying = false;
+            if (document.pointerLockElement) {
+                document.exitPointerLock();
+            }
+
+            document.getElementById('crosshair').classList.add('hidden');
+            document.getElementById('hud-top').classList.add('hidden');
+            document.getElementById('hud-bottom').classList.add('hidden');
+
+            const accuracy = state.shotsFired > 0
+                ? Math.round((state.hits / state.shotsFired) * 100)
+                : 0;
+
+            document.getElementById('menu-title').textContent = 'SESSION OVER';
+            document.getElementById('menu-subtitle').textContent = 'トレーニング終了。リザルトを確認して再挑戦しよう！';
+            document.getElementById('result-box').classList.remove('hidden');
+            document.getElementById('final-score').textContent = state.score;
+            document.getElementById('final-hits').textContent = state.hits;
+            document.getElementById('final-accuracy').textContent = `${accuracy}%`;
+            document.getElementById('start-btn').textContent = 'PLAY AGAIN';
+            document.getElementById('menu-overlay').classList.remove('hidden');
+        }
+
+        // --- Input Event Listeners (Desktop Mouse, Keyboard, Mobile Touch) ---
+        document.getElementById('start-btn').addEventListener('click', startGame);
+        document.getElementById('pause-btn').addEventListener('click', () => {
+            if (document.pointerLockElement) document.exitPointerLock();
+            state.isPlaying = false;
+            document.getElementById('menu-title').textContent = 'PAUSED';
+            document.getElementById('menu-subtitle').textContent = 'トレーニングを一時停止中';
+            document.getElementById('result-box').classList.add('hidden');
+            document.getElementById('start-btn').textContent = 'RESUME / RESTART';
+            document.getElementById('menu-overlay').classList.remove('hidden');
+        });
+
+        document.getElementById('ammo-panel').addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (state.isPlaying) startReload();
+        });
+
+        document.getElementById('mobile-reload-btn').addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (state.isPlaying) startReload();
+        });
+        document.getElementById('mobile-reload-btn').addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (state.isPlaying) startReload();
+        });
+
+        // Pointer lock change tracking
+        document.addEventListener('pointerlockchange', () => {
+            state.isPointerLocked = (document.pointerLockElement === renderer.domElement);
+        });
+
+        // Desktop Mouse Aiming (works both with PointerLock AND free mouse movement)
+        window.addEventListener('mousemove', (e) => {
+            if (!state.isPlaying || state.isVR) return;
+
+            if (state.isPointerLocked) {
+                const sensitivity = 0.0022;
+                state.yaw -= e.movementX * sensitivity;
+                state.pitch -= e.movementY * sensitivity;
+            } else {
+                // Fallback direct cursor aiming if pointer lock wasn't granted
+                const normX = (e.clientX / window.innerWidth) * 2 - 1;
+                const normY = (e.clientY / window.innerHeight) * 2 - 1;
+                state.yaw = -normX * 0.85;
+                state.pitch = -normY * 0.55;
+            }
+
+            // Clamp look angles to shooting range field of view
+            state.yaw = Math.max(-1.15, Math.min(1.15, state.yaw));
+            state.pitch = Math.max(-0.65, Math.min(0.75, state.pitch));
+        });
+
+        // Mouse Click Shoot & Right-Click Reload
+        renderer.domElement.addEventListener('mousedown', (e) => {
+            if (!state.isPlaying || state.isVR) return;
+
+            if (!state.isPointerLocked && renderer.domElement.requestPointerLock) {
+                try {
+                    renderer.domElement.requestPointerLock();
+                } catch (err) {}
+            }
+
+            if (e.button === 0) {
+                fireWeapon();
+            } else if (e.button === 2) {
+                startReload();
+            }
+        });
+
+        window.addEventListener('contextmenu', (e) => {
+            if (state.isPlaying) e.preventDefault();
+        });
+
+        // Keyboard Shortcuts (R to Reload, Space to Shoot)
+        window.addEventListener('keydown', (e) => {
+            if (!state.isPlaying) return;
+            if (e.code === 'KeyR') {
+                startReload();
+            } else if (e.code === 'Space') {
+                e.preventDefault();
+                fireWeapon();
+            }
+        });
+
+        // Mobile Touch Controls (Drag to Aim, Tap to Shoot)
+        renderer.domElement.addEventListener('touchstart', (e) => {
+            if (!state.isPlaying || state.isVR) return;
+            if (e.touches.length > 0) {
+                state.touchStartX = e.touches[0].clientX;
+                state.touchStartY = e.touches[0].clientY;
+                state.touchMoved = false;
+            }
+        }, { passive: false });
+
+        renderer.domElement.addEventListener('touchmove', (e) => {
+            if (!state.isPlaying || state.isVR) return;
+            e.preventDefault();
+            if (e.touches.length > 0) {
+                const dx = e.touches[0].clientX - state.touchStartX;
+                const dy = e.touches[0].clientY - state.touchStartY;
+                if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+                    state.touchMoved = true;
+                }
+                const touchSens = 0.0045;
+                state.yaw = Math.max(-1.15, Math.min(1.15, state.yaw - dx * touchSens));
+                state.pitch = Math.max(-0.65, Math.min(0.75, state.pitch - dy * touchSens));
+                state.touchStartX = e.touches[0].clientX;
+                state.touchStartY = e.touches[0].clientY;
+            }
+        }, { passive: false });
+
+        renderer.domElement.addEventListener('touchend', (e) => {
+            if (!state.isPlaying || state.isVR) return;
+            // Fire on tap (or even quick swipe-shot for responsive mobile feel)
+            fireWeapon();
+        });
+
+        // Window Resize Handler
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // --- Main Simulation & Render Loop ---
+        const clock = new THREE.Clock();
+        const laserRaycaster = new THREE.Raycaster();
+
+        function updateSimulation(dt) {
+            const elapsed = clock.getElapsedTime();
+
+            // 1. Timer Countdown
+            if (state.isPlaying) {
+                state.timeRemaining -= dt;
+                if (state.timeRemaining <= 0) {
+                    state.timeRemaining = 0;
+                    updateHUD();
+                    endGame();
+                    return;
+                }
+                document.getElementById('hud-timer').textContent = state.timeRemaining.toFixed(1);
+            }
+
+            // 2. Desktop / Mobile Camera Orientation & Weapon Sway
+            if (!state.isVR) {
+                camera.rotation.order = 'YXZ';
+                camera.rotation.y = state.yaw;
+                camera.rotation.x = state.pitch;
+
+                // Subtle breathing & movement sway on first-person pistol
+                const swayX = Math.cos(elapsed * 2.2) * 0.004;
+                const swayY = Math.sin(elapsed * 4.4) * 0.003;
+                desktopGunHolder.position.set(
+                    0.24 + swayX,
+                    -0.22 + swayY,
+                    -0.45 + state.recoilOffset
+                );
+                desktopGunHolder.rotation.x = state.recoilPitch - state.reloadSpin;
+                desktopGunHolder.rotation.y = -state.yaw * 0.06;
+            } else if (vrController) {
+                // VR Tilt-Down Gesture Reload (Classic VR arcade mechanic!)
+                const gunWorldDir = new THREE.Vector3(0, 0, -1).applyQuaternion(
+                    gun.root.getWorldQuaternion(new THREE.Quaternion())
+                );
+                if (gunWorldDir.y < -0.78 && state.ammo < GAME_CONFIG.maxAmmo && !state.isReloading) {
+                    startReload();
+                }
+                gun.root.position.z = -0.05 + state.recoilOffset;
+                gun.root.rotation.x = -0.25 + state.recoilPitch - state.reloadSpin;
+            }
+
+            // 3. Recover Gun Recoil & Reload Animation
+            state.recoilOffset = THREE.MathUtils.lerp(state.recoilOffset, 0, Math.min(1, dt * 18));
+            state.recoilPitch = THREE.MathUtils.lerp(state.recoilPitch, 0, Math.min(1, dt * 16));
+
+            if (state.isReloading) {
+                state.reloadTimer -= dt;
+                state.reloadSpin = Math.max(0, (state.reloadTimer / GAME_CONFIG.reloadDuration) * Math.PI * 2);
+                if (state.reloadTimer <= 0) {
+                    state.isReloading = false;
+                    state.reloadSpin = 0;
+                    state.ammo = GAME_CONFIG.maxAmmo;
+                    gun.plasmaCoil.material.color.setHex(0x00f3ff);
+                    updateHUD();
+                }
+            }
+
+            // Muzzle Flash Decay
+            if (state.muzzleFlashTimer > 0) {
+                state.muzzleFlashTimer -= dt;
+                if (state.muzzleFlashTimer <= 0) {
+                    gun.flashGroup.visible = false;
+                    gun.muzzleLight.intensity = 0;
+                }
+            }
+
+            // 4. Update Tactical Laser Sight Impact Dot
+            const laserOrigin = new THREE.Vector3();
+            const laserDir = new THREE.Vector3();
+            gun.laserBeam.getWorldPosition(laserOrigin);
+            const q = gun.root.getWorldQuaternion(new THREE.Quaternion());
+            laserDir.set(0, 0, -1).applyQuaternion(q).normalize();
+
+            laserRaycaster.set(laserOrigin, laserDir);
+            const intersects = laserRaycaster.intersectObjects(activeTargets, true);
+            const hitDist = intersects.length > 0 ? intersects[0].distance : 28;
+            gun.laserDot.position.z = -0.138 - hitDist;
+
+            // 5. Animate Targets & Drones
+            for (let i = 0; i < activeTargets.length; i++) {
+                const target = activeTargets[i];
+                const data = target.userData;
+
+                // Smooth spawn scale-up
+                if (target.scale.x < 1) {
+                    const s = Math.min(1, target.scale.x + dt * 5);
+                    target.scale.set(s, s, s);
+                }
+
+                if (data.type === 'drone') {
+                    // Figure-8 / Strafe flight pattern
+                    target.position.x = data.baseX + Math.sin(elapsed * data.speed + data.phase) * 3.2;
+                    target.position.y = data.baseY + Math.cos(elapsed * (data.speed * 1.3) + data.phase) * 0.9;
+                    target.lookAt(playerRig.position);
+                    if (data.ringMesh) {
+                        data.ringMesh.rotation.z += dt * 6;
+                    }
+                } else {
+                    // Gentle hover bobbing
+                    target.position.y = data.baseY + Math.sin(elapsed * 2.5 + data.phase) * 0.25;
+                    target.lookAt(playerRig.position);
+                }
+            }
+
+            // 6. Animate Tracer Bolts
+            for (let i = activeBolts.length - 1; i >= 0; i--) {
+                const bolt = activeBolts[i];
+                const step = bolt.velocity.clone().multiplyScalar(dt);
+                bolt.mesh.position.add(step);
+                bolt.remainingDist -= step.length();
+
+                if (bolt.remainingDist <= 0) {
+                    scene.remove(bolt.mesh);
+                    activeBolts.splice(i, 1);
+                }
+            }
+
+            // 7. Animate Explosion Particles
+            for (let i = activeParticles.length - 1; i >= 0; i--) {
+                const p = activeParticles[i];
+                p.life -= dt * 2.2;
+                if (p.life <= 0) {
+                    scene.remove(p.mesh);
+                    activeParticles.splice(i, 1);
+                    continue;
+                }
+                p.velocity.y -= 9.8 * dt; // gravity
+                p.mesh.position.addScaledVector(p.velocity, dt);
+                p.mesh.rotation.x += dt * 8;
+                p.mesh.rotation.y += dt * 8;
+                p.mesh.scale.setScalar(p.life);
+                p.mesh.material.opacity = p.life;
+            }
+        }
+
+        // Start WebXR-compatible animation loop on window load
+        window.onload = function () {
+            renderer.setAnimationLoop(() => {
+                const dt = Math.min(clock.getDelta(), 0.1);
+                updateSimulation(dt);
+                renderer.render(scene, camera);
+            });
+        };
+    </script>
+</body>
+</html>
