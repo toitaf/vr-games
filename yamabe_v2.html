@@ -1,0 +1,1057 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>超高層バンジージャンプ VR / 3D</title>
+<style>
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    margin: 0;
+    overflow: hidden;
+    background-color: #67a8e0;
+    font-family: 'Inter', 'Helvetica Neue', Arial, 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+    user-select: none;
+  }
+  #hud {
+    position: absolute;
+    top: 20px;
+    left: 20px;
+    color: #ffffff;
+    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.75);
+    pointer-events: none;
+    z-index: 10;
+    max-width: calc(100vw - 170px);
+  }
+  h1 {
+    margin: 0 0 8px 0;
+    font-size: clamp(18px, 2.6vw, 25px);
+    color: #fde047;
+    letter-spacing: 1px;
+  }
+  .telemetry {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    font-size: clamp(14px, 1.9vw, 17px);
+    font-weight: bold;
+    margin-bottom: 10px;
+  }
+  .badge {
+    background: rgba(15, 23, 42, 0.72);
+    border: 1px solid rgba(253, 224, 71, 0.45);
+    padding: 5px 11px;
+    border-radius: 9px;
+  }
+  .guide {
+    background: rgba(15, 23, 42, 0.76);
+    border: 1px solid rgba(186, 230, 253, 0.35);
+    padding: 10px 14px;
+    border-radius: 10px;
+    font-size: 12.5px;
+    line-height: 1.55;
+  }
+  .key {
+    display: inline-block;
+    background: #334155;
+    border: 1px solid #64748b;
+    border-radius: 5px;
+    padding: 1px 6px;
+    font-family: monospace;
+    font-weight: bold;
+    color: #f8fafc;
+  }
+  #top-controls {
+    position: absolute;
+    top: 20px;
+    right: 20px;
+    display: flex;
+    gap: 10px;
+    z-index: 25;
+  }
+  .action-btn {
+    background: linear-gradient(135deg, #d97706, #b45309);
+    color: #ffffff;
+    border: 1px solid rgba(254, 240, 138, 0.6);
+    padding: 10px 16px;
+    font-size: 14px;
+    font-weight: bold;
+    border-radius: 10px;
+    cursor: pointer;
+    box-shadow: 0 5px 16px rgba(0, 0, 0, 0.45);
+    transition: transform 0.12s, filter 0.2s;
+  }
+  .action-btn:hover {
+    filter: brightness(1.12);
+    transform: translateY(-1px) scale(1.03);
+  }
+  .danger-btn {
+    background: linear-gradient(135deg, #dc2626, #991b1b);
+    border-color: rgba(254, 202, 202, 0.55);
+  }
+  #start-panel {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: min(92vw, 540px);
+    background: rgba(15, 23, 42, 0.9);
+    border: 2px solid #fbbf24;
+    border-radius: 16px;
+    padding: 28px 34px;
+    color: #ffffff;
+    text-align: center;
+    box-shadow: 0 16px 42px rgba(0, 0, 0, 0.78);
+    z-index: 20;
+  }
+  #start-panel h2 {
+    margin: 0 0 10px 0;
+    font-size: clamp(23px, 3.8vw, 31px);
+    color: #fde047;
+  }
+  #start-panel p {
+    margin: 0 0 22px 0;
+    color: #e2e8f0;
+    font-size: 14.5px;
+    line-height: 1.65;
+  }
+  #start-btn {
+    background: linear-gradient(135deg, #f59e0b, #ea580c);
+    color: #ffffff;
+    border: 1px solid rgba(254, 249, 195, 0.7);
+    padding: 13px 30px;
+    font-size: 17px;
+    font-weight: bold;
+    border-radius: 11px;
+    cursor: pointer;
+    box-shadow: 0 8px 22px rgba(234, 88, 12, 0.45);
+    transition: transform 0.12s, filter 0.2s;
+  }
+  #start-btn:hover {
+    filter: brightness(1.1);
+    transform: scale(1.04);
+  }
+  #toast {
+    position: absolute;
+    bottom: 84px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(15, 23, 42, 0.86);
+    color: #fde047;
+    border: 1px solid rgba(253, 224, 71, 0.4);
+    padding: 8px 20px;
+    border-radius: 999px;
+    font-size: 14px;
+    font-weight: bold;
+    opacity: 0;
+    transition: opacity 0.25s;
+    pointer-events: none;
+    z-index: 15;
+    white-space: nowrap;
+  }
+  #speed-vignette {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0;
+    background: radial-gradient(circle at center, rgba(0, 0, 0, 0.05) 36%, rgba(15, 23, 42, 0.88) 100%);
+    transition: opacity 0.12s ease-out;
+    z-index: 8;
+  }
+</style>
+<script type="importmap">
+  {
+    "imports": {
+      "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+    }
+  }
+</script>
+</head>
+<body>
+
+<div id="speed-vignette"></div>
+
+<div id="hud">
+  <h1>SKY BUNGEE VR</h1>
+  <div class="telemetry">
+    <div class="badge">高度: <span id="alt-val">240.0</span> m</div>
+    <div class="badge">速度: <span id="spd-val">0.0</span> m/s</div>
+    <div class="badge">バウンド: <span id="bnd-val">0</span> 回</div>
+  </div>
+  <div class="guide">
+    <div><span class="key">W</span><span class="key">A</span><span class="key">S</span><span class="key">D</span> / <span class="key">矢印</span> : 飛び込み台で移動　|　<span class="key">マウスドラッグ/クリック</span> : 見回し</div>
+    <div><span class="key">SPACE</span> または <span class="key">ダイブ</span> : バンジージャンプ開始（先端から踏み出すだけでもダイブ！）</div>
+    <div><span class="key">R</span> : 飛び込み台へ戻る　|　<span class="key">VR</span> : 頭を深く下に向ける・トリガー・スティックでもダイブ可能</div>
+  </div>
+</div>
+
+<div id="top-controls">
+  <button id="dive-btn" class="action-btn" type="button">ダイブ (SPACE)</button>
+  <button id="reset-btn" class="action-btn danger-btn" type="button">台へ戻る (R)</button>
+</div>
+
+<div id="toast">ゴムが伸びきった！強烈な引き戻し！</div>
+
+<div id="start-panel">
+  <h2 id="panel-title">超高層バンジージャンプ VR</h2>
+  <p id="panel-desc">地上240mに突き出た展望ダイビングデッキから身を投げ出し、長い自由落下と弾性ロープの伸び・反発バウンドを体感するVR/3Dバンジーゲームです。<br>デッキ先端まで歩いて踏み出すか、SPACE / ダイブボタンで思い切り飛び込みましょう！</p>
+  <button id="start-btn" type="button">デッキに立つ</button>
+</div>
+
+<script type="module">
+  import * as THREE from 'three';
+  import { VRButton } from 'three/addons/webxr/VRButton.js';
+
+  // --- 音響システム（風切り音・ロープ伸長反発音・着台/ダイブ音） ---
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  const audioCtx = new AudioCtx();
+
+  let windSource = null;
+  let windFilter = null;
+  let windGain = null;
+
+  function unlockAudio() {
+    try {
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+    } catch (err) {
+      console.warn('Audio unlock failed:', err);
+    }
+  }
+
+  function startWindAudio() {
+    unlockAudio();
+    if (windSource) return;
+    try {
+      const now = audioCtx.currentTime;
+      const length = audioCtx.sampleRate * 2;
+      const buffer = audioCtx.createBuffer(1, length, audioCtx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < length; i++) {
+        data[i] = Math.random() * 2 - 1;
+      }
+
+      windSource = audioCtx.createBufferSource();
+      windSource.buffer = buffer;
+      windSource.loop = true;
+
+      windFilter = audioCtx.createBiquadFilter();
+      windFilter.type = 'bandpass';
+      windFilter.frequency.setValueAtTime(220, now);
+      windFilter.Q.setValueAtTime(1.5, now);
+
+      windGain = audioCtx.createGain();
+      windGain.gain.setValueAtTime(0.03, now);
+
+      windSource.connect(windFilter);
+      windFilter.connect(windGain);
+      windGain.connect(audioCtx.destination);
+      windSource.start(now);
+    } catch (err) {
+      console.warn('Wind audio error:', err);
+    }
+  }
+
+  function updateWindAudio(speed) {
+    if (!windFilter || !windGain) return;
+    try {
+      const now = audioCtx.currentTime;
+      const s = Math.max(0, Math.min(45, speed));
+      windFilter.frequency.setTargetAtTime(220 + s * 24, now, 0.05);
+      windGain.gain.setTargetAtTime(Math.min(0.7, 0.05 + s * 0.016), now, 0.05);
+    } catch (err) {
+      console.warn('Wind update error:', err);
+    }
+  }
+
+  function stopWindAudio() {
+    try {
+      if (windSource) {
+        windSource.stop();
+        windSource.disconnect();
+        windSource = null;
+      }
+      if (windFilter) {
+        windFilter.disconnect();
+        windFilter = null;
+      }
+      if (windGain) {
+        windGain.disconnect();
+        windGain = null;
+      }
+    } catch (err) {
+      console.warn('Wind stop error:', err);
+    }
+  }
+
+  function playSnapSound(pitchMultiplier = 1.0) {
+    unlockAudio();
+    try {
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(105 * pitchMultiplier, now);
+      osc.frequency.exponentialRampToValueAtTime(320 * pitchMultiplier, now + 0.14);
+      osc.frequency.exponentialRampToValueAtTime(85 * pitchMultiplier, now + 0.38);
+
+      gain.gain.setValueAtTime(0.42, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
+
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 0.4);
+    } catch (err) {
+      console.warn('Snap sound error:', err);
+    }
+  }
+
+  function playStepTick() {
+    unlockAudio();
+    try {
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(160, now);
+      osc.frequency.exponentialRampToValueAtTime(58, now + 0.06);
+      gain.gain.setValueAtTime(0.18, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 0.06);
+    } catch (err) {
+      // Ignore
+    }
+  }
+
+  // --- シーン・カメラ・レンダラー（WebXR対応） ---
+  const scene = new THREE.Scene();
+  const skyColor = new THREE.Color(0x7ab8eb);
+  scene.background = skyColor;
+  scene.fog = new THREE.FogExp2(0x9bc7ea, 0.0028);
+
+  const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 900);
+  const playerRig = new THREE.Group();
+  playerRig.add(camera);
+  scene.add(playerRig);
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.08;
+  renderer.xr.enabled = true;
+  document.body.appendChild(renderer.domElement);
+  document.body.appendChild(VRButton.createButton(renderer));
+
+  // プロシージャルテクスチャ生成ヘルパー（地肌・道路・ビル窓・デッキ踏み板）
+  function createGroundTexture() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#475c48';
+    ctx.fillRect(0, 0, 512, 512);
+
+    // 芝生・土の微細なムラ
+    for (let i = 0; i < 4500; i++) {
+      const x = Math.random() * 512;
+      const y = Math.random() * 512;
+      const shade = Math.random();
+      ctx.fillStyle = shade > 0.5 ? 'rgba(92, 118, 86, 0.22)' : 'rgba(48, 64, 46, 0.24)';
+      ctx.fillRect(x, y, 2.5, 2.5);
+    }
+
+    // 街区道路（アスファルト＋白線）
+    ctx.fillStyle = '#3c434c';
+    ctx.fillRect(0, 112, 512, 22);
+    ctx.fillRect(0, 368, 512, 22);
+    ctx.fillRect(118, 0, 22, 512);
+    ctx.fillRect(374, 0, 22, 512);
+
+    ctx.strokeStyle = 'rgba(241, 245, 249, 0.65)';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([8, 8]);
+    ctx.beginPath();
+    ctx.moveTo(0, 123); ctx.lineTo(512, 123);
+    ctx.moveTo(0, 379); ctx.lineTo(512, 379);
+    ctx.moveTo(129, 0); ctx.lineTo(129, 512);
+    ctx.moveTo(385, 0); ctx.lineTo(385, 512);
+    ctx.stroke();
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(16, 16);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+    return tex;
+  }
+
+  function createBuildingFacadeTexture(baseHex, litRatio = 0.25) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
+    const baseColor = new THREE.Color(baseHex);
+    ctx.fillStyle = `#${baseColor.getHexString()}`;
+    ctx.fillRect(0, 0, 256, 512);
+
+    // 水平の床スラブライン
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
+    for (let y = 0; y < 512; y += 24) {
+      ctx.fillRect(0, y, 256, 3);
+    }
+
+    // 窓ガラスグリッド（空の反射や室内光）
+    for (let y = 6; y < 506; y += 24) {
+      for (let x = 10; x < 246; x += 28) {
+        const r = Math.random();
+        if (r < litRatio) {
+          ctx.fillStyle = 'rgba(254, 240, 138, 0.72)';
+        } else if (r < 0.78) {
+          ctx.fillStyle = 'rgba(186, 230, 253, 0.36)';
+        } else {
+          ctx.fillStyle = 'rgba(30, 41, 59, 0.42)';
+        }
+        ctx.fillRect(x, y, 16, 12);
+      }
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    return tex;
+  }
+
+  function createDeckPlankTexture() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#5a636e';
+    ctx.fillRect(0, 0, 256, 256);
+
+    for (let y = 0; y < 256; y += 16) {
+      ctx.fillStyle = y % 32 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.18)';
+      ctx.fillRect(0, y, 256, 14);
+      ctx.fillStyle = 'rgba(15,23,42,0.45)';
+      ctx.fillRect(0, y + 14, 256, 2);
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(3, 6);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  // 空ドーム（天頂の深い青〜地平線の淡い霞〜太陽の輝き）
+  const skyDome = new THREE.Mesh(
+    new THREE.SphereGeometry(620, 32, 24),
+    new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: {
+        topColor: { value: new THREE.Color(0x2b6cb0) },
+        midColor: { value: new THREE.Color(0x7ab8eb) },
+        horizonColor: { value: new THREE.Color(0xdbeafe) },
+        sunDir: { value: new THREE.Vector3(55, 95, 45).normalize() }
+      },
+      vertexShader: `
+        varying vec3 vWorldPos;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 topColor;
+        uniform vec3 midColor;
+        uniform vec3 horizonColor;
+        uniform vec3 sunDir;
+        varying vec3 vWorldPos;
+        void main() {
+          vec3 dir = normalize(vWorldPos);
+          float h = clamp(dir.y, 0.0, 1.0);
+          vec3 col = mix(horizonColor, midColor, smoothstep(0.0, 0.28, h));
+          col = mix(col, topColor, smoothstep(0.25, 0.88, h));
+          float sunAmt = max(dot(dir, sunDir), 0.0);
+          col += vec3(1.0, 0.94, 0.78) * pow(sunAmt, 14.0) * 0.25;
+          col += vec3(1.0, 0.98, 0.9) * smoothstep(0.9985, 0.9997, sunAmt) * 1.4;
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `
+    })
+  );
+  scene.add(skyDome);
+
+  // 自然光ライティング
+  const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x475569, 1.4);
+  hemiLight.position.set(0, 140, 0);
+  scene.add(hemiLight);
+
+  const sunLight = new THREE.DirectionalLight(0xfff5dc, 2.55);
+  sunLight.position.set(55, 95, 45);
+  scene.add(sunLight);
+
+  // --- 眼下240mのリアルな地上・川・街並み・山々・雲海 ---
+  const GROUND_Y = -240;
+
+  const groundTex = createGroundTexture();
+  const groundMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(1400, 1400),
+    new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.9, metalness: 0.04 })
+  );
+  groundMesh.rotation.x = -Math.PI / 2;
+  groundMesh.position.y = GROUND_Y;
+  scene.add(groundMesh);
+
+  // 河川と護岸堤防
+  const riverMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(38, 1100),
+    new THREE.MeshStandardMaterial({ color: 0x1e5f8a, roughness: 0.22, metalness: 0.55 })
+  );
+  riverMesh.rotation.x = -Math.PI / 2;
+  riverMesh.position.set(-38, GROUND_Y + 0.16, -90);
+  scene.add(riverMesh);
+
+  const bankMat = new THREE.MeshStandardMaterial({ color: 0x8b95a1, roughness: 0.85, metalness: 0.08 });
+  for (const bxOffset of [-20.5, 20.5]) {
+    const bank = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.8, 1100), bankMat);
+    bank.position.set(-38 + bxOffset, GROUND_Y + 0.2, -90);
+    scene.add(bank);
+  }
+
+  // 街のビル群（窓テクスチャ＋屋上設備・アンテナ付き）
+  const bldgColors = [0x64748b, 0x788696, 0x52606d, 0x8d99ae, 0x6c7a89];
+  const facadeTextures = bldgColors.map((hex, idx) =>
+    createBuildingFacadeTexture(hex, idx % 2 === 0 ? 0.28 : 0.16)
+  );
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.75, metalness: 0.3 });
+
+  for (let i = 0; i < 108; i++) {
+    const w = 8 + Math.random() * 14;
+    const d = 8 + Math.random() * 14;
+    const h = 26 + Math.random() * 92;
+    let bx = (Math.random() - 0.5) * 320;
+    if (Math.abs(bx) < 13) bx += bx >= 0 ? 16 : -16;
+    const bz = 45 - Math.random() * 280;
+
+    const tex = facadeTextures[i % facadeTextures.length];
+    const sideMat = new THREE.MeshStandardMaterial({
+      map: tex,
+      roughness: 0.46,
+      metalness: 0.32
+    });
+    const bldg = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [sideMat, sideMat, roofMat, roofMat, sideMat, sideMat]);
+    bldg.position.set(bx, GROUND_Y + h / 2, bz);
+    scene.add(bldg);
+
+    // 屋上の空調・ペントハウス
+    if (i % 2 === 0) {
+      const pent = new THREE.Mesh(new THREE.BoxGeometry(w * 0.42, 3.2, d * 0.42), roofMat);
+      pent.position.set(bx, GROUND_Y + h + 1.6, bz);
+      scene.add(pent);
+    }
+    // 高層ビルの通信アンテナ
+    if (h > 85 && i % 3 === 0) {
+      const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.28, 16, 6), roofMat);
+      spire.position.set(bx + w * 0.15, GROUND_Y + h + 8, bz);
+      scene.add(spire);
+    }
+  }
+
+  // 地上街路樹（公園・道路沿い）
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c4033, roughness: 0.9 });
+  const foliageMat = new THREE.MeshStandardMaterial({ color: 0x3b6e4c, roughness: 0.85 });
+  for (let i = 0; i < 95; i++) {
+    const tx = (Math.random() - 0.5) * 240;
+    const tz = 30 - Math.random() * 220;
+    const scale = 0.8 + Math.random() * 0.7;
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.25 * scale, 0.35 * scale, 2.4 * scale, 6), trunkMat);
+    trunk.position.set(tx, GROUND_Y + 1.2 * scale, tz);
+    const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(2.2 * scale, 1), foliageMat);
+    crown.position.set(tx, GROUND_Y + 3.4 * scale, tz);
+    scene.add(trunk, crown);
+  }
+
+  // 遠景の山々（重なり合う稜線）
+  const mountainMat = new THREE.MeshStandardMaterial({ color: 0x4b6578, roughness: 0.94 });
+  const farMountainMat = new THREE.MeshStandardMaterial({ color: 0x6b88a1, roughness: 0.96 });
+  for (let i = 0; i < 24; i++) {
+    const isFar = i % 2 === 1;
+    const radius = isFar ? 48 + Math.random() * 34 : 34 + Math.random() * 26;
+    const height = isFar ? 48 + Math.random() * 38 : 34 + Math.random() * 32;
+    const angle = (i / 24) * Math.PI * 2;
+    const dist = isFar ? 265 + Math.random() * 45 : 190 + Math.random() * 38;
+    const peak = new THREE.Mesh(
+      new THREE.ConeGeometry(radius, height, 8),
+      isFar ? farMountainMat : mountainMat
+    );
+    peak.position.set(Math.cos(angle) * dist, GROUND_Y + height / 2 - 4, -60 + Math.sin(angle) * dist);
+    scene.add(peak);
+  }
+
+  // 漂う雲海
+  const clouds = [];
+  const cloudGeo = new THREE.SphereGeometry(9.5, 12, 10);
+  const cloudMat = new THREE.MeshStandardMaterial({
+    color: 0xf8fafc,
+    transparent: true,
+    opacity: 0.46,
+    roughness: 0.95
+  });
+  for (let i = 0; i < 64; i++) {
+    const c = new THREE.Mesh(cloudGeo, cloudMat);
+    c.scale.set(1.9 + Math.random(), 0.34 + Math.random() * 0.2, 1.4 + Math.random());
+    c.position.set(
+      (Math.random() - 0.5) * 260,
+      -35 - Math.random() * 165,
+      35 - Math.random() * 230
+    );
+    scene.add(c);
+    clouds.push({ mesh: c, speed: 0.5 + Math.random() * 0.9 });
+  }
+
+  // --- バンジータワー・飛び込みデッキ・バンジーロープ ---
+  const towerGroup = new THREE.Group();
+  scene.add(towerGroup);
+
+  const steelMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.42, metalness: 0.75 });
+  const deckTex = createDeckPlankTexture();
+  const deckMat = new THREE.MeshStandardMaterial({ map: deckTex, roughness: 0.72, metalness: 0.2 });
+  const hazardMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.45, metalness: 0.2 });
+
+  // タワー支柱と斜めブレース（トラス構造）
+  for (const sx of [-2.4, 2.4]) {
+    for (const sz of [1.8, 5.6]) {
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.45, Math.abs(GROUND_Y), 0.45), steelMat);
+      pillar.position.set(sx, GROUND_Y / 2, sz);
+      towerGroup.add(pillar);
+    }
+    for (let y = -10; y >= GROUND_Y + 10; y -= 18) {
+      const brace = new THREE.Mesh(new THREE.BoxGeometry(0.14, 18.2, 0.14), steelMat);
+      brace.position.set(sx, y, 3.7);
+      brace.rotation.x = 0.21;
+      towerGroup.add(brace);
+    }
+  }
+
+  // 飛び込みデッキ（z = -5.5 〜 +6.5, 幅 5.2m）
+  const deckLength = 12.0;
+  const deckFrontZ = -5.5;
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.5, deckLength), deckMat);
+  deck.position.set(0, -0.25, deckFrontZ + deckLength / 2);
+  towerGroup.add(deck);
+
+  // 先端の飛び出しライン（黄色）
+  const edgeStripe = new THREE.Mesh(new THREE.BoxGeometry(5.1, 0.04, 0.35), hazardMat);
+  edgeStripe.position.set(0, 0.01, deckFrontZ + 0.22);
+  towerGroup.add(edgeStripe);
+
+  // サイド手すり（先端手前まで）
+  for (const hx of [-2.5, 2.5]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, deckLength - 1.2), steelMat);
+    rail.position.set(hx, 0.95, deckFrontZ + deckLength / 2 + 0.5);
+    towerGroup.add(rail);
+  }
+
+  // 上部アンカービーム（ロープ吊り下げ位置）
+  const anchorPos = new THREE.Vector3(0, 2.2, deckFrontZ - 0.6);
+  const topArch = new THREE.Mesh(new THREE.BoxGeometry(0.32, 2.4, 0.32), steelMat);
+  topArch.position.set(anchorPos.x, anchorPos.y / 2, anchorPos.z);
+  const topArm = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.32, 2.6), steelMat);
+  topArm.position.set(anchorPos.x, anchorPos.y + 0.1, anchorPos.z + 1.1);
+  towerGroup.add(topArch, topArm);
+
+  // バンジーコード（弾性ロープ）
+  const cordMesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.055, 0.055, 1, 12),
+    new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.4, metalness: 0.15 })
+  );
+  cordMesh.visible = false;
+  scene.add(cordMesh);
+
+  const cordStart = new THREE.Vector3();
+  const cordEnd = new THREE.Vector3();
+  const cordDir = new THREE.Vector3();
+  const cordUp = new THREE.Vector3(0, 1, 0);
+  const cordQuat = new THREE.Quaternion();
+
+  function syncBungeeCord(visible, harnessWorldPos) {
+    cordMesh.visible = visible;
+    if (!visible) return;
+    cordStart.copy(anchorPos);
+    cordEnd.copy(harnessWorldPos);
+    cordDir.subVectors(cordEnd, cordStart);
+    const len = Math.max(0.05, cordDir.length());
+    cordMesh.scale.set(1, len, 1);
+    cordMesh.position.addVectors(cordStart, cordEnd).multiplyScalar(0.5);
+    cordDir.normalize();
+    cordQuat.setFromUnitVectors(cordUp, cordDir);
+    cordMesh.quaternion.copy(cordQuat);
+  }
+
+  // --- ゲーム状態・物理パラメータ ---
+  let mode = 'MENU'; // MENU, ON_DECK, DIVING
+  let playerPos = new THREE.Vector3(0, 0, 3.8);
+  let playerVel = new THREE.Vector3(0, 0, 0);
+  let yaw = 0;
+  let pitch = -0.18;
+  let stepPhase = 0;
+  let lastStepTile = '';
+  let bounceCount = 0;
+
+  // バンジーロープの物理定数（高度240mから50m付近まで深く伸びて引き戻す設計）
+  const cordRestLength = 178.0;
+  const springK = 28.0;
+  const dampingC = 1.65;
+  const gravity = 22.0;
+
+  // VRコントローラー＆頭部のジェスチャー検知
+  const ctrl0 = renderer.xr.getController(0);
+  const ctrl1 = renderer.xr.getController(1);
+  playerRig.add(ctrl0, ctrl1);
+
+  function triggerVRHaptic(strength = 0.75, ms = 180) {
+    try {
+      const session = renderer.xr.getSession();
+      if (!session) return;
+      for (const src of session.inputSources) {
+        if (src.gamepad && src.gamepad.hapticActuators && src.gamepad.hapticActuators.length > 0) {
+          src.gamepad.hapticActuators[0].pulse(strength, ms);
+        }
+      }
+    } catch (err) {
+      // Ignore unsupported haptics
+    }
+  }
+
+  ctrl0.addEventListener('selectstart', () => {
+    if (mode === 'ON_DECK') beginDive();
+  });
+  ctrl1.addEventListener('selectstart', () => {
+    if (mode === 'ON_DECK') beginDive();
+  });
+
+  let prevHeadLocal = null;
+  let prevHeadPitch = 0;
+  let xrDiveCooldown = 0;
+  const tmpCamPos = new THREE.Vector3();
+  const tmpCamQuat = new THREE.Quaternion();
+  const tmpEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+
+  renderer.xr.addEventListener('sessionstart', () => {
+    prevHeadLocal = null;
+    prevHeadPitch = 0;
+    xrDiveCooldown = 0;
+  });
+
+  renderer.xr.addEventListener('sessionend', () => {
+    prevHeadLocal = null;
+  });
+
+  // --- UI参照とトースト表示 ---
+  const startPanel = document.getElementById('start-panel');
+  const panelTitle = document.getElementById('panel-title');
+  const panelDesc = document.getElementById('panel-desc');
+  const startBtn = document.getElementById('start-btn');
+  const diveBtn = document.getElementById('dive-btn');
+  const resetBtn = document.getElementById('reset-btn');
+  const toastEl = document.getElementById('toast');
+  const vignetteEl = document.getElementById('speed-vignette');
+  const altEl = document.getElementById('alt-val');
+  const spdEl = document.getElementById('spd-val');
+  const bndEl = document.getElementById('bnd-val');
+
+  let toastTimer = null;
+  function showToast(msg, color = '#fde047') {
+    toastEl.textContent = msg;
+    toastEl.style.color = color;
+    toastEl.style.opacity = '1';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      toastEl.style.opacity = '0';
+    }, 2100);
+  }
+
+  function setVignette(val) {
+    vignetteEl.style.opacity = String(Math.max(0, Math.min(1, val)));
+  }
+
+  function beginDive() {
+    if (mode === 'DIVING') return;
+    unlockAudio();
+    mode = 'DIVING';
+    bounceCount = 0;
+    bndEl.textContent = '0';
+
+    const forwardHoriz = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+    if (forwardHoriz.lengthSq() < 0.01) forwardHoriz.set(0, 0, -1);
+    forwardHoriz.normalize();
+
+    // 飛び込み台先端から少し前方へ踏み出す初速
+    playerVel.set(forwardHoriz.x * 3.2, -2.5, forwardHoriz.z * 3.2);
+    startWindAudio();
+    playSnapSound(0.9);
+    triggerVRHaptic(0.65, 160);
+    showToast('ダイブ開始！高度120mから自由落下！', '#fde047');
+  }
+
+  function returnToDeck(message = '飛び込み台に戻りました') {
+    stopWindAudio();
+    setVignette(0);
+    syncBungeeCord(false, playerPos);
+    mode = 'ON_DECK';
+    bounceCount = 0;
+    bndEl.textContent = '0';
+    playerPos.set(0, 0, 3.8);
+    playerVel.set(0, 0, 0);
+    yaw = 0;
+    pitch = -0.18;
+    startPanel.style.display = 'none';
+    showToast(message, '#86efac');
+  }
+
+  startBtn.addEventListener('click', () => {
+    returnToDeck('飛び込み台に立ちました！先端へ歩くかダイブしましょう');
+  });
+  diveBtn.addEventListener('click', beginDive);
+  resetBtn.addEventListener('click', () => {
+    returnToDeck('飛び込み台へ戻りました');
+  });
+
+  // --- キーボード・マウス入力 ---
+  const keys = {};
+  let isDragging = false;
+  let lastMouseX = 0;
+  let lastMouseY = 0;
+
+  window.addEventListener('keydown', e => {
+    keys[e.code] = true;
+    if (e.code === 'Space' && mode === 'ON_DECK') {
+      e.preventDefault();
+      beginDive();
+    } else if (e.code === 'KeyR' && mode !== 'MENU') {
+      returnToDeck('飛び込み台へ戻りました');
+    }
+  });
+  window.addEventListener('keyup', e => {
+    keys[e.code] = false;
+  });
+
+  renderer.domElement.addEventListener('mousedown', e => {
+    isDragging = true;
+    lastMouseX = e.clientX;
+    lastMouseY = e.clientY;
+  });
+  window.addEventListener('mouseup', () => {
+    isDragging = false;
+  });
+  window.addEventListener('mousemove', e => {
+    if (!isDragging || mode === 'MENU') return;
+    const dx = e.clientX - lastMouseX;
+    const dy = e.clientY - lastMouseY;
+    lastMouseX = e.clientX;
+    lastMouseY = e.clientY;
+    yaw -= dx * 0.003;
+    pitch -= dy * 0.003;
+    pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, pitch));
+  });
+
+  // --- メインループ ---
+  const clock = new THREE.Clock();
+
+  renderer.setAnimationLoop(() => {
+    const dt = Math.min(clock.getDelta(), 0.05);
+    if (xrDiveCooldown > 0) xrDiveCooldown = Math.max(0, xrDiveCooldown - dt);
+
+    // 雲海の移動
+    for (const c of clouds) {
+      c.mesh.position.x += c.speed * dt;
+      if (c.mesh.position.x > 100) c.mesh.position.x = -100;
+    }
+
+    // VRルームスケール移動＆頭の下向きダイブ検知
+    if (renderer.xr.isPresenting && mode !== 'MENU') {
+      camera.getWorldPosition(tmpCamPos);
+      camera.getWorldQuaternion(tmpCamQuat);
+      tmpEuler.setFromQuaternion(tmpCamQuat, 'YXZ');
+
+      const lx = tmpCamPos.x - playerRig.position.x;
+      const lz = tmpCamPos.z - playerRig.position.z;
+
+      if (prevHeadLocal !== null) {
+        const dmx = lx - prevHeadLocal.x;
+        const dmz = lz - prevHeadLocal.z;
+        const moved = Math.hypot(dmx, dmz);
+        if (mode === 'ON_DECK' && moved > 0.002 && moved < 0.35) {
+          playerPos.x += dmx;
+          playerPos.z += dmz;
+          stepPhase += moved * 6.5;
+        }
+        // 頭を急に深く下に向けたとき（飛び込み台上で前傾）ダイブ発動
+        if (mode === 'ON_DECK' && xrDiveCooldown <= 0 && tmpEuler.x - prevHeadPitch < -0.22 && tmpEuler.x < -0.55) {
+          xrDiveCooldown = 1.0;
+          beginDive();
+        }
+      }
+      prevHeadLocal = { x: lx, z: lz };
+      prevHeadPitch = tmpEuler.x;
+    }
+
+    if (mode === 'ON_DECK') {
+      let moveF = 0;
+      let moveR = 0;
+      if (keys['KeyW'] || keys['ArrowUp']) moveF += 1;
+      if (keys['KeyS'] || keys['ArrowDown']) moveF -= 1;
+      if (keys['KeyD'] || keys['ArrowRight']) moveR += 1;
+      if (keys['KeyA'] || keys['ArrowLeft']) moveR -= 1;
+
+      const session = renderer.xr.getSession();
+      if (session) {
+        for (const src of session.inputSources) {
+          if (src.gamepad && src.gamepad.axes.length >= 4) {
+            moveR += src.gamepad.axes[2];
+            moveF -= src.gamepad.axes[3];
+          }
+        }
+      }
+
+      const len = Math.hypot(moveF, moveR);
+      if (len > 0.05) {
+        const nf = moveF / Math.max(1, len);
+        const nr = moveR / Math.max(1, len);
+        const fwd = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+        const rgt = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+        const speed = 3.4;
+        playerPos.addScaledVector(fwd, nf * speed * dt);
+        playerPos.addScaledVector(rgt, nr * speed * dt);
+        stepPhase += dt * 8.5;
+
+        const tileKey = `${Math.round(playerPos.x * 2)}_${Math.round(playerPos.z * 2)}`;
+        if (tileKey !== lastStepTile) {
+          lastStepTile = tileKey;
+          playStepTick();
+        }
+      }
+
+      // デッキ側面（左右手すり）の範囲制限
+      playerPos.x = Math.max(-2.25, Math.min(2.25, playerPos.x));
+      playerPos.z = Math.min(6.1, playerPos.z);
+      playerPos.y = 0;
+
+      // デッキ先端（z < deckFrontZ）から踏み出したら自動でバンジージャンプ開始
+      if (playerPos.z < deckFrontZ) {
+        beginDive();
+      }
+    } else if (mode === 'DIVING') {
+      // ハーネス位置（腰〜胸付近）からアンカーまでのロープ長と弾性力
+      const harnessPos = new THREE.Vector3(playerPos.x, playerPos.y + 1.0, playerPos.z);
+      const disp = new THREE.Vector3().subVectors(harnessPos, anchorPos);
+      const dist = Math.max(0.001, disp.length());
+      const stretch = Math.max(0, dist - cordRestLength);
+
+      // 重力加速度
+      const acc = new THREE.Vector3(0, -gravity, 0);
+
+      // ロープが自然長を超えたときの復元力と速度減衰
+      if (stretch > 0) {
+        const dirToAnchor = disp.clone().multiplyScalar(-1 / dist);
+        const restoringForce = stretch * springK;
+        const radialVel = playerVel.dot(dirToAnchor);
+        // 伸び切る瞬間の反発を検知してバウンドカウント＆効果音
+        if (radialVel < -8.0 && stretch > 0.4) {
+          bounceCount += 1;
+          bndEl.textContent = String(bounceCount);
+          playSnapSound(1.0 + Math.min(0.4, bounceCount * 0.08));
+          triggerVRHaptic(0.9, 220);
+          showToast(`ビヨーン！ロープ反発（${bounceCount}回目）`, '#fbbf24');
+        }
+        acc.addScaledVector(dirToAnchor, restoringForce);
+        acc.addScaledVector(playerVel, -dampingC * 0.35);
+      } else {
+        // 空中でのわずかな空気抵抗（長く落下できるように控えめに設定）
+        acc.addScaledVector(playerVel, -0.025);
+      }
+
+      playerVel.addScaledVector(acc, dt);
+      playerPos.addScaledVector(playerVel, dt);
+
+      // 地面到達防止（高度50mより下へ落ちないようセーフティラインを設定）
+      if (playerPos.y < GROUND_Y + 50.0) {
+        playerPos.y = GROUND_Y + 50.0;
+        if (playerVel.y < 0) playerVel.y = -playerVel.y * 0.45;
+      }
+
+      const speedMag = playerVel.length();
+      updateWindAudio(speedMag);
+      setVignette(Math.min(0.78, speedMag / 38));
+      syncBungeeCord(true, new THREE.Vector3(playerPos.x, playerPos.y + 1.0, playerPos.z));
+
+      // 十分にバウンドして揺れが落ち着いたらリザルト表示
+      if (bounceCount >= 3 && speedMag < 1.25 && stretch < 1.5) {
+        stopWindAudio();
+        setVignette(0);
+        mode = 'MENU';
+        panelTitle.textContent = 'バンジージャンプ完了！';
+        panelDesc.innerHTML = `合計 <strong>${bounceCount}</strong> 回の弾性バウンドを体感しました！<br>もう一度飛び込むか、デッキに戻って再挑戦しましょう。`;
+        startBtn.textContent = 'もう一度飛び込む';
+        startPanel.style.display = 'block';
+      }
+    }
+
+    // テレメトリー表示更新（地上240m基準）
+    const currentAlt = Math.max(0, 240 + playerPos.y);
+    const currentSpeed = mode === 'DIVING' ? playerVel.length() : 0;
+    altEl.textContent = currentAlt.toFixed(1);
+    spdEl.textContent = currentSpeed.toFixed(1);
+
+    // カメラ位置更新
+    if (mode === 'MENU') {
+      playerRig.position.set(2.4, 2.6, 8.2);
+      camera.rotation.order = 'YXZ';
+      camera.rotation.y = 0.24;
+      camera.rotation.x = -0.22;
+      camera.rotation.z = 0;
+    } else if (renderer.xr.isPresenting) {
+      camera.getWorldPosition(tmpCamPos);
+      const ox = tmpCamPos.x - playerRig.position.x;
+      const oz = tmpCamPos.z - playerRig.position.z;
+      playerRig.position.set(playerPos.x - ox, playerPos.y, playerPos.z - oz);
+    } else {
+      const walkBob = mode === 'ON_DECK' ? Math.sin(stepPhase * 2) * 0.04 : 0;
+      const shake = mode === 'DIVING' ? Math.min(0.14, currentSpeed * 0.004) : 0;
+      const sx = shake > 0 ? (Math.random() - 0.5) * 2 * shake : 0;
+      const sy = shake > 0 ? (Math.random() - 0.5) * 2 * shake : 0;
+
+      playerRig.position.set(playerPos.x + sx, playerPos.y + 1.65 + walkBob + sy, playerPos.z);
+      camera.rotation.order = 'YXZ';
+      camera.rotation.y = yaw;
+      camera.rotation.x = pitch - (mode === 'DIVING' ? 0.2 : 0);
+      camera.rotation.z = mode === 'DIVING' ? Math.sin(stepPhase * 1.6) * 0.07 : 0;
+    }
+
+    renderer.render(scene, camera);
+  });
+
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+</script>
+</body>
+</html>
