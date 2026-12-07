@@ -1,0 +1,422 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#071b36">
+<meta name="description" content="最高200 km/h相当で専用3Dレールを高速走行し、世界の絶景を巡る約3分間のVR風ジェットコースター体験">
+<title>SKY ODYSSEY｜WORLD COASTER 200</title>
+<style>
+:root{--glass:rgba(7,22,43,.46);--line:rgba(255,255,255,.22);--white:#f7fbff;--mint:#9ff5e0;--gold:#ffe4a3}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#07172c;color:var(--white);font-family:system-ui,-apple-system,"Segoe UI","Noto Sans JP",sans-serif}button{font:inherit;color:inherit;cursor:pointer;border:1px solid var(--line);background:rgba(8,25,48,.54);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-radius:999px;padding:10px 16px;transition:background .2s,border-color .2s,transform .2s}button:hover{background:rgba(40,82,112,.7);border-color:rgba(255,255,255,.55)}button:active{transform:scale(.97)}button:focus-visible{outline:2px solid var(--mint);outline-offset:3px}
+#stage{position:fixed;inset:0;background:#07172c}#view{width:100%;height:100%;display:block;touch-action:none}#vignette{pointer-events:none;position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 48%,rgba(1,8,22,.24) 100%);z-index:1}
+#hud{position:absolute;inset:0;z-index:3;pointer-events:none;display:none}.topbar{position:absolute;top:max(16px,env(safe-area-inset-top));left:clamp(14px,3vw,42px);right:clamp(14px,3vw,42px);display:flex;align-items:flex-start;justify-content:space-between;gap:16px}.brandmark{font-size:11px;letter-spacing:.26em;font-weight:800;color:#d9f6ff;text-shadow:0 2px 10px #001}.dest{margin-top:9px;text-shadow:0 2px 16px rgba(0,0,0,.65)}.dest .country{font-size:clamp(20px,3vw,32px);font-weight:750;letter-spacing:.04em}.dest .sub{margin-top:3px;font-size:12px;letter-spacing:.16em;color:rgba(255,255,255,.8)}.flight-chip{padding:9px 13px;border:1px solid rgba(255,255,255,.3);background:rgba(4,18,35,.35);border-radius:18px;text-align:right;backdrop-filter:blur(10px);min-width:110px}.flight-chip small{display:block;font-size:9px;letter-spacing:.18em;color:#c9e8f4}.flight-chip strong{font-size:19px;font-variant-numeric:tabular-nums;letter-spacing:.07em}
+.progress-wrap{position:absolute;left:clamp(14px,3vw,42px);right:clamp(14px,3vw,42px);top:112px;max-width:640px;margin:auto}.progress-label{display:flex;justify-content:space-between;font-size:10px;letter-spacing:.17em;color:rgba(255,255,255,.8);margin-bottom:8px}.progress-track{height:3px;border-radius:9px;background:rgba(255,255,255,.24);overflow:hidden}.progress-fill{height:100%;width:0;background:linear-gradient(90deg,#a3f6df,#ffe4a3);box-shadow:0 0 12px rgba(160,255,232,.8)}
+.hud-bottom{position:absolute;bottom:max(18px,env(safe-area-inset-bottom));left:clamp(14px,3vw,42px);right:clamp(14px,3vw,42px);display:flex;justify-content:space-between;align-items:flex-end;gap:12px}.telemetry{display:flex;gap:8px}.metric{min-width:76px;padding:8px 10px;border:1px solid rgba(255,255,255,.2);border-radius:13px;background:rgba(4,18,35,.3);backdrop-filter:blur(8px)}.metric span{display:block;font-size:9px;color:rgba(255,255,255,.68);letter-spacing:.13em}.metric b{font-size:15px;font-weight:650;font-variant-numeric:tabular-nums}.telemetry .metric:nth-child(2){border-color:rgba(255,224,157,.62);background:rgba(69,48,18,.35);min-width:96px}.telemetry .metric:nth-child(2) b{font-size:19px;color:#ffe6ad;text-shadow:0 0 14px rgba(255,206,120,.35)}.controls{display:flex;gap:7px;justify-content:flex-end;flex-wrap:wrap;pointer-events:auto}.controls button{font-size:11px;padding:9px 13px}.controls .danger{border-color:rgba(255,135,142,.65);background:rgba(89,21,33,.56);color:#ffe1e4}.controls .danger:hover{background:rgba(145,28,43,.78)}.hint{position:absolute;left:50%;bottom:83px;transform:translateX(-50%);font-size:11px;color:rgba(255,255,255,.78);letter-spacing:.09em;text-shadow:0 2px 8px #001;white-space:nowrap;opacity:0;transition:opacity 1s}.hint.show{opacity:1}
+#intro,#finish{position:absolute;z-index:5;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;background:linear-gradient(110deg,rgba(3,13,28,.66),rgba(4,15,31,.17) 56%,rgba(3,13,28,.54));}.panel{max-width:600px;width:min(100%,600px);padding:clamp(24px,5vw,48px);border:1px solid rgba(255,255,255,.26);border-radius:28px;background:linear-gradient(145deg,rgba(10,35,60,.8),rgba(7,21,42,.59));box-shadow:0 24px 90px rgba(0,0,0,.35);backdrop-filter:blur(20px);text-align:center}.eyebrow{font-size:10px;letter-spacing:.34em;color:var(--mint);font-weight:800}.panel h1{margin:14px 0 9px;font-size:clamp(36px,7vw,64px);line-height:1;letter-spacing:.055em;font-weight:800;text-shadow:0 7px 30px rgba(5,20,35,.65)}.panel h1 span{color:var(--gold)}.lead{font-size:clamp(13px,2.2vw,16px);line-height:1.9;color:rgba(245,251,255,.83);margin:18px auto 22px;max-width:440px}.route{display:flex;justify-content:center;flex-wrap:wrap;gap:7px;margin:18px auto 26px;max-width:480px}.route span{font-size:11px;padding:7px 10px;border:1px solid rgba(255,255,255,.16);border-radius:30px;background:rgba(255,255,255,.06);color:#edfaff}.start-btn{background:linear-gradient(105deg,#9beedb,#d5f3cf 55%,#ffe1a0);border:0;color:#12334a;font-weight:850;letter-spacing:.12em;padding:15px 34px;box-shadow:0 8px 30px rgba(150,239,216,.2);min-width:210px}.start-btn:hover{background:linear-gradient(105deg,#c1fff1,#f4ffd2 55%,#fff0c6)}.fineprint{font-size:10px;color:rgba(235,247,255,.55);margin-top:18px;line-height:1.7}.mini-actions{display:flex;justify-content:center;gap:8px;margin-top:14px;flex-wrap:wrap}.mini-actions button{font-size:11px;padding:8px 13px}
+#finish{display:none;background:rgba(3,12,26,.58)}#finish h2{font-size:clamp(27px,5vw,44px);margin:12px 0}.finish-time{color:var(--gold);font-size:12px;letter-spacing:.2em;margin-bottom:14px}
+#toast{position:absolute;z-index:8;top:50%;left:50%;transform:translate(-50%,-50%);padding:12px 18px;border-radius:15px;background:rgba(3,16,31,.72);border:1px solid rgba(255,255,255,.25);font-size:12px;letter-spacing:.08em;opacity:0;pointer-events:none;transition:opacity .3s}#toast.on{opacity:1}
+@media(max-width:650px){.telemetry .metric:nth-child(4){display:none}.metric{min-width:64px}.progress-wrap{top:105px}.hud-bottom{align-items:flex-end}.telemetry{gap:5px}.metric{min-width:66px;padding:7px 8px}.metric span{font-size:8px}.metric b{font-size:13px}.controls button{padding:8px 10px;font-size:10px}.hint{bottom:122px}.flight-chip{min-width:86px}.flight-chip strong{font-size:16px}}
+@media(max-width:420px){.telemetry .metric:nth-child(3){display:none}.topbar{gap:7px}.brandmark{font-size:9px}.dest .sub{font-size:10px}.controls{max-width:190px}.controls button{padding:7px 9px}}
+</style>
+</head>
+<body>
+<div id="stage">
+ <canvas id="view" aria-label="世界の絶景を専用3Dレールで駆け抜けるVR風ジェットコースター"></canvas><div id="vignette"></div>
+ <div id="hud">
+  <div class="topbar"><div><div class="brandmark">✦ SKY ODYSSEY / WORLD COASTER</div><div class="dest"><div class="country" id="country">FRANCE · PARIS</div><div class="sub" id="place">CITY OF LIGHTS</div></div></div><div class="flight-chip"><small>RIDE TIME</small><strong id="clock">03:00</strong></div></div>
+  <div class="progress-wrap"><div class="progress-label"><span>WORLD COASTER RUN</span><span id="progressText">00% · 8 DESTINATIONS</span></div><div class="progress-track"><div class="progress-fill" id="progress"></div></div></div>
+  <div class="hint" id="hint">ドラッグ／スワイプで見回せます　・　スマホは端末を傾けて操作</div>
+  <div class="hud-bottom"><div class="telemetry"><div class="metric"><span>ALTITUDE</span><b id="altitude">1,200 m</b></div><div class="metric"><span>RIDE SPEED · KM/H</span><b id="speed">90 km/h</b></div><div class="metric"><span>G-FORCE</span><b id="gforce">1.0 G</b></div><div class="metric"><span>WIND</span><b id="wind">12 m/s</b></div></div><div class="controls"><button id="vrBtn" title="左右二画面のVR表示">◉ VRモード</button><button id="fullBtn">⛶ 全画面</button><button id="soundBtn">♪ 音 ON</button><button id="stopBtn" class="danger">■ 強制終了</button></div></div>
+ </div>
+ <div id="intro"><div class="panel"><div class="eyebrow">AN IMMERSIVE FLIGHT EXPERIENCE</div><h1>SKY <span>ODYSSEY</span></h1><div class="lead">長いリフトヒルの頂上から、最大200 km/h相当で一気に急降下。<br>垂直落下・急旋回・宙返りで世界の絶景を駆け抜ける3分間。</div><div class="route"><span>🇫🇷 パリ</span><span>🏔️ スイス</span><span>🌴 モルディブ</span><span>🗻 日本</span><span>🌌 アイスランド</span><span>🎈 カッパドキア</span><span>🏜️ グランドキャニオン</span><span>🌅 夕焼け</span></div><button id="startBtn" class="start-btn">RIDE START　→</button><div class="mini-actions"><button id="introVr">◉ VR表示</button><button id="introFull">⛶ 全画面</button></div><div class="fineprint">約3分間の高速コースター体験 · 最高200 km/h相当 · 専用3Dレール走行 · マウス／タッチで視点操作<br>音は初期状態でON（速度連動）です。VRゴーグルでは「VR表示」を選んでスマートフォンを横向きにしてください（左右二画面の簡易立体視）</div></div></div>
+ <div id="finish"><div class="panel"><div class="eyebrow">RIDE COMPLETED</div><h2 id="finishTitle">完走おめでとうございます。</h2><div class="finish-time" id="finishSub">SKY ODYSSEY · 03:00</div><div class="lead" id="finishLead">世界の絶景をめぐる空の旅が終了しました。</div><button class="start-btn" id="againBtn">もう一度飛ぶ　↻</button><div class="mini-actions"><button id="finishVr">◉ VR表示</button></div></div></div>
+ <div id="toast"></div>
+</div>
+<script>
+(()=>{
+'use strict';
+const $=id=>document.getElementById(id);
+const canvas=$('view');
+const DURATION=180000;
+let W=innerWidth,H=innerHeight,dpr=1,playing=false,vr=false,elapsed=0,last=0,raf=0;
+let camX=0,camY=0,targetX=0,targetY=0,drag=false,lastX=0,lastY=0,gyro=false;
+let audioOn=true,audioCtx=null,master=null,windSource=null,windGain=null,chordOsc=[];
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const lerp=(a,b,t)=>a+(b-a)*t;
+const smooth=(a,b,x)=>{let t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)};
+const scenes=[
+ {start:0,end:22500,country:'FRANCE · PARIS',place:'CITY OF LIGHTS',kind:'paris',baseY:18,alt:[900,1450],speed:[155,195],skyTop:'#4c7894',skyHorizon:'#c4c9bd',sun:'#f8dfb2',fog:'#b9c6c1',sunDir:[-.34,.83,.42],cloud:.56},
+ {start:22500,end:45000,country:'SWITZERLAND · ALPS',place:'THE SILENT PEAKS',kind:'alps',baseY:59,alt:[2800,3900],speed:[165,200],skyTop:'#315d7b',skyHorizon:'#c0d0d1',sun:'#fff0d2',fog:'#c0d0d1',sunDir:[-.45,.88,.2],cloud:.42},
+ {start:45000,end:67500,country:'MALDIVES · INDIAN OCEAN',place:'TURQUOISE PARADISE',kind:'maldives',baseY:17,alt:[500,1050],speed:[150,195],skyTop:'#4c8fa8',skyHorizon:'#b9d9d2',sun:'#fff0c8',fog:'#b4d8d5',sunDir:[-.24,.92,.31],cloud:.35},
+ {start:67500,end:90000,country:'JAPAN · FUJI',place:'THE LAND OF THE RISING SUN',kind:'japan',baseY:28,alt:[1400,2300],speed:[155,198],skyTop:'#557b9b',skyHorizon:'#d3b6a8',sun:'#ffe3c5',fog:'#cfb8ae',sunDir:[-.42,.84,.32],cloud:.46},
+ {start:90000,end:112500,country:'ICELAND · AURORA',place:'LAND OF FIRE AND ICE',kind:'iceland',baseY:39,alt:[2100,3200],speed:[160,200],skyTop:'#101e3b',skyHorizon:'#34495a',sun:'#b6d9dd',fog:'#354b59',sunDir:[-.18,.95,.16],cloud:.18},
+ {start:112500,end:135000,country:'TÜRKIYE · CAPPADOCIA',place:'VALLEY OF FAIRY CHIMNEYS',kind:'cappadocia',baseY:27,alt:[1100,1900],speed:[155,195],skyTop:'#587c95',skyHorizon:'#d0c3ae',sun:'#ffdfb5',fog:'#c9bead',sunDir:[-.38,.86,.34],cloud:.30},
+ {start:135000,end:157500,country:'USA · GRAND CANYON',place:'THE COLORADO PLATEAU',kind:'canyon',baseY:48,alt:[1900,2700],speed:[165,200],skyTop:'#52738f',skyHorizon:'#d9b99c',sun:'#ffe0b5',fog:'#cdb7a2',sunDir:[-.5,.78,.37],cloud:.22},
+ {start:157500,end:180000,country:'GOLDEN HOUR · LANDING',place:'A SOFT RETURN TO EARTH',kind:'sunset',baseY:16,alt:[1500,200],speed:[170,45],skyTop:'#27354f',skyHorizon:'#d98b68',sun:'#ffd3a1',fog:'#c58c78',sunDir:[-.6,.43,.55],cloud:.38}
+];
+const hex=h=>[parseInt(h.slice(1,3),16)/255,parseInt(h.slice(3,5),16)/255,parseInt(h.slice(5,7),16)/255];
+const v3=(x,y,z)=>[x,y,z];
+const add=(a,b)=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]];
+const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
+const mul=(a,s)=>[a[0]*s,a[1]*s,a[2]*s];
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const norm=a=>{let l=Math.hypot(a[0],a[1],a[2])||1;return [a[0]/l,a[1]/l,a[2]/l]};
+
+// ---------- WebGL renderer ----------
+const gl=canvas.getContext('webgl',{alpha:false,antialias:true,depth:true,powerPreference:'high-performance'}) || canvas.getContext('experimental-webgl');
+if(!gl){$('toast').textContent='このブラウザではWebGLを利用できません。ChromeまたはEdgeで開いてください。';$('toast').classList.add('on');return;}
+gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.enable(gl.CULL_FACE);gl.cullFace(gl.BACK);gl.clearColor(.18,.28,.36,1);
+const skyVS=`attribute vec2 aPos; varying vec2 vUv; void main(){vUv=aPos*.5+.5;gl_Position=vec4(aPos,0.999,1.0);}`;
+const skyFS=`
+precision highp float;
+varying vec2 vUv;
+uniform vec3 uTop,uHorizon,uSunColor;
+uniform vec2 uSunUV;
+uniform float uTime,uKind,uCloud,uPitch;
+float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453123);}
+float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+vec2(1.,1.)),f.x),f.y);}
+float fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<5;i++){v+=a*noise(p);p=p*2.03+vec2(17.1,9.2);a*=.5;}return v;}
+void main(){
+ vec2 uv=vUv; float y=clamp(uv.y+uPitch*.12,0.,1.);
+ float h=smoothstep(0.,1.,pow(y,.72)); vec3 col=mix(uHorizon,uTop,h);
+ float horizonGlow=exp(-pow((y-.12)*8.0,2.0)); col+=vec3(.10,.075,.055)*horizonGlow;
+ vec2 sunDelta=(uv-uSunUV); float sunR=length(vec2(sunDelta.x*1.04,sunDelta.y));
+ float halo=exp(-sunR*sunR*95.0); float disk=1.0-smoothstep(.012,.017,sunR);
+ col+=uSunColor*(halo*.30+disk*.95);
+ // Layered, wind-swept cloud fields with soft volumetric-looking edges.
+ vec2 cp=vec2(uv.x*5.4+uTime*.000012,uv.y*2.4+sin(uv.x*5.0+uTime*.00003)*.11);
+ float n=fbm(cp*1.15); float wisps=fbm(cp*2.6+vec2(2.7,5.1));
+ float band=smoothstep(.48,.76,n+wisps*.17)*smoothstep(.20,.32,y)*(1.0-smoothstep(.72,.91,y));
+ float cloudLight=.70+.28*fbm(cp*1.7+vec2(8.0,1.0));
+ vec3 cloudCol=mix(vec3(.35,.43,.49),vec3(.98,.98,.94),cloudLight);
+ col=mix(col,cloudCol,band*uCloud*.72);
+ float highCloud=smoothstep(.66,.82,fbm(uv*vec2(13.,8.)+uTime*.000006));
+ col=mix(col,vec3(.90,.93,.94),highCloud*uCloud*.13*smoothstep(.35,.55,y));
+ // Northern lights and stars for the Iceland flight.
+ if(uKind>3.5 && uKind<4.5){
+  float stars=step(.9975,hash(floor(uv*vec2(260.,150.)))); col+=vec3(.62,.78,.92)*stars*(.45+.45*sin(uTime*.001+uv.x*30.));
+  float aur=0.;
+  for(int i=0;i<4;i++){float fi=float(i);float wave=.44+fi*.075+.055*sin(uv.x*(8.0+fi*2.0)+uTime*.00022+fi*1.4);float d=abs(uv.y-wave);float stripe=exp(-d*d*(850.0+fi*110.));float folds=.5+.5*sin(uv.x*(19.0+fi*4.0)+uTime*.00031+fi);aur+=stripe*folds;}
+  vec3 aurCol=mix(vec3(.12,.82,.60),vec3(.37,.52,.92),.5+.5*sin(uv.x*7.0+uTime*.00015));
+  col+=aurCol*aur*.20*smoothstep(.22,.42,uv.y)*(1.0-smoothstep(.72,.9,uv.y));
+ }
+ // Warm sunset horizon and subtle atmospheric film response.
+ if(uKind>6.5){float glow=exp(-pow((uv.y-.18)*4.2,2.));col+=vec3(.34,.12,.045)*glow;}
+ col=pow(max(col,vec3(0.)),vec3(.96));
+ gl_FragColor=vec4(col,1.);
+}`;
+const worldVS=`
+attribute vec3 aPosition,aNormal,aColor;
+uniform mat4 uVP;
+varying vec3 vWorld,vNormal,vColor;
+void main(){vWorld=aPosition;vNormal=aNormal;vColor=aColor;gl_Position=uVP*vec4(aPosition,1.0);}`;
+const worldFS=`
+precision highp float;
+varying vec3 vWorld,vNormal,vColor;
+uniform vec3 uCamera,uSunDir,uFogColor,uSkyHorizon;
+uniform float uMaterial,uTime,uFogDensity;
+float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+vec2(1.,1.)),f.x),f.y);}
+float fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<5;i++){v+=a*noise(p);p=p*2.02+vec2(5.1,9.2);a*=.5;}return v;}
+void main(){
+ vec3 base=pow(max(vColor,vec3(.001)),vec3(2.2));
+ float d=length(vWorld-uCamera);
+ float broad=fbm(vWorld.xz*.075);
+ float mid=fbm(vWorld.xz*.42+vec2(7.1,3.8));
+ float grain=noise(vWorld.xz*3.8+vec2(2.4,8.1));
+ float grit=noise(vWorld.xz*18.0+vec2(1.7,4.3));
+ if(uMaterial<.5){
+   float strata=.5+.5*sin(vWorld.x*.085+fbm(vWorld.xz*.035)*5.0);
+   base*=.78+.22*broad+.10*mid+.055*grain;
+   base*=mix(.91,1.07,strata*.30+grit*.22);
+ } else if(uMaterial<1.5){base*=.88+.16*broad+.08*grain;}
+ else if(uMaterial<2.5){base*=.88+.12*mid;}
+ else if(uMaterial>7.5 && uMaterial<8.5){base*=.82+.20*broad+.09*grain;}
+ else if(uMaterial>3.5 && uMaterial<4.5){base*=.84+.18*mid+.08*grain;}
+ vec3 N=normalize(vNormal);
+ if(uMaterial<.5 || (uMaterial>1.5 && uMaterial<2.5) || (uMaterial>7.5 && uMaterial<8.5)){
+   float bumpA=fbm(vWorld.xz*.9),bumpB=noise(vWorld.xz*7.0);
+   N=normalize(N+vec3((bumpA-.5)*.18,(bumpB-.5)*.065,(grain-.5)*.16));
+ }
+ vec3 L=normalize(uSunDir),V=normalize(uCamera-vWorld),H=normalize(L+V);
+ float ndl=max(dot(N,L),0.0),ndv=max(dot(N,V),0.0);
+ float hemi=.30+.48*max(N.y,0.0);
+ vec3 lit=base*(hemi+ndl*.82);
+ float rough=.78;
+ if(uMaterial>4.5 && uMaterial<5.5)rough=.34;
+ if(uMaterial>2.5 && uMaterial<3.5){
+   float wave1=sin(vWorld.x*.115+vWorld.z*.047+uTime*.00055);
+   float wave2=cos(vWorld.z*.15-vWorld.x*.035-uTime*.00042);
+   float wave3=sin((vWorld.x+vWorld.z)*.31+uTime*.0008);
+   N=normalize(vec3(wave1*.16+wave3*.035,1.0,wave2*.16-wave3*.03));
+   ndv=max(dot(N,V),0.0);
+   float fres=pow(1.0-ndv,5.0);
+   float spec=pow(max(dot(N,H),0.0),150.0);
+   float sunGlitter=pow(max(dot(N,H),0.0),520.0);
+   vec3 sky=pow(max(uSkyHorizon,vec3(.02)),vec3(2.2));
+   vec3 reflected=mix(sky*.62,vec3(.58,.70,.73),.28);
+   lit=mix(base*(.44+ndl*.42),reflected,fres*.83);
+   lit+=vec3(.48,.59,.63)*spec*.58+vec3(1.0,.88,.70)*sunGlitter*1.35;
+   float ripple=pow(max(0.0,sin(vWorld.x*.44+vWorld.z*.21+uTime*.0012)),18.0);
+   lit+=vec3(.14,.21,.22)*ripple*.12;
+ } else {
+   float specPow=mix(18.0,110.0,1.0-rough);
+   float spec=pow(max(dot(N,H),0.0),specPow);
+   float f0=(uMaterial>4.5&&uMaterial<5.5)?.18:.035;
+   lit+=vec3(.92,.87,.76)*spec*f0*(.4+ndl*.6);
+ }
+ if(uMaterial>8.5 && uMaterial<9.5)lit=base*1.55;
+ float fog=1.0-exp(-pow(d*uFogDensity,1.18));
+ vec3 fogLin=pow(max(uFogColor,vec3(.01)),vec3(2.2));
+ vec3 color=mix(lit,fogLin,clamp(fog,0.0,.95));
+ // Soft filmic highlight roll-off and display gamma.
+ color=color/(vec3(1.0)+color*.16);
+ gl_FragColor=vec4(pow(max(color,vec3(0.0)),vec3(.4545)),1.0);
+}`;
+const transFS=`
+precision highp float; varying vec2 vUv; uniform float uTime,uAmount;
+float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+vec2(1.,1.)),f.x),f.y);}
+float fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<5;i++){v+=a*noise(p);p=p*2.03+vec2(3.1,8.7);a*=.5;}return v;}
+void main(){vec2 p=vUv;float n=fbm(p*vec2(7.,5.)+vec2(uTime*.00004,-uTime*.000018));float billow=smoothstep(.20,.83,n);float streak=exp(-abs(p.y-(.48+.12*sin(p.x*8.+uTime*.0002)))*13.);float a=uAmount*(.86+.11*billow+.08*streak);vec3 c=mix(vec3(.53,.63,.68),vec3(.98,.99,1.),.62+.32*billow);gl_FragColor=vec4(c,clamp(a,0.,.98));}`;
+function compile(type,src){let sh=gl.createShader(type);gl.shaderSource(sh,src);gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS)){let msg=gl.getShaderInfoLog(sh);console.error(msg);throw new Error(msg);}return sh;}
+function program(vs,fs){let p=gl.createProgram();gl.attachShader(p,compile(gl.VERTEX_SHADER,vs));gl.attachShader(p,compile(gl.FRAGMENT_SHADER,fs));gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS)){let msg=gl.getProgramInfoLog(p);console.error(msg);throw new Error(msg);}return p;}
+const skyProgram=program(skyVS,skyFS),worldProgram=program(worldVS,worldFS),transProgram=program(skyVS,transFS);
+const skyBuffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,skyBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+function locs(p,names){let o={};names.forEach(n=>o[n]=gl.getUniformLocation(p,n));return o;}
+const skyLoc=locs(skyProgram,['uTop','uHorizon','uSunColor','uSunUV','uTime','uKind','uCloud','uPitch']);
+const worldLoc=locs(worldProgram,['uVP','uCamera','uSunDir','uFogColor','uSkyHorizon','uMaterial','uTime','uFogDensity']);
+const transLoc=locs(transProgram,['uTime','uAmount']);
+function drawQuad(p){gl.useProgram(p);let a=gl.getAttribLocation(p,'aPos');gl.bindBuffer(gl.ARRAY_BUFFER,skyBuffer);gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);gl.drawArrays(gl.TRIANGLES,0,3);}
+function matPerspective(fovy,aspect,near,far){let f=1/Math.tan(fovy/2),nf=1/(near-far);return new Float32Array([f/aspect,0,0,0,0,f,0,0,0,0,(far+near)*nf,-1,0,0,2*far*near*nf,0]);}
+function matLookAt(eye,target,up){let z=norm(sub(eye,target)),x=norm(cross(up,z)),y=cross(z,x);return new Float32Array([x[0],y[0],z[0],0,x[1],y[1],z[1],0,x[2],y[2],z[2],0,-dot(x,eye),-dot(y,eye),-dot(z,eye),1]);}
+function matMul(a,b){let o=new Float32Array(16);for(let c=0;c<4;c++)for(let r=0;r<4;r++)o[c*4+r]=a[r]*b[c*4]+a[4+r]*b[c*4+1]+a[8+r]*b[c*4+2]+a[12+r]*b[c*4+3];return o;}
+
+// Geometry uses metric-like world units. The camera travels forward through each region.
+function builder(){return {groups:{},seed:1};}
+function group(b,m){return b.groups[m]||(b.groups[m]={p:[],n:[],c:[]});}
+function put(b,m,p,n,c){let g=group(b,m);g.p.push(p[0],p[1],p[2]);g.n.push(n[0],n[1],n[2]);g.c.push(c[0],c[1],c[2]);}
+function tri(b,m,a,bb,c,ca,cb,cc,na,nb,nc){let nn=norm(cross(sub(bb,a),sub(c,a)));put(b,m,a,na||nn,ca);put(b,m,bb,nb||nn,cb||ca);put(b,m,c,nc||nn,cc||ca);}
+function quad(b,m,a,bb,c,d,col){tri(b,m,a,bb,c,col,col,col);tri(b,m,a,c,d,col,col,col);}
+function box(b,m,x,y,z,w,h,d,col){let x0=x-w/2,x1=x+w/2,y0=y,y1=y+h,z0=z-d/2,z1=z+d/2;
+ quad(b,m,[x0,y0,z0],[x0,y1,z0],[x1,y1,z0],[x1,y0,z0],col); // front
+ quad(b,m,[x1,y0,z1],[x1,y1,z1],[x0,y1,z1],[x0,y0,z1],col);
+ quad(b,m,[x0,y0,z1],[x0,y1,z1],[x0,y1,z0],[x0,y0,z0],col);
+ quad(b,m,[x1,y0,z0],[x1,y1,z0],[x1,y1,z1],[x1,y0,z1],col);
+ quad(b,m,[x0,y1,z0],[x0,y1,z1],[x1,y1,z1],[x1,y1,z0],col);
+ quad(b,m,[x0,y0,z1],[x0,y0,z0],[x1,y0,z0],[x1,y0,z1],col);
+}
+function cylinder(b,m,a,bb,r0,r1,col,seg=9){let axis=norm(sub(bb,a));let ref=Math.abs(axis[1])<.88?[0,1,0]:[1,0,0];let u=norm(cross(axis,ref)),v=norm(cross(axis,u));for(let i=0;i<seg;i++){let t=i/seg*Math.PI*2,t2=(i+1)/seg*Math.PI*2;let p0=add(a,add(mul(u,Math.cos(t)*r0),mul(v,Math.sin(t)*r0)));let p1=add(a,add(mul(u,Math.cos(t2)*r0),mul(v,Math.sin(t2)*r0)));let p2=add(bb,add(mul(u,Math.cos(t2)*r1),mul(v,Math.sin(t2)*r1)));let p3=add(bb,add(mul(u,Math.cos(t)*r1),mul(v,Math.sin(t)*r1)));quad(b,m,p0,p1,p2,p3,col);tri(b,m,a,p1,p0,col,col,col);tri(b,m,bb,p3,p2,col,col,col);}}
+function sphere(b,m,cx,cy,cz,sx,sy,sz,col,lat=10,lon=16){for(let i=0;i<lat;i++){let th0=Math.PI*i/lat,th1=Math.PI*(i+1)/lat;for(let j=0;j<lon;j++){let ph0=2*Math.PI*j/lon,ph1=2*Math.PI*(j+1)/lon;let point=(th,ph)=>[cx+sx*Math.sin(th)*Math.cos(ph),cy+sy*Math.cos(th),cz+sz*Math.sin(th)*Math.sin(ph)];let a=point(th0,ph0),bb=point(th1,ph0),c=point(th1,ph1),d=point(th0,ph1);quad(b,m,a,d,c,bb,col);}}}
+function cone(b,m,x,y,z,r,h,col,seg=9,topR=0){cylinder(b,m,[x,y,z],[x,y+h,z],r,topR,col,seg);}
+function beam(b,m,a,bb,r,col){cylinder(b,m,a,bb,r,r*.82,col,7);}
+function seeded(seed){let s=seed>>>0;return ()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296;};}
+function hash2(x,y){let v=Math.sin(x*127.1+y*311.7)*43758.5453;return v-Math.floor(v);}
+function noise2(x,y){let ix=Math.floor(x),iy=Math.floor(y),fx=x-ix,fy=y-iy;fx=fx*fx*(3-2*fx);fy=fy*fy*(3-2*fy);let a=hash2(ix,iy),b=hash2(ix+1,iy),c=hash2(ix,iy+1),d=hash2(ix+1,iy+1);return lerp(lerp(a,b,fx),lerp(c,d,fx),fy);}
+function fbm2(x,y){let sum=0,amp=.5;for(let i=0;i<4;i++){sum+=noise2(x,y)*amp;x=x*2.03+13.7;y=y*2.03+7.1;amp*=.5;}return sum;}
+function terrainHeight(kind,x,z){let n=fbm2(x*.018,z*.018),r=fbm2(x*.052+8,z*.047+2)-.5;
+ if(kind==='paris')return .7*Math.sin(x*.035+z*.018)+.45*Math.cos(z*.041)+r*1.2;
+ if(kind==='alps'){
+  let p1=104*Math.exp(-(((x+112-Math.sin(z*.012)*18)/62)**2+((z-115)/100)**2));
+  let p2=118*Math.exp(-(((x-8)/72)**2+((z-235)/92)**2));
+  let p3=82*Math.exp(-(((x-132)/65)**2+((z-65)/85)**2));
+  let ridges=(1-Math.abs(noise2(x*.039,z*.043)*2-1))*9;
+  return 5+p1+p2+p3+(n-.48)*13+ridges;
+ }
+ if(kind==='maldives')return -4;
+ if(kind==='japan'){
+  let rr=Math.sqrt((x+8)**2+(z-158)**2);let fuji=100*Math.pow(Math.max(0,1-rr/132),1.58);
+  return 2+fuji+(n-.5)*3+(Math.sin(z*.025+x*.01)*1.1);
+ }
+ if(kind==='iceland'){
+  let ridge=(1-Math.abs(noise2(x*.031,z*.027)*2-1));let peaks=62*Math.exp(-(((x+95)/70)**2+((z-155)/110)**2))+48*Math.exp(-(((x-82)/74)**2+((z-245)/95)**2));
+  return 7+peaks+ridge*19+(n-.48)*16;
+ }
+ if(kind==='cappadocia'){
+  let hills=0;for(let i=0;i<7;i++){let cx=-150+i*48+Math.sin(i*7)*14,cz=60+(i%3)*92;hills+=18*Math.exp(-(((x-cx)/34)**2+((z-cz)/48)**2));}
+  return 8+hills+(n-.48)*9+(r)*3;
+ }
+ if(kind==='canyon'){
+  let rim=48-62*Math.exp(-(x*x)/1550);let side=(noise2(x*.035,z*.025)-.5)*12;let benches=4*Math.sin(Math.abs(x)*.12+noise2(x*.04,z*.02)*2);
+  return rim+side+benches+5*Math.sin(z*.014+x*.004);
+ }
+ return 2+(n-.5)*3+2*Math.sin(z*.015);
+}
+function terrainColor(kind,h,x,z){let n=fbm2(x*.06+4,z*.06+8),c;
+ if(kind==='paris')c=[.27,.34,.29];
+ else if(kind==='alps')c=h>67?[.78,.82,.81]:h>30?[.34,.39,.39]:[.17,.25,.22];
+ else if(kind==='japan')c=h>76?[.79,.82,.84]:h>25?[.34,.40,.35]:[.20,.32,.25];
+ else if(kind==='iceland')c=h>47?[.63,.72,.73]:h>20?[.27,.32,.32]:[.17,.22,.23];
+ else if(kind==='cappadocia')c=[.57,.39,.29];
+ else if(kind==='canyon')c=h<5?[.40,.28,.22]:[.56,.31,.22];
+ else c=[.30,.34,.25];
+ let k=.82+n*.30;return [c[0]*k,c[1]*k,c[2]*k];
+}
+function addTerrain(b,kind){const nx=112,nz=128,xmin=-220,xstep=440/nx,zmin=-28,zstep=400/nz;let heights=new Array((nx+1)*(nz+1)),normals=new Array((nx+1)*(nz+1)),colors=new Array((nx+1)*(nz+1)),points=new Array((nx+1)*(nz+1));
+ for(let j=0;j<=nz;j++)for(let i=0;i<=nx;i++){let x=xmin+i*xstep,z=zmin+j*zstep,y=terrainHeight(kind,x,z),id=j*(nx+1)+i;points[id]=[x,y,z];heights[id]=y;}
+ for(let j=0;j<=nz;j++)for(let i=0;i<=nx;i++){let id=j*(nx+1)+i,il=Math.max(0,i-1),ir=Math.min(nx,i+1),jb=Math.max(0,j-1),jf=Math.min(nz,j+1);let dx=(heights[j*(nx+1)+ir]-heights[j*(nx+1)+il])/Math.max(xstep, (ir-il)*xstep),dz=(heights[jf*(nx+1)+i]-heights[jb*(nx+1)+i])/Math.max(zstep, (jf-jb)*zstep);normals[id]=norm([-dx,1,-dz]);let q=points[id];colors[id]=terrainColor(kind,heights[id],q[0],q[2]);}
+ for(let j=0;j<nz;j++)for(let i=0;i<nx;i++){let id=j*(nx+1)+i,id1=id+1,id2=id+nx+1,id3=id2+1;let p0=points[id],p1=points[id2],p2=points[id1],p3=points[id3];tri(b,0,p0,p1,p2,colors[id],colors[id2],colors[id1],normals[id],normals[id2],normals[id1]);tri(b,0,p2,p1,p3,colors[id1],colors[id2],colors[id3],normals[id1],normals[id2],normals[id3]);}
+}
+function addWater(b,y=-3,col=[.045,.36,.43]){const nx=66,nz=80,xmin=-240,dx=480/nx,zmin=-30,dz=410/nz;let c=col;for(let j=0;j<nz;j++)for(let i=0;i<nx;i++){let x=xmin+i*dx,z=zmin+j*dz,x1=x+dx,z1=z+dz;let a=[x,y,z],bb=[x,y,z1],cc=[x1,y,z],dd=[x1,y,z1];let c1=[c[0]*.82,c[1]*.88,c[2]*.9],c2=[c[0]*1.05,c[1]*1.06,c[2]*1.04];tri(b,3,a,bb,cc,c1,c1,c2,[0,1,0],[0,1,0],[0,1,0]);tri(b,3,cc,bb,dd,c2,c1,c2,[0,1,0],[0,1,0],[0,1,0]);}}
+function addTree(b,x,z,y,scale=1,leaf=[.11,.22,.16],pine=true){cylinder(b,5,[x,y,z],[x,y+5*scale,z],.5*scale,.28*scale,[.22,.17,.12],7);if(pine){cone(b,4,x,y+3*scale,z,3.2*scale,7*scale,leaf,8);cone(b,4,x,y+7*scale,z,2.6*scale,6*scale,[leaf[0]*1.06,leaf[1]*1.08,leaf[2]*1.05],8);cone(b,4,x,y+10*scale,z,1.8*scale,5*scale,leaf,8);}else{sphere(b,4,x,y+7*scale,z,4*scale,3.3*scale,4*scale,leaf,7,9);}}
+function addPalm(b,x,z,y,s=1){let a=[x,y,z],bb=[x+.9*s,y+7*s,z+.35*s];cylinder(b,5,a,bb,.42*s,.25*s,[.38,.28,.16],8);let tip=bb;for(let i=0;i<7;i++){let ang=i*Math.PI*2/7;let end=[tip[0]+Math.cos(ang)*5.5*s,tip[1]-1.8*s+Math.sin(i*2)*.8*s,tip[2]+Math.sin(ang)*5.5*s];beam(b,4,tip,end,.16*s,[.18,.34,.18]);for(let k=1;k<=3;k++){let f=k/4,mid=lerp3(tip,end,f);let down=[mid[0],mid[1]-.7*s,mid[2]];beam(b,4,mid,down,.10*s,[.20,.39,.19]);}}}
+function lerp3(a,b,t){return [lerp(a[0],b[0],t),lerp(a[1],b[1],t),lerp(a[2],b[2],t)];}
+function addEiffel(b,x,z){const metal=[.20,.25,.26],top=[x,69,z];for(let side of [-1,1]){let base=[x+side*17,0,z];let upper=[x+side*2.0,48,z];cylinder(b,5,base,upper,.72,.32,metal,10);cylinder(b,5,upper,[x+side*.65,66,z],.3,.12,metal,8);for(let k=0;k<6;k++){let y=6+k*7,frac=y/48,half=17-(15*frac);beam(b,5,[x-half,y,z],[x+half,y,z],.23,metal);beam(b,5,[x-half,y,z-1],[x+half,y,z+1],.13,metal);if(k<5){let y2=y+7,half2=17-15*(y2/48);beam(b,5,[x-half,y,z],[x+half2,y2,z],.15,metal);beam(b,5,[x+half,y,z],[x-half2,y2,z],.15,metal);}}}
+ beam(b,5,[x-9,31,z],[x+9,31,z],.7,metal);beam(b,5,[x-5,49,z],[x+5,49,z],.55,metal);cylinder(b,5,[x,62,z],[x,76,z],.16,.025,metal,7);sphere(b,9,x,31,z,.95,.35,.95,[.9,.67,.35],7,8);}
+function addParisBuilding(b,x,z,rng){let w=12+rng()*9,d=12+rng()*7,h=10+rng()*13,base=[.54+rng()*.12,.52+rng()*.10,.45+rng()*.10];box(b,1,x,0,z,w,h,d,base);box(b,1,x,h,z,w+1.2,1.3,d+1.2,[.39,.38,.35]);box(b,1,x,h+1.3,z,w*.84,1.4,d*.84,[.34,.32,.29]);
+ let cols=Math.max(2,Math.floor(w/2.7)),rows=Math.max(2,Math.floor(h/3.2));for(let r=0;r<rows;r++)for(let q=0;q<cols;q++){let wx=x-w*.36+q*(w*.72/(cols-1||1)),wy=2+r*(h-4)/rows;box(b,6,wx,wy,z-d/2-.035,1.0,1.45,.09,[.10,.18,.22]);box(b,1,wx,wy+1.48,z-d/2-.06,1.1,.12,.10,[.37,.34,.29]);}
+ for(let k=0;k<2;k++)box(b,1,x+(k?1:-1)*w*.32,h+2.1,z,w*.12,1.1,d*.12,[.44,.40,.34]);}
+function addTorii(b,x,z){let red=[.48,.13,.09];box(b,5,x-4.2,0,z,.62,8,.62,red);box(b,5,x+4.2,0,z,.62,8,.62,red);box(b,5,x,8,z,11,.8,1.1,red);box(b,5,x,9.2,z,13,.6,1.2,[.29,.12,.10]);box(b,5,x,6.9,z,9,.42,.9,red);}
+function addBalloon(b,x,y,z,s,color){sphere(b,7,x,y,z,3.2*s,4.5*s,3.2*s,color,12,16);for(let i=0;i<8;i++){let a=i*Math.PI/4;let px=x+Math.cos(a)*3.1*s,pz=z+Math.sin(a)*3.1*s;cylinder(b,5,[px,y-1.2*s,pz],[x+Math.cos(a)*.42*s,y-5.9*s,z+Math.sin(a)*.42*s],.035*s,.025*s,[.24,.22,.19],5);}box(b,1,x,y-6.2*s,z,.85*s,.75*s,.85*s,[.28,.20,.14]);}
+function addRockSpire(b,x,z,baseY,s,rng){let h=(16+rng()*19)*s,r=(3.6+rng()*3)*s;cone(b,8,x,baseY,z,r,h,[.58,.36,.27],10,r*.45);sphere(b,8,x,baseY+h*.83,z,r*.74,r*.64,r*.74,[.70,.47,.35],8,10);}
+function addCanyonStrata(b){for(let side of [-1,1]){for(let layer=0;layer<8;layer++){let x=side*(38+layer*5),y=6+layer*5;for(let z=20;z<330;z+=18){let h=terrainHeight('canyon',x,z);let xx=x+Math.sin(z*.03+layer)*2;beam(b,8,[xx,h+1,z],[xx+side*2,h+1.2,z+14],.32,[.66-layer*.025,.36-layer*.02,.24-layer*.012]);}}}}
+// ---------- Dedicated roller-coaster rail system ----------
+// Ride profile is a timed sequence: slow chain lift, first major drop, banked turns,
+// vertical loops, airtime hills, a second inversion and a fast final descent.
+const heightKeys=[[0,0],[.055,28],[.09,76],[.115,132],[.125,150],[.138,126],[.155,10],[.18,6],[.205,12],[.225,82],[.245,96],[.265,62],[.29,8],[.315,16],[.34,104],[.365,22],[.39,45],[.40,32],[.45,32],[.475,12],[.50,72],[.525,105],[.535,136],[.55,138],[.575,8],[.60,14],[.625,64],[.65,24],[.70,24],[.725,8],[.75,66],[.775,96],[.78,140],[.80,138],[.82,12],[.84,8],[.87,62],[.90,18],[.93,40],[.96,6],[1,-7]];
+// Typical running speed is held near 155-190 km/h; lift and landing are the only slow sections.
+// The first crest releases into the 200 km/h target. All displayed values are capped at 200.
+const speedKeys=[[0,28],[.035,36],[.075,44],[.105,53],[.125,62],[.138,128],[.16,190],[.19,200],[.225,174],[.25,192],[.275,160],[.30,198],[.335,176],[.37,194],[.40,182],[.435,200],[.47,166],[.50,190],[.535,176],[.57,198],[.60,200],[.635,168],[.675,198],[.71,174],[.745,194],[.78,188],[.825,200],[.86,172],[.90,155],[.94,126],[.97,78],[1,42]];
+const gKeys=[[0,1.0],[.12,1.15],[.14,2.7],[.16,4.1],[.19,4.6],[.225,1.4],[.265,3.6],[.30,4.2],[.34,1.4],[.37,3.8],[.405,2.5],[.43,4.4],[.47,1.5],[.50,3.9],[.535,4.3],[.57,1.3],[.60,4.5],[.635,1.5],[.675,4.2],[.71,1.5],[.75,3.9],[.80,4.6],[.84,1.4],[.90,2.3],[.96,1.1],[1,1.0]];
+const loopTimeWindows={3:{q0:.405,q1:.445,r:35},5:{q0:.655,q1:.695,r:37}};
+function keyCurve(keys,q){q=clamp(q,0,1);for(let i=0;i<keys.length-1;i++){let a=keys[i],b=keys[i+1];if(q<=b[0]){let u=smooth(a[0],b[0],q);return lerp(a[1],b[1],u);}}return keys[keys.length-1][1];}
+function rideHeight(q){return keyCurve(heightKeys,q);}
+function rideSpeed(q){return clamp(keyCurve(speedKeys,q),0,200);}
+function rideG(q){return keyCurve(gKeys,q);}
+// Arc-length weighting makes the train advance farther along the rail as speed rises.
+const routeTables=scenes.map((sc,index)=>{const count=900,q0=sc.start/DURATION,q1=sc.end/DURATION,cum=new Float64Array(count+1);for(let i=1;i<=count;i++){let qa=q0+(q1-q0)*(i-1)/count,qb=q0+(q1-q0)*i/count;cum[i]=cum[i-1]+(rideSpeed(qa)+rideSpeed(qb))*.5*(qb-qa);}return {q0,q1,count,cum,total:cum[count]||1};});
+function rideProgress(q,index){const tab=routeTables[index],local=clamp((q-tab.q0)/(tab.q1-tab.q0),0,1),f=local*tab.count,i=Math.min(tab.count-1,Math.floor(f)),u=f-i;return clamp((tab.cum[i]+(tab.cum[i+1]-tab.cum[i])*u)/tab.total,0,1);}
+function rideTimeAtPath(p,index){const tab=routeTables[index],target=clamp(p,0,1)*tab.total;let lo=0,hi=tab.count;while(lo<hi){let mid=(lo+hi)>>1;if(tab.cum[mid+1]<target)lo=mid+1;else hi=mid;}let i=Math.min(tab.count-1,lo),den=tab.cum[i+1]-tab.cum[i],u=den>0?(target-tab.cum[i])/den:0;return tab.q0+(i+clamp(u,0,1))/tab.count*(tab.q1-tab.q0);}
+function trackBaseY(kind){return ({paris:24,alps:112,maldives:8,japan:42,iceland:78,cappadocia:38,canyon:58,sunset:12})[kind]||35;}
+function xCurve(p,index){return 24*Math.sin(p*Math.PI*2*1.35+index*.73)+10*Math.sin(p*Math.PI*2*3.15+index*1.17)+4*Math.sin(p*Math.PI*2*5.1+index*.4);}
+const zWarpKeys=[
+ [[0,0],[.18,.09],[.42,.29],[.70,.64],[1,1]],
+ [[0,0],[.045,.012],[.22,.045],[.34,.22],[.56,.57],[.78,.83],[1,1]],
+ [[0,0],[.08,.05],[.17,.08],[.40,.11],[.48,.35],[.75,.77],[1,1]],
+ [[0,0],[.13,.10],[.30,.20],[.55,.50],[.78,.82],[1,1]],
+ [[0,0],[.14,.10],[.31,.17],[.43,.25],[.75,.30],[.87,.78],[1,1]],
+ [[0,0],[.12,.09],[.29,.16],[.49,.45],[.73,.78],[1,1]],
+ [[0,0],[.14,.08],[.28,.14],[.43,.20],[.75,.26],[.88,.78],[1,1]],
+ [[0,0],[.15,.10],[.42,.39],[.70,.73],[1,1]]
+];
+function trackZProgress(p,index){return keyCurve(zWarpKeys[index]||[[0,0],[1,1]],p);}
+function loopFor(index){const w=loopTimeWindows[index];return w?{a:rideProgress(w.q0,index),b:rideProgress(w.q1,index),r:w.r}:null;}
+function trackPosition(p,index){p=clamp(p,0,1);const sc=scenes[index],q=rideTimeAtPath(p,index),cfg=loopFor(index);let x=xCurve(p,index),y=trackBaseY(sc.kind)+rideHeight(q),loopTheta=null;
+ let routeP=p;if(cfg){const width=cfg.b-cfg.a;routeP=(p-clamp(p-cfg.a,0,width))/(1-width);}
+ let z=-18+390*trackZProgress(routeP,index);
+ if(cfg){const width=cfg.b-cfg.a;if(p>=cfg.a&&p<=cfg.b){let u=(p-cfg.a)/width;loopTheta=u*Math.PI*2;let startQ=rideTimeAtPath(cfg.a,index);let loopBase=trackBaseY(sc.kind)+rideHeight(startQ);let x0=xCurve(cfg.a,index),x1=xCurve(cfg.b,index);x=lerp(x0,x1,smoothStep01(u));y=loopBase+cfg.r*(1-Math.cos(loopTheta));let zCenter=-18+390*trackZProgress(cfg.a/(1-width),index);z=zCenter+cfg.r*Math.sin(loopTheta);}}
+ return {pos:[x,y,z],loopTheta,q,p};
+}
+function rotateAxis(v,axis,angle){const c=Math.cos(angle),ss=Math.sin(angle);return add(add(mul(v,c),mul(cross(axis,v),ss)),mul(axis,dot(axis,v)*(1-c)));}
+function trackPose(p,index){const base=trackPosition(p,index),e=.0007,a=trackPosition(Math.max(0,p-e),index).pos,b=trackPosition(Math.min(1,p+e),index).pos,tangent=norm(sub(b,a));let up0=base.loopTheta===null?[0,1,0]:[0,Math.cos(base.loopTheta),-Math.sin(base.loopTheta)];up0=norm(sub(up0,mul(tangent,dot(up0,tangent))));let right=norm(cross(up0,tangent));let up=norm(cross(tangent,right));let bank=base.loopTheta===null?clamp(-.42*Math.sin(p*Math.PI*2*2+index*.65)-.18*Math.sin(p*Math.PI*4+index),-.72,.72):0;right=norm(rotateAxis(right,tangent,bank));up=norm(rotateAxis(up,tangent,bank));return {...base,tangent,right,up,bank};}
+function addCoasterTrack(b,index){const samples=260,railOffset=1.55;let prevL=null,prevR=null;for(let i=0;i<=samples;i++){let p=i/samples,pose=trackPose(p,index),left=add(pose.pos,add(mul(pose.right,-railOffset),mul(pose.up,.18))),right=add(pose.pos,add(mul(pose.right,railOffset),mul(pose.up,.18)));
+  if(prevL){beam(b,10,prevL,left,.37,[.34,.39,.41]);beam(b,10,prevR,right,.37,[.34,.39,.41]);}
+  if(i%5===0){beam(b,11,left,right,.22,[.16,.19,.20]);}
+  // Tall steel bents under ordinary sections of track; loops are intentionally free-standing.
+  if(i%26===0 && pose.loopTheta===null && pose.pos[1]>10){let ground=scenes[index].kind==='maldives'?-3:terrainHeight(scenes[index].kind,pose.pos[0],pose.pos[2]);let foot=[pose.pos[0],ground,pose.pos[2]];let head=[pose.pos[0],pose.pos[1]-1.0,pose.pos[2]];beam(b,12,foot,head,.58,[.23,.27,.29]);beam(b,12,[foot[0]-2,ground,foot[2]],[head[0]+2,head[1],head[2]],.28,[.26,.30,.31]);}
+  prevL=left;prevR=right;
+ }
+}
+
+function buildWorld(kind,index){let b=builder();
+ if(kind==='maldives'){addWater(b,-3,[.035,.34,.43]);}
+ else addTerrain(b,kind);
+ let rng=seeded(index*197+41);
+ if(kind==='paris'){
+  for(let z=28;z<340;z+=36)for(let x=-150;x<=150;x+=29){if(Math.abs(x)<17&&z>75&&z<205)continue;addParisBuilding(b,x+(rng()-.5)*6,z+(rng()-.5)*8,rng);}
+  addEiffel(b,0,150);
+  // River and embankments wind through the city.
+  for(let z=10;z<350;z+=3){let x=Math.sin(z*.012)*27;box(b,3,x,-.7,z,9,.18,4,[.12,.31,.36]);}
+  for(let side of [-1,1])for(let z=50;z<330;z+=18){box(b,1,side*17,0,z,1.3,1.5,7,[.42,.40,.35]);}
+ } else if(kind==='alps'){
+  for(let i=0;i<185;i++){let x=(rng()-.5)*300,z=25+rng()*300,y=terrainHeight(kind,x,z);if(y<48&&y>7)addTree(b,x,z,y,.65+rng()*.8,[.10+rng()*.04,.20+rng()*.05,.16],true);}
+  // Exposed rock shelves on the near slopes.
+  for(let i=0;i<24;i++){let x=(rng()-.5)*260,z=55+rng()*260,y=terrainHeight(kind,x,z);sphere(b,1,x,y+1,z,4+rng()*7,1.7+rng()*2,5+rng()*5,[.34,.38,.38],6,8);}
+ } else if(kind==='maldives'){
+  const islands=[[-94,88,1.0], [70,205,.88], [132,40,.66],[-150,270,.55]];
+  islands.forEach(([x,z,s])=>{sphere(b,8,x,-.4,z,33*s,3.0*s,49*s,[.78,.69,.48],12,18);sphere(b,4,x,.8,z,25*s,1.2*s,38*s,[.13,.35,.24],9,14);for(let i=0;i<11*s;i++){let a=rng()*Math.PI*2,r=9+rng()*23*s,tx=x+Math.cos(a)*r,tz=z+Math.sin(a)*r;addPalm(b,tx,tz,1.1,0.65+rng()*.42);}for(let i=0;i<2;i++){let bx=x+(rng()-.5)*24*s,bz=z+(rng()-.5)*30*s;box(b,1,bx,1.5,bz,9*s,3*s,7*s,[.60,.47,.32]);box(b,1,bx,4.5*s,bz,10*s,1.4*s,8*s,[.42,.28,.18]);}});
+  // A small overwater villa jetty passing off the right side.
+  for(let z=30;z<210;z+=11){box(b,1,110,-.2,z,9,.4,10,[.47,.34,.23]);for(let side of [-1,1])cylinder(b,5,[110+side*3.5,-3,z],[110+side*3.5,-.1,z],.20,.20,[.28,.24,.18],7);}
+ } else if(kind==='japan'){
+  // Cherry trees line a broad valley, leaving the mountain in the centre.
+  for(let side of [-1,1])for(let z=26;z<330;z+=14){let x=side*(48+Math.sin(z*.026)*14)+(rng()-.5)*8,y=terrainHeight(kind,x,z);addTree(b,x,z,y,.82+rng()*.5,[.76,.51,.54],false);}
+  addTorii(b,-38,102);
+  for(let z=30;z<290;z+=30)box(b,1,0,terrainHeight(kind,0,z)+.2,z,5,.22,12,[.36,.32,.25]);
+  // Small dark volcanic ridges frame the foothills.
+  for(let side of [-1,1])for(let i=0;i<7;i++){let x=side*(90+i*18),z=40+i*38,y=terrainHeight(kind,x,z);cone(b,0,x,y,z,10+i,10+i,[.22,.29,.27],8,2);}
+ } else if(kind==='iceland'){
+  // Crevassed ice ridges and dark basalt outcrops.
+  for(let i=0;i<36;i++){let x=(rng()-.5)*260,z=42+rng()*300,y=terrainHeight(kind,x,z);if(y>30){sphere(b,2,x,y+1,z,5+rng()*8,2+rng()*5,8+rng()*10,[.61,.73,.78],8,11);}else{cone(b,1,x,y,z,4+rng()*5,5+rng()*8,[.20,.25,.27],7,1);}}
+  // A frozen lagoon with sculpted icebergs.
+  addWater(b,4,[.16,.31,.36]);for(let i=0;i<16;i++){let x=(rng()-.5)*210,z=45+rng()*270;sphere(b,2,x,5,z,2+rng()*6,2+rng()*5,5+rng()*8,[.68,.80,.84],8,10);}
+ } else if(kind==='cappadocia'){
+  for(let i=0;i<66;i++){let x=(rng()-.5)*320,z=28+rng()*300,y=terrainHeight(kind,x,z);addRockSpire(b,x,z,y,.72+rng()*.82,rng);}
+  const balloonColors=[[.62,.20,.15],[.20,.34,.39],[.69,.48,.26],[.46,.25,.31],[.82,.68,.49]];
+  for(let i=0;i<12;i++){let x=-110+(i%4)*68+(rng()-.5)*18,z=35+Math.floor(i/4)*100+rng()*28,y=45+rng()*25;addBalloon(b,x,y,z,.64+rng()*.38,balloonColors[i%balloonColors.length]);}
+ } else if(kind==='canyon'){
+  addCanyonStrata(b);addWater(b,-13,[.07,.24,.28]);
+  // Isolated buttes rise above the canyon rim.
+  for(let side of [-1,1])for(let i=0;i<6;i++){let x=side*(105+rng()*70),z=35+i*47,y=terrainHeight(kind,x,z);box(b,1,x,y,z,24+rng()*20,12+rng()*17,30+rng()*23,[.56,.30,.22]);}
+ } else {
+  // Landing field and a short runway emerge from the evening haze.
+  box(b,1,0,1,255,28,.28,160,[.19,.23,.24]);box(b,1,0,1.2,255,22,.12,158,[.10,.13,.15]);
+  for(let z=185;z<340;z+=13){for(let side of [-1,1])sphere(b,9,side*10,1.6,z,.45,.35,.45,[1.,.72,.38],6,7);}
+  for(let z=205;z<335;z+=17)box(b,1,0,1.4,z,.55,.04,5,[.88,.87,.73]);
+  // Low cloud banks hover over the runway threshold.
+  for(let i=0;i<12;i++){let x=(rng()-.5)*220,z=80+rng()*180;sphere(b,4,x,8+rng()*5,z,18+rng()*14,4+rng()*4,28+rng()*12,[.72,.64,.62],8,10);}
+ }
+ addCoasterTrack(b,index);
+ const meshes=[];Object.keys(b.groups).forEach(k=>{let g=b.groups[k];if(!g.p.length)return;let p=gl.createBuffer(),n=gl.createBuffer(),c=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,p);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(g.p),gl.STATIC_DRAW);gl.bindBuffer(gl.ARRAY_BUFFER,n);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(g.n),gl.STATIC_DRAW);gl.bindBuffer(gl.ARRAY_BUFFER,c);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(g.c),gl.STATIC_DRAW);meshes.push({material:Number(k),p,n,c,count:g.p.length/3});});
+ return {meshes};
+}
+const worlds=scenes.map((s,i)=>buildWorld(s.kind,i));
+function bindAttr(buffer,name,size){let a=gl.getAttribLocation(worldProgram,name);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,size,gl.FLOAT,false,0,0);}
+function smoothStep01(x){return x*x*(3-2*x);}
+function sceneIndexAt(t){for(let i=0;i<scenes.length;i++)if(t>=scenes[i].start&&t<scenes[i].end)return i;return scenes.length-1;}
+function sceneProgress(s,t){return clamp((t-s.start)/(s.end-s.start),0,1);}
+function drawSky(s,index,t,pitch){gl.disable(gl.DEPTH_TEST);gl.depthMask(false);gl.useProgram(skyProgram);gl.uniform3fv(skyLoc.uTop,hex(s.skyTop));gl.uniform3fv(skyLoc.uHorizon,hex(s.skyHorizon));gl.uniform3fv(skyLoc.uSunColor,hex(s.sun));gl.uniform2f(skyLoc.uSunUV,.72,.72);gl.uniform1f(skyLoc.uTime,t);gl.uniform1f(skyLoc.uKind,index);gl.uniform1f(skyLoc.uCloud,s.cloud);gl.uniform1f(skyLoc.uPitch,pitch); // redraw with uniforms
+ drawQuad(skyProgram);gl.depthMask(true);gl.enable(gl.DEPTH_TEST);
+}
+function renderEye(s,index,p,t,eye,viewW,viewX){const pose=trackPose(p,index),speed=rideSpeed(pose.q),descent=clamp(-pose.tangent[1]*1.35,0,1),drop=Math.max(clamp((speed-155)/45,0,1)*.62,descent);let shake=(.006+speed/200*.026+drop*.052);let wobble=Math.sin(t*.047)*shake,vertical=Math.cos(t*.061)*shake*.72;
+ let eyePos=add(pose.pos,add(mul(pose.up,2.35+vertical),add(mul(pose.right,eye*.30+wobble),mul(pose.tangent,0))));let look=add(add(mul(pose.tangent,55+speed*.055),mul(pose.right,camX*13)),mul(pose.up,camY*9));let target=add(eyePos,look);let aspect=viewW/H,fov=(70+speed/200*16+drop*8)*Math.PI/180,proj=matPerspective(fov,aspect,.12,1800),view=matLookAt(eyePos,target,pose.up),vp=matMul(proj,view);
+ gl.viewport(viewX,0,viewW,canvas.height);gl.useProgram(worldProgram);gl.uniformMatrix4fv(worldLoc.uVP,false,vp);gl.uniform3fv(worldLoc.uCamera,eyePos);gl.uniform3fv(worldLoc.uSunDir,norm(s.sunDir));gl.uniform3fv(worldLoc.uFogColor,hex(s.fog));gl.uniform3fv(worldLoc.uSkyHorizon,hex(s.skyHorizon));gl.uniform1f(worldLoc.uTime,t);gl.uniform1f(worldLoc.uFogDensity,s.kind==='maldives'?.0031:.0036);
+ for(const mesh of worlds[index].meshes){gl.uniform1f(worldLoc.uMaterial,mesh.material);bindAttr(mesh.p,'aPosition',3);bindAttr(mesh.n,'aNormal',3);bindAttr(mesh.c,'aColor',3);gl.drawArrays(gl.TRIANGLES,0,mesh.count);}
+}
+function drawTransition(amount,t){if(amount<=.001)return;gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.disable(gl.DEPTH_TEST);gl.depthMask(false);gl.useProgram(transProgram);gl.uniform1f(transLoc.uTime,t);gl.uniform1f(transLoc.uAmount,amount);drawQuad(transProgram);gl.depthMask(true);gl.enable(gl.DEPTH_TEST);gl.disable(gl.BLEND);}
+function draw(t){let idx=sceneIndexAt(t),s=scenes[idx],timeP=sceneProgress(s,t),p=rideProgress(t/DURATION,idx);dpr=Math.min(devicePixelRatio||1,1.8);let targetW=Math.max(1,Math.round(W*dpr)),targetH=Math.max(1,Math.round(H*dpr));if(canvas.width!==targetW||canvas.height!==targetH){canvas.width=targetW;canvas.height=targetH;}
+ gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.disable(gl.BLEND);gl.depthMask(false);if(vr){let half=Math.floor(canvas.width/2);gl.viewport(0,0,half,canvas.height);drawSky(s,idx,t,camY);gl.clear(gl.DEPTH_BUFFER_BIT);renderEye(s,idx,p,t,-1,half,0);gl.viewport(half,0,canvas.width-half,canvas.height);drawSky(s,idx,t,camY);gl.clear(gl.DEPTH_BUFFER_BIT);renderEye(s,idx,p,t,1,canvas.width-half,half);}else{gl.viewport(0,0,canvas.width,canvas.height);drawSky(s,idx,t,camY);gl.clear(gl.DEPTH_BUFFER_BIT);renderEye(s,idx,p,t,0,canvas.width,0);}gl.depthMask(true);
+ let transition=0;if(idx>0&&timeP<.16)transition=1-smooth(0,.16,timeP);
+ if(idx<scenes.length-1&&timeP>.84)transition=Math.max(transition,smooth(.84,1,timeP));
+ drawTransition(transition,t);
+}
+function resize(){W=innerWidth;H=innerHeight;dpr=Math.min(devicePixelRatio||1,1.8);canvas.width=Math.round(W*dpr);canvas.height=Math.round(H*dpr);canvas.style.width=W+'px';canvas.style.height=H+'px';}
+addEventListener('resize',resize);resize();
+function getScene(t){return scenes[sceneIndexAt(Math.min(t,DURATION-1))];}
+function coasterPhase(q){if(q<.125)return 'CHAIN LIFT · 頂上へ';if(q<.205)return 'FIRST DROP · 超高速急降下';if(q<.25)return 'S-TURNS · 急旋回';if(q<.30)return 'OCEAN DROP · 海面急接近';if(q<.37)return 'HIGH-SPEED S-TURNS · 急旋回';if(q<.45)return 'VERTICAL LOOP · 宙返り';if(q<.55)return 'AIRTIME HILLS · 急上昇';if(q<.62)return 'ALPINE DIVE · 急降下';if(q<.70)return 'DOUBLE INVERSION · 連続ループ';if(q<.86)return 'CANYON DIVE · 渓谷ダイブ';if(q<.94)return 'FINAL SWEEP · ラストスパート';return 'LANDING RUN · 着陸';}
+function updateHud(t){let s=getScene(t),remain=Math.max(0,Math.ceil((DURATION-t)/1000)),m=String(Math.floor(remain/60)).padStart(2,'0'),sec=String(remain%60).padStart(2,'0');$('clock').textContent=m+':'+sec;$('country').textContent=s.country;let q=clamp(t/DURATION,0,1),phase=coasterPhase(q);$('place').textContent=s.place+' · '+phase;let pct=clamp(t/DURATION*100,0,100);$('progress').style.width=pct+'%';$('progressText').textContent=String(Math.floor(pct)).padStart(2,'0')+'% · 8 DESTINATIONS';let idx=sceneIndexAt(t),p=rideProgress(q,idx),pose=trackPose(p,idx),speed=rideSpeed(q),g=rideG(q);$('altitude').textContent=Math.max(0,Math.round(pose.pos[1]*24)).toLocaleString('en-US')+' m';$('speed').textContent=Math.round(speed)+' km/h';$('gforce').textContent=g.toFixed(1)+' G';$('wind').textContent=Math.round(speed/3.6)+' m/s';}
+function loop(ts){if(!playing)return;if(!last)last=ts;let dt=Math.min(50,ts-last);last=ts;elapsed+=dt;camX=lerp(camX,targetX,.055);camY=lerp(camY,targetY,.055);draw(elapsed);updateHud(elapsed);if(audioOn)updateAudio(rideSpeed(elapsed/DURATION),elapsed/DURATION);if(elapsed>=DURATION){finish(false);return;}raf=requestAnimationFrame(loop);}
+function toast(msg){let t=$('toast');t.textContent=msg;t.classList.add('on');clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.classList.remove('on'),2300);}
+function start(){cancelAnimationFrame(raf);elapsed=0;last=0;playing=true;camX=camY=targetX=targetY=0;$('intro').style.display='none';$('finish').style.display='none';$('hud').style.display='block';$('hint').textContent='レールに沿って自動走行　・　ドラッグ／スワイプで見回せます';$('hint').classList.add('show');setTimeout(()=>$('hint').classList.remove('show'),6500);draw(0);updateHud(0);raf=requestAnimationFrame(loop);if(audioOn)startAudio();}
+function finish(forced){playing=false;cancelAnimationFrame(raf);stopAudio();$('hud').style.display='none';$('finish').style.display='flex';$('finishTitle').textContent=forced?'アトラクションを終了しました':'完走おめでとうございます。';$('finishSub').textContent=forced?'FLIGHT STOPPED':'SKY ODYSSEY · WORLD COASTER · 03:00';$('finishLead').textContent=forced?'走行を安全に停止しました。もう一度、世界のレールへ出発できます。':'世界各地の絶景を高速で駆け抜けたコースター体験。最後は夕焼けのランディングランを抜けて到着しました。';}
+function setVR(value){vr=value;document.body.classList.toggle('vr',vr);$('vrBtn').textContent=vr?'◉ VR解除':'◉ VRモード';$('introVr').textContent=vr?'◉ 通常表示':'◉ VR表示';$('finishVr').textContent=vr?'◉ 通常表示':'◉ VR表示';draw(elapsed);toast(vr?'VR左右二画面モード':'通常表示に戻しました');}
+async function fullscreen(){try{if(!document.fullscreenElement)await document.documentElement.requestFullscreen();else await document.exitFullscreen();}catch(e){toast('全画面表示はこのブラウザでは利用できません');}}
+function pointerDown(e){drag=true;lastX=e.clientX;lastY=e.clientY;canvas.setPointerCapture?.(e.pointerId);}function pointerMove(e){if(!drag)return;let dx=e.clientX-lastX,dy=e.clientY-lastY;lastX=e.clientX;lastY=e.clientY;targetX=clamp(targetX+dx/W*2.0,-1,1);targetY=clamp(targetY+dy/H*1.7,-.8,.8);}function pointerUp(){drag=false;}
+canvas.addEventListener('pointerdown',pointerDown);canvas.addEventListener('pointermove',pointerMove);canvas.addEventListener('pointerup',pointerUp);canvas.addEventListener('pointercancel',pointerUp);canvas.addEventListener('pointerleave',pointerUp);
+addEventListener('keydown',e=>{if(e.key==='Escape'&&playing)finish(true);if(e.key==='ArrowLeft')targetX=clamp(targetX-.12,-1,1);if(e.key==='ArrowRight')targetX=clamp(targetX+.12,-1,1);if(e.key==='ArrowUp')targetY=clamp(targetY-.1,-.8,.8);if(e.key==='ArrowDown')targetY=clamp(targetY+.1,-.8,.8);});
+function orientation(e){if(!playing||!gyro||e.gamma==null)return;targetX=clamp(e.gamma/35,-.8,.8);targetY=clamp(((e.beta||0)-45)/55,-.65,.65);}
+async function enableGyro(){try{if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function'){let ans=await DeviceOrientationEvent.requestPermission();if(ans!=='granted')return;}gyro=true;addEventListener('deviceorientation',orientation);toast('端末の傾きで視点を操作できます');}catch(e){toast('端末の傾き操作を開始できませんでした');}}
+// Speed-reactive wind + low mechanical coaster rumble, synthesized locally (no external audio).
+let windFilter=null,rumbleOsc=null,rumbleGain=null,railOsc=null,railGain=null,ambFilter=null,ambGain=null,ambSource=null,dropOsc=null,dropGain=null,dropFilter=null;
+function startAudio(){try{if(!audioCtx){audioCtx=new (window.AudioContext||window.webkitAudioContext)();master=audioCtx.createGain();master.gain.value=.20;master.connect(audioCtx.destination);let buffer=audioCtx.createBuffer(1,audioCtx.sampleRate*2,audioCtx.sampleRate),data=buffer.getChannelData(0);for(let i=0;i<data.length;i++)data[i]=(Math.random()*2-1)*.42;windSource=audioCtx.createBufferSource();windSource.buffer=buffer;windSource.loop=true;windFilter=audioCtx.createBiquadFilter();windFilter.type='lowpass';windFilter.frequency.value=360;windGain=audioCtx.createGain();windGain.gain.value=.12;windSource.connect(windFilter);windFilter.connect(windGain);windGain.connect(master);windSource.start();rumbleOsc=audioCtx.createOscillator();rumbleOsc.type='sawtooth';rumbleOsc.frequency.value=42;rumbleGain=audioCtx.createGain();rumbleGain.gain.value=.018;let rumbleFilter=audioCtx.createBiquadFilter();rumbleFilter.type='lowpass';rumbleFilter.frequency.value=170;rumbleOsc.connect(rumbleFilter);rumbleFilter.connect(rumbleGain);rumbleGain.connect(master);rumbleOsc.start();railOsc=audioCtx.createOscillator();railOsc.type='triangle';railOsc.frequency.value=74;railGain=audioCtx.createGain();railGain.gain.value=.008;let railFilter=audioCtx.createBiquadFilter();railFilter.type='bandpass';railFilter.frequency.value=430;railFilter.Q.value=.8;railOsc.connect(railFilter);railFilter.connect(railGain);railGain.connect(master);railOsc.start();ambSource=audioCtx.createBufferSource();ambSource.buffer=buffer;ambSource.loop=true;ambFilter=audioCtx.createBiquadFilter();ambFilter.type='bandpass';ambFilter.frequency.value=280;ambFilter.Q.value=.5;ambGain=audioCtx.createGain();ambGain.gain.value=.018;ambSource.connect(ambFilter);ambFilter.connect(ambGain);ambGain.connect(master);ambSource.start();dropOsc=audioCtx.createOscillator();dropOsc.type='sawtooth';dropOsc.frequency.value=48;dropFilter=audioCtx.createBiquadFilter();dropFilter.type='lowpass';dropFilter.frequency.value=240;dropGain=audioCtx.createGain();dropGain.gain.value=0;dropOsc.connect(dropFilter);dropFilter.connect(dropGain);dropGain.connect(master);dropOsc.start();}audioCtx.resume();}catch(e){audioOn=false;$('soundBtn').textContent='♪ 音 OFF';}}
+function updateAudio(speed,q){if(!audioCtx||audioCtx.state!=='running')return;let k=clamp(speed/200,0,1),drop=0;for(const [a,b] of [[.125,.205],[.25,.30],[.34,.37],[.55,.60],[.75,.84]])drop=Math.max(drop,smooth(a,a+.035,q)*(1-smooth(b-.035,b,q)));let idx=sceneIndexAt(q*DURATION),amb=[310,245,185,390,155,270,205,330][idx],now=audioCtx.currentTime;windFilter.frequency.setTargetAtTime(240+k*1850+drop*720,now,.07);windGain.gain.setTargetAtTime(.075+k*.25+drop*.105,now,.06);rumbleOsc.frequency.setTargetAtTime(32+k*55,now,.06);rumbleGain.gain.setTargetAtTime(.014+k*.055+drop*.04,now,.06);railOsc.frequency.setTargetAtTime(72+k*145,now,.05);railGain.gain.setTargetAtTime(.007+k*.026+drop*.014,now,.06);ambFilter.frequency.setTargetAtTime(amb+k*150,now,.30);ambGain.gain.setTargetAtTime(.012+(idx===2?.012:0)+(idx===4?.006:0),now,.35);dropOsc.frequency.setTargetAtTime(42+k*84+drop*36,now,.045);dropFilter.frequency.setTargetAtTime(180+k*760+drop*380,now,.05);dropGain.gain.setTargetAtTime(drop*.044,now,.045);}
+function stopAudio(){if(audioCtx&&audioCtx.state==='running')audioCtx.suspend();}
+function toggleSound(){audioOn=!audioOn;$('soundBtn').textContent=audioOn?'♪ 音 ON':'♪ 音 OFF';if(audioOn){startAudio();toast('速度連動サウンド ON');}else{stopAudio();toast('サウンド OFF');}}
+$('startBtn').addEventListener('click',()=>{start();enableGyro();});$('againBtn').addEventListener('click',start);$('stopBtn').addEventListener('click',()=>finish(true));$('vrBtn').addEventListener('click',()=>setVR(!vr));$('introVr').addEventListener('click',()=>setVR(!vr));$('finishVr').addEventListener('click',()=>setVR(!vr));$('fullBtn').addEventListener('click',fullscreen);$('introFull').addEventListener('click',fullscreen);$('soundBtn').addEventListener('click',toggleSound);
+let previewStart=performance.now();function preview(ts){if(!playing&&$('intro').style.display!=='none'&&$('finish').style.display!=='flex'){let t=((ts-previewStart)*.50)%22500;draw(t);requestAnimationFrame(preview);}}requestAnimationFrame(preview);
+})();
+
+</script>
+</body>
+</html>
