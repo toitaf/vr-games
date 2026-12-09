@@ -1,0 +1,629 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>爆速！3D VRキッチン</title>
+<style>
+  html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#1a222a;font-family:system-ui,"Yu Gothic",sans-serif;color:#fff;user-select:none}
+  #ui{position:absolute;inset:0;pointer-events:none;z-index:10;display:flex;flex-direction:column;justify-content:space-between;padding:16px}
+  .hud-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+  .card{background:rgba(18,26,34,0.88);border:1px solid rgba(255,255,255,0.25);border-radius:14px;padding:10px 16px;backdrop-filter:blur(6px);box-shadow:0 8px 20px rgba(0,0,0,0.4)}
+  .order-title{font-size:13px;color:#90caf9;font-weight:700}
+  .order-main{font-size:22px;font-weight:900;color:#ffd54f;margin:2px 0}
+  .order-step{font-size:14px;color:#80cbc4;font-weight:700}
+  .stats{display:flex;gap:14px;font-size:18px;font-weight:900}
+  #msg{position:absolute;top:40%;left:50%;transform:translate(-50%,-50%);font-size:28px;font-weight:900;text-shadow:0 3px 12px #000, 0 0 20px #000;text-align:center;pointer-events:none;white-space:nowrap}
+  .bottom-bar{display:flex;justify-content:center;gap:12px;pointer-events:auto;flex-wrap:wrap}
+  button{border:0;border-radius:12px;padding:12px 22px;font-size:16px;font-weight:900;cursor:pointer;background:#ffd54f;color:#1b2430;box-shadow:0 4px 0 #b28704;transition:transform .1s}
+  button:active{transform:translateY(2px);box-shadow:0 2px 0 #b28704}
+  #pcBtn{background:#81c784;color:#0d2611;box-shadow:0 4px 0 #388e3c}
+  #vrBtn{background:#00e5ff;color:#00251a;box-shadow:0 4px 0 #00838f}
+  .help{font-size:12px;background:rgba(0,0,0,0.75);padding:7px 14px;border-radius:10px;text-align:center}
+
+  /* スタートオーバーレイ */
+  #startScreen{
+    position:fixed;inset:0;z-index:30;background:rgba(15,22,30,0.92);
+    display:flex;align-items:center;justify-content:center;padding:20px;pointer-events:auto;
+  }
+  .start-panel{
+    max-width:540px;width:100%;background:linear-gradient(145deg,#263238,#151d24);
+    border:2px solid rgba(255,255,255,0.25);border-radius:24px;padding:28px;text-align:center;
+    box-shadow:0 20px 60px rgba(0,0,0,0.7);
+  }
+  .start-panel h1{margin:0 0 10px;font-size:clamp(26px,5vw,40px);color:#ffd54f}
+  .start-panel p{line-height:1.65;color:#cfd8dc;font-size:15px}
+  .start-actions{display:flex;gap:14px;justify-content:center;flex-wrap:wrap;margin-top:22px}
+  .hidden{display:none!important}
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+
+<!-- スタート選択画面（PCモード・VRモード両対応） -->
+<div id="startScreen">
+  <div class="start-panel">
+    <h1>🍳 爆速！3D VRキッチン</h1>
+    <p>業務用キッチンで3Dクッキング！<br>
+    <b>① 野菜をクリック（または包丁で切る）</b><br>
+    <b>② 切った野菜をドラッグ（または掴んで）鍋に入れる</b><br>
+    <b>③ 鍋をコンロの「水色ガイド」へ運んで点火！</b></p>
+    <div class="start-actions">
+      <button id="pcBtn">💻 PCモードでプレイ</button>
+      <button id="vrBtn">🥽 VRモードで開始</button>
+    </div>
+    <p style="font-size:12px;color:#90a4ae;margin-top:16px">※PCで遊ぶ場合は緑色の「PCモードでプレイ」を押してください</p>
+  </div>
+</div>
+
+<!-- ゲーム画面HUD -->
+<div id="ui">
+  <div class="hud-top">
+    <div class="card">
+      <div class="order-title">オーダー（3D空間で直接調理！）</div>
+      <div class="order-main" id="orderName">🍅 野菜たっぷりスープ</div>
+      <div class="order-step" id="stepText">STEP 1: まな板の野菜をクリックして包丁で切ろう！</div>
+    </div>
+    <div class="card stats">
+      <div>⭐ <span id="score">0</span></div>
+      <div>🍲 <span id="potCount">0</span> / 3</div>
+    </div>
+  </div>
+  <div id="msg"></div>
+  <div style="display:flex;flex-direction:column;align-items:center;gap:8px">
+    <div class="help" id="helpText">PC操作：野菜をクリックでカット ／ 切った野菜や鍋をドラッグして移動 ／ 背景ドラッグで視点回転</div>
+    <div class="bottom-bar">
+      <button id="resetBtn">🔄 食材・鍋をリセット</button>
+      <button id="inGameVrBtn" style="background:#00e5ff;color:#00251a;box-shadow:0 4px 0 #00838f">🥽 VRへ切替</button>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// ===== 1. シーン・カメラ・レンダラー =====
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xdce3e8);
+
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.05, 30);
+camera.position.set(-0.25, 1.52, 0.78);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.xr.enabled = true;
+document.body.appendChild(renderer.domElement);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0.05, 0.92, -0.05);
+controls.enableDamping = true;
+controls.update();
+
+// ===== 2. ライティング =====
+const hemiLight = new THREE.HemisphereLight(0xffffff, 0x607d8b, 1.15);
+scene.add(hemiLight);
+
+const dirLight = new THREE.DirectionalLight(0xffffff, 1.4);
+dirLight.position.set(1.2, 2.8, 1.5);
+dirLight.castShadow = true;
+dirLight.shadow.mapSize.set(1024, 1024);
+scene.add(dirLight);
+
+// ===== 3. 業務用キッチン環境（画像再現） =====
+const kitchenGroup = new THREE.Group();
+scene.add(kitchenGroup);
+
+const steelMat = new THREE.MeshStandardMaterial({ color: 0xcfd8dc, metalness: 0.75, roughness: 0.28 });
+const darkIronMat = new THREE.MeshStandardMaterial({ color: 0x263238, metalness: 0.6, roughness: 0.5 });
+const griddleMat = new THREE.MeshStandardMaterial({ color: 0x455a64, metalness: 0.5, roughness: 0.45 });
+const blueDialMat = new THREE.MeshStandardMaterial({ color: 0x1e88e5, roughness: 0.35 });
+
+// 木目フローリング床
+const floor = new THREE.Mesh(
+  new THREE.PlaneGeometry(6, 6),
+  new THREE.MeshStandardMaterial({ color: 0x8d5b3c, roughness: 0.7 })
+);
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+kitchenGroup.add(floor);
+
+// 白い正方形タイル壁
+const tileCanvas = document.createElement('canvas');
+tileCanvas.width = 256; tileCanvas.height = 256;
+const tctx = tileCanvas.getContext('2d');
+tctx.fillStyle = '#f4f7f9';
+tctx.fillRect(0, 0, 256, 256);
+tctx.strokeStyle = '#cfd8dc';
+tctx.lineWidth = 6;
+tctx.strokeRect(0, 0, 256, 256);
+const tileTex = new THREE.CanvasTexture(tileCanvas);
+tileTex.wrapS = tileTex.wrapT = THREE.RepeatWrapping;
+tileTex.repeat.set(14, 8);
+
+const backWall = new THREE.Mesh(new THREE.PlaneGeometry(5, 3), new THREE.MeshStandardMaterial({ map: tileTex, roughness: 0.3 }));
+backWall.position.set(0, 1.5, -0.55);
+kitchenGroup.add(backWall);
+
+const leftWall = new THREE.Mesh(new THREE.PlaneGeometry(3, 3), new THREE.MeshStandardMaterial({ map: tileTex, roughness: 0.3 }));
+leftWall.rotation.y = Math.PI / 2;
+leftWall.position.set(-1.3, 1.5, 0.5);
+kitchenGroup.add(leftWall);
+
+// ステンレス製バックガード
+const backsplash = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.55, 0.06), steelMat);
+backsplash.position.set(0.1, 1.15, -0.45);
+kitchenGroup.add(backsplash);
+
+// コンロ本体キャビネット
+const counterBase = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.85, 0.9), steelMat);
+counterBase.position.set(0.1, 0.425, 0);
+counterBase.receiveShadow = true;
+kitchenGroup.add(counterBase);
+
+// 左側：業務用鉄板グリドル
+const griddle = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.08, 0.72), griddleMat);
+griddle.position.set(-0.78, 0.89, -0.02);
+griddle.receiveShadow = true;
+kitchenGroup.add(griddle);
+
+// まな板
+const cuttingBoard = new THREE.Mesh(
+  new THREE.BoxGeometry(0.42, 0.025, 0.32),
+  new THREE.MeshStandardMaterial({ color: 0xf5f5f5, roughness: 0.4 })
+);
+cuttingBoard.position.set(-0.62, 0.94, 0.16);
+cuttingBoard.receiveShadow = true;
+kitchenGroup.add(cuttingBoard);
+
+// ガスコンロ（4口バーナー＋五徳）
+const burnerPositions = [
+  { x: -0.05, z: 0.14, target: true },
+  { x: -0.05, z: -0.22, target: false },
+  { x: 0.48,  z: 0.14, target: false },
+  { x: 0.48,  z: -0.22, target: true, lit: true }
+];
+
+let cookFlameMesh = null;
+const snapTargetPos = new THREE.Vector3(-0.05, 0.93, 0.14);
+
+burnerPositions.forEach(b => {
+  const pan = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.02, 0.34), steelMat);
+  pan.position.set(b.x, 0.86, b.z);
+  kitchenGroup.add(pan);
+
+  const grate1 = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.035, 0.025), darkIronMat);
+  grate1.position.set(b.x, 0.885, b.z);
+  const grate2 = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.035, 0.28), darkIronMat);
+  grate2.position.set(b.x, 0.885, b.z);
+  kitchenGroup.add(grate1, grate2);
+
+  const head = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.025, 20), darkIronMat);
+  head.position.set(b.x, 0.875, b.z);
+  kitchenGroup.add(head);
+
+  const flame = new THREE.Mesh(
+    new THREE.TorusGeometry(0.072, 0.012, 10, 24),
+    new THREE.MeshBasicMaterial({ color: 0x00e5ff })
+  );
+  flame.rotation.x = Math.PI / 2;
+  flame.position.set(b.x, 0.882, b.z);
+  flame.visible = !!b.lit;
+  kitchenGroup.add(flame);
+
+  if (b.x === -0.05 && b.z === 0.14) cookFlameMesh = flame;
+});
+
+// 前面の青い調節ダイヤル
+[-0.65, -0.45, -0.15, 0.35].forEach(dx => {
+  const dialGroup = new THREE.Group();
+  const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.045, 0.045, 20), blueDialMat);
+  knob.rotation.x = Math.PI / 2;
+  const bar = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.075, 0.055), darkIronMat);
+  bar.position.z = 0.015;
+  bar.rotation.z = 0.3;
+  dialGroup.add(knob, bar);
+  dialGroup.position.set(dx, 0.76, 0.46);
+  kitchenGroup.add(dialGroup);
+});
+
+// ===== 4. 水色ホログラムガイド（鍋設置シルエット） =====
+const holoMat = new THREE.MeshBasicMaterial({
+  color: 0x00e5ff,
+  transparent: true,
+  opacity: 0.38,
+  side: THREE.DoubleSide
+});
+const holoGuide = new THREE.Group();
+const holoBody = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.105, 0.11, 24, 1, true), holoMat);
+holoBody.position.y = 0.055;
+const holoBottom = new THREE.Mesh(new THREE.CircleGeometry(0.105, 24), holoMat);
+holoBottom.rotation.x = -Math.PI / 2;
+const holoHandle = new THREE.Mesh(new THREE.TorusGeometry(0.032, 0.007, 8, 16), holoMat);
+holoHandle.position.set(0.12, 0.075, 0);
+holoGuide.add(holoBody, holoBottom, holoHandle);
+holoGuide.position.copy(snapTargetPos);
+kitchenGroup.add(holoGuide);
+
+// ===== 5. ステンレス両手鍋 =====
+const potGroup = new THREE.Group();
+const potOuterMat = new THREE.MeshStandardMaterial({ color: 0xdce3e8, metalness: 0.85, roughness: 0.2, side: THREE.DoubleSide });
+const potWall = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.11, 0.115, 28, 1, true), potOuterMat);
+potWall.position.y = 0.058;
+potWall.castShadow = true;
+const potFloor = new THREE.Mesh(new THREE.CircleGeometry(0.11, 28), potOuterMat);
+potFloor.rotation.x = -Math.PI / 2;
+potFloor.position.y = 0.002;
+
+const handleL = new THREE.Mesh(new THREE.TorusGeometry(0.034, 0.007, 8, 18), steelMat);
+handleL.position.set(-0.125, 0.08, 0);
+const handleR = new THREE.Mesh(new THREE.TorusGeometry(0.034, 0.007, 8, 18), steelMat);
+handleR.position.set(0.125, 0.08, 0);
+
+potGroup.add(potWall, potFloor, handleL, handleR);
+const potInitialPos = new THREE.Vector3(-0.30, 0.90, 0.16);
+potGroup.position.copy(potInitialPos);
+scene.add(potGroup);
+
+// ===== 6. 3D包丁＆人間の手モデル =====
+function createHandMesh(isLeft) {
+  const hand = new THREE.Group();
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xf5cbb7, roughness: 0.65 });
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.045, 0.18), skinMat);
+  arm.position.set(0, 0, 0.06);
+  const palm = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.035, 0.085), skinMat);
+  palm.position.set(0, 0, -0.02);
+  const fingers = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.042, 0.045), skinMat);
+  fingers.position.set(0, -0.015, -0.065);
+  hand.add(arm, palm, fingers);
+  if (isLeft) hand.scale.x = -1;
+  return hand;
+}
+
+const rightHandTool = createHandMesh(false);
+const knifeGroup = new THREE.Group();
+const grip = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.028, 0.10), darkIronMat);
+const blade = new THREE.Mesh(
+  new THREE.BoxGeometry(0.004, 0.042, 0.16),
+  new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.95, roughness: 0.1 })
+);
+blade.position.set(0, -0.006, -0.13);
+knifeGroup.add(grip, blade);
+knifeGroup.position.set(0, -0.02, -0.06);
+rightHandTool.add(knifeGroup);
+rightHandTool.position.set(-0.52, 1.12, 0.24);
+scene.add(rightHandTool);
+
+const leftHandTool = createHandMesh(true);
+leftHandTool.position.set(-0.72, 1.08, 0.24);
+scene.add(leftHandTool);
+
+// ===== 7. 野菜の生成・カット・鍋投入ロジック =====
+const vegTypes = [
+  { name: '赤パプリカ', color: 0xe53935, type: 'paprika' },
+  { name: 'とうもろこし', color: 0xfdd835, type: 'corn' },
+  { name: 'にんじん', color: 0xfb8c00, type: 'carrot' },
+  { name: 'マッシュルーム', color: 0xf5f5f5, type: 'mushroom' }
+];
+
+let activeVeggies = [];
+let cutPieces = [];
+let insidePotCount = 0;
+let score = 0;
+let potPlacedOnStove = false;
+
+function showMsg(txt, duration = 1600) {
+  const el = document.getElementById('msg');
+  el.textContent = txt;
+  clearTimeout(el._t);
+  el._t = setTimeout(() => { el.textContent = ''; }, duration);
+}
+
+function updateHUD() {
+  document.getElementById('score').textContent = score;
+  document.getElementById('potCount').textContent = insidePotCount;
+  const stepEl = document.getElementById('stepText');
+
+  if (potPlacedOnStove) {
+    stepEl.textContent = '🎉 調理大成功！次のオーダーを準備中…';
+  } else if (insidePotCount >= 3) {
+    stepEl.textContent = 'STEP 3: 鍋をドラッグしてコンロの「水色ガイド」に置こう！';
+  } else if (cutPieces.length > 0) {
+    stepEl.textContent = `STEP 2: 切った野菜をドラッグして鍋に入れよう！（あと${3 - insidePotCount}個）`;
+  } else {
+    stepEl.textContent = `STEP 1: まな板の野菜をクリックして包丁で切ろう！（あと${3 - insidePotCount}個）`;
+  }
+}
+
+function createVegMesh(spec, isHalf = false) {
+  const mat = new THREE.MeshStandardMaterial({ color: spec.color, roughness: 0.45 });
+  let geo;
+  if (spec.type === 'paprika') geo = new THREE.SphereGeometry(0.042, 16, 14);
+  else if (spec.type === 'corn') geo = new THREE.CylinderGeometry(0.022, 0.024, 0.11, 14);
+  else if (spec.type === 'carrot') geo = new THREE.ConeGeometry(0.022, 0.12, 14);
+  else geo = new THREE.SphereGeometry(0.028, 14, 12);
+
+  const mesh = new THREE.Mesh(geo, mat);
+  if (spec.type === 'corn' || spec.type === 'carrot') mesh.rotation.z = Math.PI / 2;
+  if (isHalf) mesh.scale.set(0.65, 0.75, 0.65);
+  mesh.castShadow = true;
+  mesh.userData.spec = spec;
+  return mesh;
+}
+
+function spawnVeggies() {
+  activeVeggies.forEach(v => scene.remove(v));
+  cutPieces.forEach(p => { if (p.parent) p.parent.remove(p); });
+  activeVeggies = [];
+  cutPieces = [];
+  insidePotCount = 0;
+  potPlacedOnStove = false;
+  cookFlameMesh.visible = false;
+  holoGuide.visible = true;
+  potGroup.position.copy(potInitialPos);
+
+  for (let i = 0; i < 3; i++) {
+    const spec = vegTypes[i % vegTypes.length];
+    const veg = createVegMesh(spec, false);
+    veg.position.set(-0.62 + (i - 1) * 0.11, 0.98, 0.16 + (i % 2 === 0 ? -0.04 : 0.04));
+    scene.add(veg);
+    activeVeggies.push(veg);
+  }
+  updateHUD();
+}
+
+function sliceVeggie(veg) {
+  const idx = activeVeggies.indexOf(veg);
+  if (idx === -1) return;
+  activeVeggies.splice(idx, 1);
+
+  const pos = veg.position.clone();
+  const spec = veg.userData.spec;
+  scene.remove(veg);
+
+  rightHandTool.position.set(pos.x + 0.06, pos.y + 0.05, pos.z + 0.05);
+  rightHandTool.rotation.x = -0.45;
+  setTimeout(() => { rightHandTool.rotation.x = 0; }, 180);
+
+  const piece1 = createVegMesh(spec, true);
+  piece1.position.set(pos.x - 0.025, 0.97, pos.z);
+  piece1.userData.grabbable = true;
+  scene.add(piece1);
+  cutPieces.push(piece1);
+
+  const piece2 = createVegMesh(spec, true);
+  piece2.position.set(pos.x + 0.025, 0.97, pos.z + 0.02);
+  scene.add(piece2);
+  setTimeout(() => scene.remove(piece2), 1800);
+
+  score += 10;
+  showMsg(`スパッ！${spec.name}をカット！`);
+  updateHUD();
+}
+
+function tryDropInPot(piece) {
+  const dist = piece.position.distanceTo(potGroup.position);
+  if (dist < 0.24) {
+    const idx = cutPieces.indexOf(piece);
+    if (idx !== -1) cutPieces.splice(idx, 1);
+
+    potGroup.add(piece);
+    piece.position.set((insidePotCount - 1) * 0.04, 0.035, (insidePotCount % 2 === 0 ? 0.02 : -0.02));
+    piece.userData.grabbable = false;
+
+    insidePotCount++;
+    score += 20;
+    showMsg(`鍋に投入！（${insidePotCount} / 3）`);
+    updateHUD();
+    return true;
+  }
+  return false;
+}
+
+function tryPlacePotOnStove() {
+  if (insidePotCount < 3) return false;
+  const dist = potGroup.position.distanceTo(snapTargetPos);
+  if (dist < 0.30) {
+    potGroup.position.copy(snapTargetPos);
+    potPlacedOnStove = true;
+    cookFlameMesh.visible = true;
+    holoGuide.visible = false;
+    score += 100;
+    showMsg('🔥 コンロに着火！料理完成 +100点！', 2500);
+    updateHUD();
+
+    setTimeout(() => {
+      spawnVeggies();
+    }, 3200);
+    return true;
+  }
+  return false;
+}
+
+// ===== 8. WebXR（VRコントローラー） =====
+const controller1 = renderer.xr.getController(0);
+const controller2 = renderer.xr.getController(1);
+scene.add(controller1, controller2);
+
+const vrRightHand = createHandMesh(false);
+const vrKnife = knifeGroup.clone();
+vrRightHand.add(vrKnife);
+controller1.add(vrRightHand);
+
+const vrLeftHand = createHandMesh(true);
+controller2.add(vrLeftHand);
+
+let vrGrabbedObj = null;
+let activeController = null;
+
+function onVRSelectStart(e) {
+  const ctrl = e.target;
+  const ctrlPos = new THREE.Vector3();
+  ctrl.getWorldPosition(ctrlPos);
+
+  for (const p of cutPieces) {
+    if (p.position.distanceTo(ctrlPos) < 0.18) {
+      vrGrabbedObj = p;
+      activeController = ctrl;
+      ctrl.attach(p);
+      return;
+    }
+  }
+  if (insidePotCount >= 3 && potGroup.position.distanceTo(ctrlPos) < 0.25) {
+    vrGrabbedObj = potGroup;
+    activeController = ctrl;
+    ctrl.attach(potGroup);
+  }
+}
+
+function onVRSelectEnd(e) {
+  if (vrGrabbedObj && e.target === activeController) {
+    scene.attach(vrGrabbedObj);
+    if (vrGrabbedObj === potGroup) {
+      tryPlacePotOnStove();
+    } else {
+      tryDropInPot(vrGrabbedObj);
+    }
+    vrGrabbedObj = null;
+    activeController = null;
+  }
+}
+
+controller1.addEventListener('selectstart', onVRSelectStart);
+controller1.addEventListener('selectend', onVRSelectEnd);
+controller2.addEventListener('selectstart', onVRSelectStart);
+controller2.addEventListener('selectend', onVRSelectEnd);
+
+// ===== 9. PCマウス操作 =====
+const raycaster = new THREE.Raycaster();
+const mouse = new THREE.Vector2();
+let pcDragged = null;
+const dragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -1.02);
+
+renderer.domElement.addEventListener('pointerdown', e => {
+  if (renderer.xr.isPresenting) return;
+  mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+  mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+  raycaster.setFromCamera(mouse, camera);
+
+  // ① 未カット野菜をクリック → 包丁で切る
+  const hitVeg = raycaster.intersectObjects(activeVeggies, false);
+  if (hitVeg.length > 0) {
+    sliceVeggie(hitVeg[0].object);
+    return;
+  }
+
+  // ② カット済み野菜をドラッグ → 鍋へ運ぶ
+  const hitPiece = raycaster.intersectObjects(cutPieces, false);
+  if (hitPiece.length > 0) {
+    pcDragged = hitPiece[0].object;
+    controls.enabled = false;
+    return;
+  }
+
+  // ③ 野菜3つ入りの鍋をドラッグ → 水色ガイドへ運ぶ
+  if (insidePotCount >= 3 && !potPlacedOnStove) {
+    const hitPot = raycaster.intersectObjects(potGroup.children, true);
+    if (hitPot.length > 0) {
+      pcDragged = potGroup;
+      controls.enabled = false;
+    }
+  }
+});
+
+renderer.domElement.addEventListener('pointermove', e => {
+  if (!pcDragged || renderer.xr.isPresenting) return;
+  mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+  mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+  raycaster.setFromCamera(mouse, camera);
+
+  const targetPoint = new THREE.Vector3();
+  if (raycaster.ray.intersectPlane(dragPlane, targetPoint)) {
+    pcDragged.position.set(targetPoint.x, 1.03, targetPoint.z);
+    leftHandTool.position.set(targetPoint.x - 0.13, 1.08, targetPoint.z + 0.04);
+  }
+});
+
+renderer.domElement.addEventListener('pointerup', () => {
+  if (!pcDragged) return;
+  if (pcDragged === potGroup) {
+    if (!tryPlacePotOnStove()) {
+      potGroup.position.copy(potInitialPos);
+    }
+  } else {
+    tryDropInPot(pcDragged);
+  }
+  pcDragged = null;
+  controls.enabled = true;
+});
+
+// ===== 10. PCモード＆VR起動ボタン =====
+document.getElementById('pcBtn').onclick = () => {
+  document.getElementById('startScreen').classList.add('hidden');
+  showMsg('PCモード開始！野菜をクリックして切ろう！', 1800);
+};
+
+async function startVR() {
+  if (!navigator.xr) {
+    alert('このブラウザまたは端末はWebXR非対応です。緑色の「PCモードでプレイ」をお試しください！');
+    return;
+  }
+  try {
+    const session = await navigator.xr.requestSession('immersive-vr', {
+      optionalFeatures: ['local-floor', 'hand-tracking']
+    });
+    document.getElementById('startScreen').classList.add('hidden');
+    renderer.xr.setSession(session);
+    rightHandTool.visible = false;
+    leftHandTool.visible = false;
+    session.addEventListener('end', () => {
+      rightHandTool.visible = true;
+      leftHandTool.visible = true;
+    });
+  } catch (err) {
+    alert('VRモードを開始できませんでした（VRヘッドセット未接続、またはローカルファイル制限の可能性があります）。「PCモードでプレイ」を押すとPC画面でそのまま遊べます！');
+  }
+}
+
+document.getElementById('vrBtn').onclick = startVR;
+document.getElementById('inGameVrBtn').onclick = startVR;
+document.getElementById('resetBtn').onclick = spawnVeggies;
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+spawnVeggies();
+
+const knifeTipPos = new THREE.Vector3();
+renderer.setAnimationLoop(() => {
+  if (holoGuide.visible) {
+    holoMat.opacity = 0.25 + Math.sin(performance.now() * 0.005) * 0.15;
+  }
+
+  if (renderer.xr.isPresenting && activeVeggies.length > 0) {
+    vrKnife.getWorldPosition(knifeTipPos);
+    for (let i = activeVeggies.length - 1; i >= 0; i--) {
+      if (activeVeggies[i].position.distanceTo(knifeTipPos) < 0.15) {
+        sliceVeggie(activeVeggies[i]);
+      }
+    }
+  }
+
+  controls.update();
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>
