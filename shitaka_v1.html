@@ -1,0 +1,3685 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>ソアリン・ファンタスティック・コースターVR - Ultra Real Edition</title>
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;900&family=Noto+Sans+JP:wght@400;700;900&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Three.js r128 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #020617;
+      font-family: 'Inter', 'Noto Sans JP', sans-serif;
+      color: #f8fafc;
+      touch-action: none;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+    }
+
+    #canvas-container canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* 2画面ステレオVR用の中央セパレータ */
+    #stereo-divider {
+      position: fixed;
+      top: 0;
+      bottom: 0;
+      left: 50%;
+      width: 2px;
+      background: rgba(0, 0, 0, 0.85);
+      transform: translateX(-50%);
+      z-index: 15;
+      pointer-events: none;
+      display: none;
+    }
+
+    /* 緊急停止（強制終了）ボタンの常時視認アニメーション */
+    @keyframes emergencyPulse {
+      0%, 100% {
+        box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.72), 0 8px 24px rgba(185, 28, 28, 0.55);
+      }
+      50% {
+        box-shadow: 0 0 0 10px rgba(239, 68, 68, 0), 0 8px 28px rgba(220, 38, 38, 0.8);
+      }
+    }
+
+    .btn-emergency {
+      animation: emergencyPulse 2.2s infinite;
+      transition: transform 0.12s ease, background-color 0.15s ease;
+    }
+
+    .btn-emergency:active {
+      transform: scale(0.94);
+    }
+
+    /* エリア通過時のシネマティックバナー */
+    #zone-banner {
+      transition: opacity 0.85s ease, transform 0.85s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* ガラスモーフィズムパネル */
+    .glass-panel {
+      background: rgba(8, 13, 26, 0.56);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+    }
+
+    .hud-btn {
+      transition: all 0.18s ease;
+    }
+    .hud-btn:hover {
+      background: rgba(255, 255, 255, 0.18);
+      transform: translateY(-1px);
+    }
+    .hud-btn:active {
+      transform: scale(0.95);
+    }
+    .hud-btn.active {
+      background: rgba(14, 165, 233, 0.45);
+      border-color: rgba(56, 189, 248, 0.85);
+      color: #ffffff;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 3Dレンダリング領域 -->
+  <div id="canvas-container"></div>
+
+  <!-- シネマティック・カメラ演出（実写ビネット・逆光レンズフレア・雲海ミスト＆水滴・高高度気流） -->
+  <canvas id="cinematic-canvas" class="fixed inset-0 w-full h-full z-10 pointer-events-none"></canvas>
+
+  <!-- ステレオVR分割線 -->
+  <div id="stereo-divider"></div>
+
+  <!-- 常時最前面に表示される「強制終了（緊急停止）」ボタン -->
+  <button
+    id="btn-emergency-stop"
+    type="button"
+    title="緊急停止 / 強制終了 (ESCキー)"
+    class="btn-emergency hidden fixed top-3 right-3 sm:top-5 sm:right-5 z-50 flex items-center gap-2 px-4 py-2.5 sm:px-5 sm:py-3 rounded-2xl bg-gradient-to-b from-red-500 to-red-700 hover:from-red-400 hover:to-red-600 text-white font-black text-xs sm:text-sm tracking-wider border-2 border-red-300/70 cursor-pointer"
+  >
+    <svg class="w-4 h-4 sm:w-5 sm:h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+      <polygon points="7.86 2 16.14 2 22 7.86 22 16.14 16.14 22 7.86 22 2 16.14 2 7.86 7.86 2"></polygon>
+      <rect x="9" y="9" width="6" height="6" fill="currentColor"></rect>
+    </svg>
+    <span>強制終了 <span class="hidden sm:inline opacity-80 font-semibold">(ESC)</span></span>
+  </button>
+
+  <!-- 走行中HUD -->
+  <div id="hud-overlay" class="hidden fixed inset-0 z-20 pointer-events-none flex flex-col justify-between p-3 sm:p-5">
+    <!-- 左上：エリア名＆速度・標高テレメトリ -->
+    <div class="flex flex-col items-start gap-2 max-w-[66%] sm:max-w-sm">
+      <div class="glass-panel rounded-2xl px-3.5 py-2.5 sm:px-4 sm:py-3 shadow-2xl">
+        <div class="flex items-center gap-2 mb-1">
+          <span id="hud-zone-dot" class="w-2.5 h-2.5 rounded-full bg-amber-300 shadow-[0_0_12px_#fcd34d]"></span>
+          <span id="hud-zone-name" class="text-xs sm:text-sm font-bold tracking-wide text-white truncate">スイス・アルプス朝陽の雲海＆熱気球</span>
+        </div>
+        <div class="flex items-baseline gap-3.5 sm:gap-4 text-slate-200">
+          <div>
+            <span id="hud-speed" class="text-2xl sm:text-3xl font-black tabular-nums text-white">180</span>
+            <span class="text-[10px] sm:text-xs font-semibold text-sky-300 ml-0.5">km/h</span>
+          </div>
+          <div class="border-l border-white/15 pl-3">
+            <span class="text-[10px] text-slate-400 block leading-none">ALTITUDE</span>
+            <span id="hud-alt" class="text-sm sm:text-base font-bold tabular-nums text-emerald-300">28</span>
+            <span class="text-[10px] text-slate-300">m</span>
+          </div>
+          <div class="border-l border-white/15 pl-3 hidden sm:block">
+            <span class="text-[10px] text-slate-400 block leading-none">PHASE</span>
+            <span id="hud-phase" class="text-xs font-bold text-amber-300">CLIMB</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 中央：エリア切り替え時のシネマティックバナー -->
+    <div id="zone-banner" class="self-center text-center opacity-0 translate-y-4 pointer-events-none px-4">
+      <p id="banner-en" class="text-[11px] sm:text-xs font-bold tracking-[0.42em] text-amber-200/95 uppercase drop-shadow-md"></p>
+      <h2 id="banner-jp" class="text-2xl sm:text-4xl md:text-5xl font-black tracking-wider text-white drop-shadow-[0_4px_28px_rgba(0,0,0,0.92)] mt-1"></h2>
+    </div>
+
+    <!-- 下部：世界一周プログレスバー＆VR・ソアリン視点・エリアワープ -->
+    <div class="flex flex-col items-center gap-2 w-full">
+      <div class="glass-panel rounded-full px-3 py-1.5 w-full max-w-lg flex items-center gap-2.5">
+        <span class="text-[10px] font-bold tracking-wider text-amber-200 shrink-0">FANTASTIC FLIGHT</span>
+        <div class="relative flex-1 h-1.5 bg-white/15 rounded-full overflow-hidden">
+          <div id="hud-progress" class="h-full bg-gradient-to-r from-amber-300 via-sky-400 via-pink-400 to-emerald-400 rounded-full w-0"></div>
+        </div>
+        <span id="hud-percent" class="text-[10px] font-bold tabular-nums text-white w-8 text-right">0%</span>
+      </div>
+
+      <!-- 操作ボタン群 -->
+      <div class="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
+        <button id="btn-soarin-view" type="button" class="hud-btn glass-panel rounded-xl px-2.5 py-2 text-xs font-bold text-slate-100 flex items-center gap-1 cursor-pointer active" title="リアル乗車視点とソアリン視点を切り替え">
+          <span id="soarin-view-label">リアル乗車視点</span>
+        </button>
+
+        <button id="btn-jump-santorini" type="button" class="hud-btn glass-panel rounded-xl px-2.5 py-2 text-xs font-bold text-cyan-200 border-cyan-400/35 cursor-pointer" title="サントリーニ＆虹の海へ移動">
+          <span>虹の海</span>
+        </button>
+
+        <button id="btn-jump-paris" type="button" class="hud-btn glass-panel rounded-xl px-2.5 py-2 text-xs font-bold text-rose-200 border-rose-400/35 cursor-pointer" title="パリ黄金夕暮れ＆観覧車へ移動">
+          <span>パリ</span>
+        </button>
+
+        <button id="btn-jump-night" type="button" class="hud-btn glass-panel rounded-xl px-2.5 py-2 text-xs font-bold text-amber-200 border-amber-400/35 cursor-pointer" title="東京ベイ＆光の城＆大花火へ移動">
+          <span>城＆花火</span>
+        </button>
+
+        <button id="btn-jump-aurora" type="button" class="hud-btn glass-panel rounded-xl px-2.5 py-2 text-xs font-bold text-emerald-200 border-emerald-400/35 cursor-pointer" title="オーロラ＆光の庭園へ移動">
+          <span>オーロラ</span>
+        </button>
+
+        <button id="btn-stereo" type="button" class="hud-btn glass-panel rounded-xl px-2.5 py-2 text-xs font-bold text-slate-100 flex items-center gap-1 cursor-pointer">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="2" y="6" width="20" height="12" rx="3"></rect>
+            <circle cx="8" cy="12" r="2.2"></circle>
+            <circle cx="16" cy="12" r="2.2"></circle>
+          </svg>
+          <span>2画面VR</span>
+        </button>
+
+        <button id="btn-webxr" type="button" class="hud-btn glass-panel rounded-xl px-2.5 py-2 text-xs font-bold text-slate-100 hidden items-center gap-1 cursor-pointer">
+          <span>WebXR</span>
+        </button>
+
+        <button id="btn-gyro" type="button" class="hud-btn glass-panel rounded-xl px-2.5 py-2 text-xs font-bold text-slate-100 cursor-pointer">
+          <span>ジャイロ</span>
+        </button>
+
+        <button id="btn-reset-view" type="button" class="hud-btn glass-panel rounded-xl px-2.5 py-2 text-xs font-bold text-slate-100 cursor-pointer">
+          <span>正面</span>
+        </button>
+
+        <button id="btn-sound" type="button" class="hud-btn glass-panel rounded-xl px-2.5 py-2 text-xs font-bold text-slate-100 active cursor-pointer">
+          <span id="sound-label">音声 ON</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- スタート画面オーバーレイ -->
+  <div id="start-screen" class="fixed inset-0 z-30 flex items-center justify-center p-4 bg-gradient-to-b from-slate-950/65 via-indigo-950/55 to-slate-950/85 backdrop-blur-md">
+    <div class="glass-panel rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl border border-white/20 text-center">
+      <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-400/20 border border-amber-300/45 text-amber-200 text-xs font-bold tracking-widest uppercase mb-4">
+        <span class="w-2 h-2 rounded-full bg-amber-300 animate-pulse"></span>
+        SOARIN' FANTASTIC FLIGHT VR — ULTRA REAL
+      </div>
+
+      <h1 class="text-2xl sm:text-4xl font-black tracking-tight text-white leading-tight drop-shadow">
+        キラメキ世界一周<br class="sm:hidden" />ソアリンVRコースター
+      </h1>
+      <p class="mt-3 text-xs sm:text-sm text-slate-200 leading-relaxed">
+        視界のど真ん中を貫く<strong class="text-sky-200">リアル最前列レール</strong>で、朝陽と<strong class="text-amber-200">熱気球</strong>舞う標高420mの雲海ダイブから、<strong class="text-cyan-200">虹架かるサントリーニの海</strong>、大観覧車＆<strong class="text-rose-200">シャンパンフラッシュのパリ</strong>、<strong class="text-amber-200">光のファンタジア城＆大花火</strong>、<strong class="text-emerald-200">オーロラ＆光のスーパーツリー庭園</strong>までを実写シネマ画質で駆け巡ります。
+      </p>
+
+      <!-- コース見どころ -->
+      <div class="mt-5 grid grid-cols-2 gap-2 text-left text-[11px] sm:text-xs">
+        <div class="rounded-xl bg-white/5 border border-white/10 p-2.5">
+          <div class="font-bold text-amber-300">朝陽の雲海＆熱気球 420m</div>
+          <div class="text-slate-300 mt-0.5">約6秒で雲海を突破し超急斜面ダイブ</div>
+        </div>
+        <div class="rounded-xl bg-white/5 border border-white/10 p-2.5">
+          <div class="font-bold text-pink-300">光の城・ランタン＆大花火</div>
+          <div class="text-slate-300 mt-0.5">東京ベイ夜景＋お城＋フィナーレ花火</div>
+        </div>
+        <div class="rounded-xl bg-white/5 border border-white/10 p-2.5">
+          <div class="font-bold text-emerald-300">オーロラ＆光の庭園 335m</div>
+          <div class="text-slate-300 mt-0.5">揺らめくオーロラと輝く巨大樹を滑空</div>
+        </div>
+        <div class="rounded-xl bg-red-500/10 border border-red-400/35 p-2.5">
+          <div class="font-bold text-red-300">常時「強制終了」可能</div>
+          <div class="text-slate-300 mt-0.5">右上の赤ボタン or ESCで即座に停止</div>
+        </div>
+      </div>
+
+      <!-- 設定オプション -->
+      <div class="mt-5 flex flex-wrap items-center justify-center gap-2.5 text-xs text-slate-200">
+        <label class="flex items-center gap-2 bg-white/5 border border-white/10 rounded-xl px-3 py-2 cursor-pointer">
+          <input id="opt-sound" type="checkbox" checked class="accent-amber-400 w-4 h-4" />
+          <span class="font-semibold">音楽＆効果音 ON</span>
+        </label>
+        <label class="flex items-center gap-2 bg-white/5 border border-white/10 rounded-xl px-3 py-2 cursor-pointer">
+          <input id="opt-soarin" type="checkbox" class="accent-emerald-400 w-4 h-4" />
+          <span class="font-semibold">ソアリン視点(車体非表示)</span>
+        </label>
+        <label class="flex items-center gap-2 bg-white/5 border border-white/10 rounded-xl px-3 py-2">
+          <span class="font-semibold text-slate-300">画質:</span>
+          <select id="opt-quality" class="bg-slate-900 text-white font-bold rounded-lg px-2 py-0.5 border border-white/20 outline-none">
+            <option value="high" selected>高画質 (HDRブルーム)</option>
+            <option value="standard">標準 (軽量)</option>
+          </select>
+        </label>
+      </div>
+
+      <!-- スタートボタン群 -->
+      <div class="mt-6 flex flex-col sm:flex-row gap-2.5">
+        <button
+          id="btn-start-ride"
+          type="button"
+          class="flex-1 py-4 rounded-2xl bg-gradient-to-r from-sky-400 via-blue-500 to-indigo-600 hover:from-sky-300 hover:via-blue-400 hover:to-indigo-500 text-white font-black text-base tracking-wider shadow-[0_10px_35px_rgba(56,189,248,0.45)] transition transform active:scale-95 cursor-pointer"
+        >
+          朝陽の雲海＆熱気球から出発
+        </button>
+        <button
+          id="btn-start-night"
+          type="button"
+          class="sm:w-48 py-4 rounded-2xl bg-gradient-to-r from-amber-400 via-rose-500 to-purple-600 hover:from-amber-300 hover:via-rose-400 hover:to-purple-500 text-white font-black text-sm tracking-wider shadow-[0_10px_30px_rgba(244,63,94,0.42)] transition transform active:scale-95 cursor-pointer"
+        >
+          光の城＆花火から出発
+        </button>
+      </div>
+
+      <p class="mt-3 text-[11px] text-slate-300">
+        ※ 画面ドラッグまたはスマホの傾きで360°見渡せます。いつでも右上の赤い「強制終了」またはESCキーで停止できます。
+      </p>
+    </div>
+  </div>
+
+  <!-- 緊急停止（強制終了）完了画面 -->
+  <div id="stopped-screen" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/92 backdrop-blur-lg">
+    <div class="glass-panel rounded-3xl max-w-md w-full p-7 border border-red-500/40 text-center shadow-2xl">
+      <div class="w-16 h-16 mx-auto rounded-2xl bg-red-500/20 border border-red-400/50 flex items-center justify-center text-red-400 mb-4">
+        <svg class="w-9 h-9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+          <polygon points="7.86 2 16.14 2 22 7.86 22 16.14 16.14 22 7.86 22 2 16.14 2 7.86 7.86 2"></polygon>
+          <line x1="15" y1="9" x2="9" y2="15"></line>
+          <line x1="9" y1="9" x2="15" y2="15"></line>
+        </svg>
+      </div>
+      <h2 class="text-2xl font-black text-white">ライドを強制終了しました</h2>
+      <p class="mt-2.5 text-sm text-slate-300 leading-relaxed">
+        映像レンダリング・走行シミュレーション・音声出力・VRセッションをすべて安全に停止しました。
+      </p>
+      <div class="mt-6 flex flex-col sm:flex-row gap-2.5">
+        <button
+          id="btn-restart"
+          type="button"
+          class="flex-1 py-3.5 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-white font-bold text-sm cursor-pointer transition active:scale-95"
+        >
+          最初から再開する
+        </button>
+        <button
+          id="btn-back-title"
+          type="button"
+          class="flex-1 py-3.5 rounded-2xl bg-white/10 hover:bg-white/20 text-slate-100 font-bold text-sm border border-white/15 cursor-pointer transition active:scale-95"
+        >
+          タイトルへ戻る
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 通知トースト（alert不使用） -->
+  <div id="toast-msg" class="fixed bottom-24 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-slate-900/90 border border-white/20 text-white text-xs sm:text-sm font-semibold shadow-xl pointer-events-none opacity-0 transition-opacity duration-300"></div>
+
+  <script>
+    'use strict';
+
+    // =========================================================================
+    // 1. グローバル状態 & キラメキ世界5大ファンタスティックエリア
+    // =========================================================================
+    const STATE = {
+      isRunning: false,
+      isStopped: false,
+      isStereo: false,
+      isGyroEnabled: false,
+      isSoarinView: false,     // デフォルトでレール中央＆リアル車体が見える本格乗車視点
+      soundEnabled: true,
+      quality: 'high',
+      t: 0.0,                  // コース上の正規化位置 (0.0 〜 1.0)
+      speed: 52.0,             // 現在速度 (m/s)
+      baseMinSpeed: 24.0,
+      maxSpeed: 146.0,         // 最高速度 (約525 km/h 相当)
+      currentZoneIndex: -1,
+      lookYaw: 0,
+      lookPitch: 0,
+      gyroBaseAlpha: null,
+      gyroYaw: 0,
+      gyroPitch: 0,
+      xrSession: null,
+      clock: null,
+      elapsed: 0
+    };
+
+    const ZONES = [
+      {
+        id: 'alps',
+        start: 0.00,
+        end: 0.21,
+        nameJp: 'スイス・アルプス朝陽の雲海＆熱気球',
+        nameEn: 'SWISS ALPS & BALLOON FESTIVAL — 420M',
+        dotColor: '#fcd34d',
+        skyTop: 0x0b3b8c,
+        skyHorizon: 0xffd7b0,
+        fogColor: 0xe6c8b8,
+        fogDensity: 0.00052,
+        sunColor: 0xfff0d4,
+        sunIntensity: 2.25,
+        ambientColor: 0xaac8eb,
+        sunDir: new THREE.Vector3(0.55, 0.36, -0.75).normalize(),
+        cloudTint: 0xfff1e2,
+        cloudDensity: 0.60,
+        nightFactor: 0.0,
+        auroraFactor: 0.0,
+        bloomStrength: 0.58,
+        chord: [261.63, 329.63, 392.00, 493.88, 587.33] // Cmaj9
+      },
+      {
+        id: 'santorini',
+        start: 0.21,
+        end: 0.40,
+        nameJp: '地中海サントリーニ＆虹のラグーン',
+        nameEn: 'SANTORINI & RAINBOW LAGOON',
+        dotColor: '#22d3ee',
+        skyTop: 0x0369a1,
+        skyHorizon: 0xbaf2ff,
+        fogColor: 0x9ce2f8,
+        fogDensity: 0.00040,
+        sunColor: 0xfffbe6,
+        sunIntensity: 2.45,
+        ambientColor: 0xb4e3f8,
+        sunDir: new THREE.Vector3(0.45, 0.68, 0.55).normalize(),
+        cloudTint: 0xffffff,
+        cloudDensity: 0.42,
+        nightFactor: 0.0,
+        auroraFactor: 0.0,
+        bloomStrength: 0.68,
+        chord: [293.66, 369.99, 440.00, 554.37, 659.25] // Dmaj9
+      },
+      {
+        id: 'paris',
+        start: 0.40,
+        end: 0.60,
+        nameJp: 'パリ・黄金の夕暮れ＆大観覧車',
+        nameEn: 'PARIS GOLDEN TWILIGHT & GRANDE ROUE',
+        dotColor: '#fb7185',
+        skyTop: 0x161742,
+        skyHorizon: 0xff7b54,
+        fogColor: 0xc2656d,
+        fogDensity: 0.00048,
+        sunColor: 0xff9b60,
+        sunIntensity: 1.85,
+        ambientColor: 0x745f8c,
+        sunDir: new THREE.Vector3(-0.78, 0.14, 0.58).normalize(),
+        cloudTint: 0xffaa88,
+        cloudDensity: 0.50,
+        nightFactor: 0.46,
+        auroraFactor: 0.0,
+        bloomStrength: 0.85,
+        chord: [220.00, 277.18, 329.63, 415.30, 493.88] // Amaj9
+      },
+      {
+        id: 'tokyo',
+        start: 0.60,
+        end: 0.82,
+        nameJp: '東京ベイ＆光のファンタジア城＆大花火',
+        nameEn: 'TOKYO BAY, FANTASIA CASTLE & FIREWORKS',
+        dotColor: '#fbbf24',
+        skyTop: 0x030717,
+        skyHorizon: 0x251a48,
+        fogColor: 0x141532,
+        fogDensity: 0.00042,
+        sunColor: 0xb8d4ff,
+        sunIntensity: 0.72,
+        ambientColor: 0x3b4278,
+        sunDir: new THREE.Vector3(-0.42, 0.42, -0.80).normalize(),
+        cloudTint: 0x453b7a,
+        cloudDensity: 0.25,
+        nightFactor: 1.0,
+        auroraFactor: 0.12,
+        bloomStrength: 1.12,
+        chord: [349.23, 440.00, 523.25, 659.25, 783.99] // Fmaj9
+      },
+      {
+        id: 'aurora',
+        start: 0.82,
+        end: 1.00,
+        nameJp: 'オーロラの夜空＆光のスーパーツリー庭園',
+        nameEn: 'NORTHERN LIGHTS & LUMINOUS SUPERTREE GARDEN',
+        dotColor: '#34d399',
+        skyTop: 0x020b18,
+        skyHorizon: 0x0d3d4a,
+        fogColor: 0x0a2538,
+        fogDensity: 0.00044,
+        sunColor: 0x8ef7dc,
+        sunIntensity: 0.90,
+        ambientColor: 0x2d6478,
+        sunDir: new THREE.Vector3(0.25, 0.55, -0.78).normalize(),
+        cloudTint: 0x389892,
+        cloudDensity: 0.30,
+        nightFactor: 0.92,
+        auroraFactor: 1.0,
+        bloomStrength: 1.15,
+        chord: [311.13, 392.00, 466.16, 587.33, 698.46] // Ebmaj9
+      }
+    ];
+
+    // Three.js & シーンオブジェクト参照
+    let scene = null;
+    let renderer = null;
+    let camera = null;
+    let stereoLeftCam = null;
+    let stereoRightCam = null;
+    let cameraRig = null;
+    let userHead = null;
+    let coasterCart = null;
+    let cartHeadlight = null;
+    let cartHeadlightTarget = null;
+    let cartSpeedBarMat = null;
+    let trackCurve = null;
+    let trackSamples = [];
+    let trackLength = 1;
+
+    let sunLight = null;
+    let hemiLight = null;
+    let skyUniforms = null;
+    let waterUniforms = null;
+    let terrainUniforms = null;
+    let auroraUniforms = null;
+    let bloomPipeline = null;
+    let cloudMesh = null;
+    let starField = null;
+    let cinematicCanvas = null;
+    let cinematicCtx = null;
+
+    // 動的アニメーショングループ
+    const dynamicProps = {
+      balloons: [],
+      birds: [],
+      ferrisWheel: null,
+      sparkleMeshes: [],
+      searchlights: [],
+      lanterns: null,
+      lanternBasePos: [],
+      fireworks: [],
+      fireworkTimer: 0,
+      supertreeCanopies: [],
+      rainbowMat: null
+    };
+    const particleSystems = {
+      ambient: null
+    };
+
+    let lastBannerZone = -1;
+    let smoothedBank = 0;
+    let smoothedGOffset = 0;
+    let smoothedPitchKick = 0;
+    let prevSlope = 0;
+    let currentNightFactor = 0;
+    let currentAuroraFactor = 0;
+    let currentBloomStrength = 0.65;
+    let lensDroplets = [];
+
+    // 毎フレームのGCを避ける再利用オブジェクト
+    const _pos = new THREE.Vector3();
+    const _tangent = new THREE.Vector3();
+    const _nextTangent = new THREE.Vector3();
+    const _back = new THREE.Vector3();
+    const _right = new THREE.Vector3();
+    const _up = new THREE.Vector3();
+    const _worldUp = new THREE.Vector3(0, 1, 0);
+    const _fallbackUp = new THREE.Vector3(0, 0, 1);
+    const _rotMatrix = new THREE.Matrix4();
+    const _bankQuat = new THREE.Quaternion();
+    const _sunScreenPos = new THREE.Vector3();
+    const _tmpColorA = new THREE.Color();
+    const _tmpColorB = new THREE.Color();
+    const _tmpVecA = new THREE.Vector3();
+    const _tmpVecB = new THREE.Vector3();
+
+    // =========================================================================
+    // 2. プロシージャル音響エンジン（ソアリン風オーケストラ＆ハープ＋コースター走行音）
+    // =========================================================================
+    const AUDIO = {
+      ctx: null,
+      masterGain: null,
+      windGain: null,
+      windFilter: null,
+      railGain: null,
+      railFilter: null,
+      liftOsc: null,
+      liftGain: null,
+      padOscs: [],
+      padGain: null,
+      padFilter: null,
+      harpTimer: 0,
+      currentChordIdx: -1,
+      active: false,
+
+      init() {
+        if (this.ctx) return;
+        try {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) return;
+          this.ctx = new AudioCtx();
+          this.masterGain = this.ctx.createGain();
+          this.masterGain.gain.value = STATE.soundEnabled ? 0.42 : 0.0;
+          this.masterGain.connect(this.ctx.destination);
+
+          // ノイズバッファ生成（風切り音・レール走行音用）
+          const sr = this.ctx.sampleRate;
+          const noiseBuf = this.ctx.createBuffer(1, sr * 2, sr);
+          const data = noiseBuf.getChannelData(0);
+          for (let i = 0; i < data.length; i++) {
+            data[i] = Math.random() * 2 - 1;
+          }
+
+          // 1) 高速風切り音
+          const windSrc = this.ctx.createBufferSource();
+          windSrc.buffer = noiseBuf;
+          windSrc.loop = true;
+          this.windFilter = this.ctx.createBiquadFilter();
+          this.windFilter.type = 'bandpass';
+          this.windFilter.frequency.value = 420;
+          this.windFilter.Q.value = 0.85;
+          this.windGain = this.ctx.createGain();
+          this.windGain.gain.value = 0.0;
+          windSrc.connect(this.windFilter);
+          this.windFilter.connect(this.windGain);
+          this.windGain.connect(this.masterGain);
+          windSrc.start();
+
+          // 2) レール走行ゴロゴロ音
+          const railSrc = this.ctx.createBufferSource();
+          railSrc.buffer = noiseBuf;
+          railSrc.loop = true;
+          this.railFilter = this.ctx.createBiquadFilter();
+          this.railFilter.type = 'lowpass';
+          this.railFilter.frequency.value = 180;
+          this.railGain = this.ctx.createGain();
+          this.railGain.gain.value = 0.0;
+          railSrc.connect(this.railFilter);
+          this.railFilter.connect(this.railGain);
+          this.railGain.connect(this.masterGain);
+          railSrc.start();
+
+          // 3) リニア電磁急上昇サウンド
+          this.liftOsc = this.ctx.createOscillator();
+          this.liftOsc.type = 'sawtooth';
+          this.liftOsc.frequency.value = 120;
+          const liftFilter = this.ctx.createBiquadFilter();
+          liftFilter.type = 'bandpass';
+          liftFilter.frequency.value = 340;
+          liftFilter.Q.value = 2.0;
+          this.liftGain = this.ctx.createGain();
+          this.liftGain.gain.value = 0.0;
+          this.liftOsc.connect(liftFilter);
+          liftFilter.connect(this.liftGain);
+          this.liftGain.connect(this.masterGain);
+          this.liftOsc.start();
+
+          // 4) ソアリン風壮麗ストリングス・オーケストラパッド（5声和音）
+          this.padFilter = this.ctx.createBiquadFilter();
+          this.padFilter.type = 'lowpass';
+          this.padFilter.frequency.value = 1150;
+          this.padGain = this.ctx.createGain();
+          this.padGain.gain.value = 0.0;
+          this.padFilter.connect(this.padGain);
+          this.padGain.connect(this.masterGain);
+
+          const baseChord = ZONES[0].chord;
+          for (let i = 0; i < 5; i++) {
+            const osc = this.ctx.createOscillator();
+            osc.type = i % 2 === 0 ? 'triangle' : 'sine';
+            osc.frequency.value = baseChord[i] * (i === 0 ? 0.5 : 1.0);
+            const g = this.ctx.createGain();
+            g.gain.value = i === 0 ? 0.24 : 0.14;
+            osc.connect(g);
+            g.connect(this.padFilter);
+            osc.start();
+            this.padOscs.push(osc);
+          }
+
+          this.active = true;
+        } catch (err) {
+          console.warn('Audio init skipped:', err);
+        }
+      },
+
+      resume() {
+        if (!this.ctx) this.init();
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume().catch(() => {});
+        }
+        if (this.masterGain && this.ctx) {
+          this.masterGain.gain.setTargetAtTime(STATE.soundEnabled ? 0.42 : 0.0, this.ctx.currentTime, 0.08);
+        }
+      },
+
+      playHarpNote(freq) {
+        if (!this.ctx || !STATE.soundEnabled || !STATE.isRunning) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now);
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.exponentialRampToValueAtTime(0.09, now + 0.025);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.45);
+        osc.connect(gain);
+        gain.connect(this.masterGain);
+        osc.start(now);
+        osc.stop(now + 1.5);
+      },
+
+      playFireworkBoom() {
+        if (!this.ctx || !STATE.soundEnabled || !STATE.isRunning) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(98, now);
+        osc.frequency.exponentialRampToValueAtTime(28, now + 0.42);
+        gain.gain.setValueAtTime(0.16, now);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.50);
+        osc.connect(gain);
+        gain.connect(this.masterGain);
+        osc.start(now);
+        osc.stop(now + 0.52);
+      },
+
+      update(speed, slope, zoneIdx, dt) {
+        if (!this.active || !this.ctx || !STATE.isRunning) return;
+        const now = this.ctx.currentTime;
+        const targetMaster = STATE.soundEnabled ? 0.42 : 0.0;
+        this.masterGain.gain.setTargetAtTime(targetMaster, now, 0.08);
+
+        const speedNorm = THREE.MathUtils.clamp((speed - 20) / 120, 0, 1);
+
+        // 風切り音（高速ダイブほど爽快に鳴る）
+        this.windFilter.frequency.setTargetAtTime(280 + speedNorm * 1450, now, 0.06);
+        this.windGain.gain.setTargetAtTime(0.04 + speedNorm * 0.28, now, 0.06);
+
+        // レール走行音（ソアリン視点時は控えめに、乗車視点時はリアルに鳴らす）
+        const railMult = STATE.isSoarinView ? 0.18 : 1.0;
+        this.railFilter.frequency.setTargetAtTime(120 + speedNorm * 320, now, 0.06);
+        this.railGain.gain.setTargetAtTime((0.05 + speedNorm * 0.22) * railMult, now, 0.06);
+
+        // 急斜面リニア上昇音
+        const isClimbing = slope > 0.22;
+        this.liftOsc.frequency.setTargetAtTime(110 + speedNorm * 180, now, 0.08);
+        this.liftGain.gain.setTargetAtTime(isClimbing ? 0.09 : 0.0, now, 0.08);
+
+        // エリアに応じたソアリン風オーケストラ和音遷移
+        const zone = ZONES[zoneIdx] || ZONES[0];
+        if (zoneIdx !== this.currentChordIdx && zone.chord) {
+          this.currentChordIdx = zoneIdx;
+          for (let i = 0; i < this.padOscs.length; i++) {
+            const f = zone.chord[i] * (i === 0 ? 0.5 : 1.0);
+            this.padOscs[i].frequency.setTargetAtTime(f, now, 0.9);
+          }
+        }
+        this.padGain.gain.setTargetAtTime(0.28, now, 0.5);
+        this.padFilter.frequency.setTargetAtTime(850 + speedNorm * 950, now, 0.3);
+
+        // キラキラと響く魔法のハープアルペジオ
+        this.harpTimer -= dt;
+        if (this.harpTimer <= 0 && zone.chord) {
+          this.harpTimer = 0.55 + Math.random() * 0.65;
+          const note = zone.chord[Math.floor(Math.random() * zone.chord.length)] * (Math.random() > 0.45 ? 2.0 : 1.0);
+          this.playHarpNote(note);
+        }
+      },
+
+      stopImmediately() {
+        if (!this.ctx || !this.masterGain) return;
+        try {
+          const now = this.ctx.currentTime;
+          this.masterGain.gain.cancelScheduledValues(now);
+          this.masterGain.gain.setValueAtTime(0.0, now);
+          if (this.ctx.state === 'running') {
+            this.ctx.suspend().catch(() => {});
+          }
+        } catch (err) {
+          console.warn('Audio stop warning:', err);
+        }
+      }
+    };
+
+    // =========================================================================
+    // 3. 世界一周ジェットコースター・コース生成（標高420m雲海突破＆3大メガドロップ）
+    // =========================================================================
+    function buildTrackCurve() {
+      // 広大な環状パノラマコース（半径約 1650m、総延長約 12km）
+      // 極座標 (angleDeg, radius, height) から滑らかな閉曲線CatmullRomCurve3を生成
+      const specs = [
+        // --- ZONE 0: スイス・アルプス朝陽の雲海＆熱気球（約6秒で420m突破＆超急降下） ---
+        { a: 0,   r: 1580, y: 26 },
+        { a: 4,   r: 1600, y: 115 },
+        { a: 9,   r: 1620, y: 265 },
+        { a: 14,  r: 1635, y: 398 },
+        { a: 19,  r: 1645, y: 424 }, // 標高424m 雲海突破＆熱気球パノラマ頂上！
+        { a: 24,  r: 1640, y: 416 }, // 頂上で一瞬の溜め（眼下の絶景を見せつける）
+        { a: 29,  r: 1600, y: 235 }, // 75度級超急降下！
+        { a: 35,  r: 1540, y: 42 },  // 氷河谷底へ猛スピード突入
+        { a: 44,  r: 1610, y: 128 }, // キャメルバック浮遊エアタイム
+        { a: 54,  r: 1560, y: 55 },
+        { a: 66,  r: 1650, y: 118 },
+
+        // --- ZONE 1: 地中海サントリーニ＆虹のラグーン ---
+        { a: 78,  r: 1590, y: 158 },
+        { a: 90,  r: 1500, y: 28 },  // エメラルド海面スレスレ疾走＆虹アーチくぐり！
+        { a: 102, r: 1580, y: 95 },
+        { a: 115, r: 1660, y: 148 },
+        { a: 128, r: 1550, y: 36 },
+        { a: 140, r: 1620, y: 115 },
+
+        // --- ZONE 2: パリ・黄金の夕暮れ＆大観覧車＆シャンパンフラッシュ ---
+        { a: 152, r: 1640, y: 215 },
+        { a: 164, r: 1610, y: 268 }, // エッフェル塔展望レベル高高度パノラマ
+        { a: 175, r: 1530, y: 74 },  // エッフェル塔＆大観覧車の間へ急降下！
+        { a: 187, r: 1610, y: 128 },
+        { a: 199, r: 1560, y: 52 },
+        { a: 210, r: 1630, y: 120 },
+
+        // --- ZONE 3: 東京ベイ＆光のファンタジア城＆スカイランタン＆大花火 ---
+        { a: 220, r: 1660, y: 255 },
+        { a: 229, r: 1670, y: 315 }, // 東京ベイ＆富士山＆城を見下ろす超高高度
+        { a: 238, r: 1580, y: 122 }, // 花火とスカイランタンの中へダイブ！
+        { a: 249, r: 1510, y: 34 },  // ファンタジア城＆レインボーブリッジ前を猛スピード滑空
+        { a: 262, r: 1610, y: 138 },
+        { a: 274, r: 1550, y: 48 },
+        { a: 286, r: 1630, y: 122 },
+
+        // --- ZONE 4: オーロラの夜空＆光のスーパーツリー庭園 ---
+        { a: 296, r: 1670, y: 278 },
+        { a: 305, r: 1675, y: 338 }, // オーロラカーテン直下の標高338m頂上！
+        { a: 314, r: 1570, y: 112 }, // スーパーツリー庭園の谷間へ超急降下！
+        { a: 325, r: 1515, y: 34 },
+        { a: 337, r: 1605, y: 115 },
+        { a: 349, r: 1575, y: 46 }
+      ];
+
+      const controlPts = specs.map((s) => {
+        const rad = THREE.MathUtils.degToRad(s.a);
+        return new THREE.Vector3(Math.cos(rad) * s.r, s.y, Math.sin(rad) * s.r);
+      });
+
+      trackCurve = new THREE.CatmullRomCurve3(controlPts, true, 'catmullrom', 0.42);
+      trackLength = trackCurve.getLength();
+
+      // 地形彫刻やランドマーク配置用の高密度サンプルキャッシュ
+      trackSamples = [];
+      const sampleCount = 360;
+      for (let i = 0; i < sampleCount; i++) {
+        const t = i / sampleCount;
+        trackSamples.push(trackCurve.getPointAt(t));
+      }
+    }
+
+    // コース上の任意の正規化位置 t から、進行方向に対して右/上/前方オフセットのワールド座標を算出
+    function getOffsetPosOnTrack(t, rightOffset, upOffset, forwardOffset = 0) {
+      const tt = ((t % 1) + 1) % 1;
+      const p = trackCurve.getPointAt(tt);
+      const tan = trackCurve.getTangentAt(tt).normalize();
+      const back = tan.clone().negate();
+      const right = new THREE.Vector3().crossVectors(_worldUp, back);
+      if (right.lengthSq() < 0.0001) right.set(1, 0, 0);
+      right.normalize();
+      const up = new THREE.Vector3().crossVectors(back, right).normalize();
+      return p
+        .addScaledVector(right, rightOffset)
+        .addScaledVector(up, upOffset)
+        .addScaledVector(tan, forwardOffset);
+    }
+
+    // =========================================================================
+    // 4. レール（視界ど真ん中貫通）＆最前列オープンノーズ車両の構築
+    // =========================================================================
+    function buildTrackMesh() {
+      const trackGroup = new THREE.Group();
+      const railSegs = STATE.quality === 'high' ? 920 : 540;
+      const halfGauge = 0.72; // 視界の中央にギュッと収まるリアルなコースター軌間
+
+      const leftPts = [];
+      const rightPts = [];
+      const centerSpinePts = [];
+      const centerGlowPts = [];
+
+      const p = new THREE.Vector3();
+      const tan = new THREE.Vector3();
+      const b = new THREE.Vector3();
+      const r = new THREE.Vector3();
+      const u = new THREE.Vector3();
+
+      for (let i = 0; i < railSegs; i++) {
+        const t = i / railSegs;
+        trackCurve.getPointAt(t, p);
+        trackCurve.getTangentAt(t, tan).normalize();
+
+        b.copy(tan).negate();
+        r.crossVectors(_worldUp, b);
+        if (r.lengthSq() < 0.0001) r.crossVectors(_fallbackUp, b);
+        r.normalize();
+        u.crossVectors(b, r).normalize();
+
+        leftPts.push(p.clone().addScaledVector(r, -halfGauge));
+        rightPts.push(p.clone().addScaledVector(r, halfGauge));
+        centerSpinePts.push(p.clone().addScaledVector(u, -0.34));
+        centerGlowPts.push(p.clone().addScaledVector(u, -0.04));
+      }
+
+      // 鏡面クロームの左右走行レール（空と太陽・夜景がリアルに反射）
+      const railMat = new THREE.MeshStandardMaterial({
+        color: 0xeaf2f8,
+        metalness: 0.96,
+        roughness: 0.14,
+        envMapIntensity: 1.5
+      });
+      const leftRail = new THREE.Mesh(
+        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(leftPts, true), railSegs, 0.105, 10, true),
+        railMat
+      );
+      const rightRail = new THREE.Mesh(
+        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(rightPts, true), railSegs, 0.105, 10, true),
+        railMat
+      );
+
+      // 視界中央に堂々と伸びるセンターメインレール
+      const spineMat = new THREE.MeshStandardMaterial({
+        color: 0x1e293b,
+        metalness: 0.84,
+        roughness: 0.28,
+        envMapIntensity: 1.25
+      });
+      const spineMesh = new THREE.Mesh(
+        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(centerSpinePts, true), railSegs, 0.27, 8, true),
+        spineMat
+      );
+
+      // レールど真ん中の繊細なリニア加速ガイドライン
+      const centerGuideMat = new THREE.MeshStandardMaterial({
+        color: 0x94a3b8,
+        emissive: 0x38bdf8,
+        emissiveIntensity: 0.55,
+        metalness: 0.85,
+        roughness: 0.22
+      });
+      const centerGuideMesh = new THREE.Mesh(
+        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(centerGlowPts, true), railSegs, 0.055, 6, true),
+        centerGuideMat
+      );
+
+      trackGroup.add(leftRail, rightRail, spineMesh, centerGuideMesh);
+
+      // 精密なクロスタイ（枕木）＆中央クランプ＆急斜面リフトヒルの整備用階段
+      const tieCount = STATE.quality === 'high' ? 900 : 520;
+      const tieGeo = new THREE.BoxGeometry(halfGauge * 2.22, 0.11, 0.17);
+      const tieMat = new THREE.MeshStandardMaterial({
+        color: 0x334155,
+        metalness: 0.82,
+        roughness: 0.34,
+        envMapIntensity: 1.15
+      });
+      const ties = new THREE.InstancedMesh(tieGeo, tieMat, tieCount);
+
+      const clampGeo = new THREE.BoxGeometry(0.28, 0.16, 0.24);
+      const clampMat = new THREE.MeshStandardMaterial({
+        color: 0x64748b,
+        metalness: 0.90,
+        roughness: 0.24
+      });
+      const clamps = new THREE.InstancedMesh(clampGeo, clampMat, tieCount);
+
+      const stairCount = 180;
+      const stairGeo = new THREE.BoxGeometry(0.62, 0.06, 0.38);
+      const stairMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.72, roughness: 0.45 });
+      const stairs = new THREE.InstancedMesh(stairGeo, stairMat, stairCount);
+      let stairIdx = 0;
+
+      const dummy = new THREE.Object3D();
+      const mat4 = new THREE.Matrix4();
+
+      for (let i = 0; i < tieCount; i++) {
+        const t = i / tieCount;
+        trackCurve.getPointAt(t, p);
+        trackCurve.getTangentAt(t, tan).normalize();
+        b.copy(tan).negate();
+        r.crossVectors(_worldUp, b);
+        if (r.lengthSq() < 0.0001) r.crossVectors(_fallbackUp, b);
+        r.normalize();
+        u.crossVectors(b, r).normalize();
+
+        mat4.makeBasis(r, u, b);
+        dummy.position.copy(p).addScaledVector(u, -0.17);
+        dummy.quaternion.setFromRotationMatrix(mat4);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        ties.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.copy(p).addScaledVector(u, -0.10);
+        dummy.updateMatrix();
+        clamps.setMatrixAt(i, dummy.matrix);
+
+        if (tan.y > 0.20 && stairIdx < stairCount && i % 2 === 0) {
+          dummy.position.copy(p).addScaledVector(r, halfGauge + 0.56).addScaledVector(u, -0.15);
+          dummy.quaternion.setFromRotationMatrix(mat4);
+          dummy.scale.set(1, 1, 1);
+          dummy.updateMatrix();
+          stairs.setMatrixAt(stairIdx++, dummy.matrix);
+        }
+      }
+      for (let s = stairIdx; s < stairCount; s++) {
+        dummy.scale.set(0, 0, 0);
+        dummy.updateMatrix();
+        stairs.setMatrixAt(s, dummy.matrix);
+      }
+      trackGroup.add(ties, clamps, stairs);
+
+      // 支柱（ピア）
+      const pillarCount = STATE.quality === 'high' ? 120 : 72;
+      const pillarMat = new THREE.MeshStandardMaterial({
+        color: 0x334155,
+        metalness: 0.65,
+        roughness: 0.42,
+        envMapIntensity: 1.0
+      });
+      const pillarGeo = new THREE.CylinderGeometry(0.48, 1.05, 1, 10);
+      const pillars = new THREE.InstancedMesh(pillarGeo, pillarMat, pillarCount);
+
+      for (let i = 0; i < pillarCount; i++) {
+        const t = i / pillarCount;
+        trackCurve.getPointAt(t, p);
+        const h = p.y + 12;
+        dummy.position.set(p.x, p.y - h * 0.5 - 0.65, p.z);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, h, 1);
+        dummy.updateMatrix();
+        pillars.setMatrixAt(i, dummy.matrix);
+      }
+      trackGroup.add(pillars);
+      scene.add(trackGroup);
+    }
+
+    function buildCoasterCart() {
+      const cart = new THREE.Group();
+
+      const bodyCarbonMat = new THREE.MeshStandardMaterial({
+        color: 0x111622,
+        metalness: 0.72,
+        roughness: 0.26,
+        envMapIntensity: 1.4
+      });
+      const accentRedMat = new THREE.MeshStandardMaterial({
+        color: 0xb91c1c,
+        metalness: 0.82,
+        roughness: 0.20,
+        envMapIntensity: 1.65
+      });
+      const chromeMat = new THREE.MeshStandardMaterial({
+        color: 0xe2e8f0,
+        metalness: 0.96,
+        roughness: 0.14,
+        envMapIntensity: 1.7
+      });
+      const gripRubberMat = new THREE.MeshStandardMaterial({
+        color: 0x0b0f17,
+        roughness: 0.92,
+        metalness: 0.08
+      });
+      const glassMat = new THREE.MeshPhysicalMaterial({
+        color: 0xdbeafe,
+        metalness: 0.1,
+        roughness: 0.06,
+        transparent: true,
+        opacity: 0.24,
+        clearcoat: 1.0
+      });
+
+      // 中央が低く絞り込まれたオープンノーズ設計（視界ど真ん中から前方のレールがくっきり！）
+      const floorDeck = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.18, 2.05), bodyCarbonMat);
+      floorDeck.position.set(0, -1.06, -1.20);
+      cart.add(floorDeck);
+
+      for (const side of [-1, 1]) {
+        const sidePod = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.50, 1.95), accentRedMat);
+        sidePod.position.set(side * 0.64, -0.82, -1.16);
+        sidePod.rotation.z = side * -0.10;
+        cart.add(sidePod);
+
+        const noseTip = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.20, 0.72, 12), accentRedMat);
+        noseTip.rotation.x = Math.PI / 2;
+        noseTip.position.set(side * 0.56, -0.84, -2.26);
+        cart.add(noseTip);
+
+        const sideChrome = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 1.92), chromeMat);
+        sideChrome.position.set(side * 0.78, -0.60, -1.14);
+        cart.add(sideChrome);
+
+        const lampMesh = new THREE.Mesh(
+          new THREE.CircleGeometry(0.085, 14),
+          new THREE.MeshBasicMaterial({ color: 0xfff8e6 })
+        );
+        lampMesh.position.set(side * 0.56, -0.84, -2.63);
+        lampMesh.rotation.y = Math.PI;
+        cart.add(lampMesh);
+
+        const armGuard = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.36, 0.92), bodyCarbonMat);
+        armGuard.position.set(side * 0.72, -0.52, -0.35);
+        cart.add(armGuard);
+      }
+
+      const centerDash = new THREE.Mesh(new THREE.BoxGeometry(1.04, 0.26, 0.90), bodyCarbonMat);
+      centerDash.position.set(0, -0.90, -1.62);
+      centerDash.rotation.x = 0.16;
+      cart.add(centerDash);
+
+      const windshield = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.20, 0.02), glassMat);
+      windshield.position.set(0, -0.71, -1.52);
+      windshield.rotation.x = -0.58;
+      cart.add(windshield);
+
+      cartSpeedBarMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+      const speedBar = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.025, 0.04), cartSpeedBarMat);
+      speedBar.position.set(0, -0.76, -1.24);
+      cart.add(speedBar);
+
+      // 安全バー＆ラバーグリップ
+      const mainBar = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 1.18, 16), chromeMat);
+      mainBar.rotation.z = Math.PI / 2;
+      mainBar.position.set(0, -0.54, -0.76);
+      cart.add(mainBar);
+
+      const centerPost = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.042, 0.44, 12), chromeMat);
+      centerPost.position.set(0, -0.76, -0.82);
+      centerPost.rotation.x = -0.22;
+      cart.add(centerPost);
+
+      for (const side of [-0.36, 0.36]) {
+        const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.046, 0.26, 14), gripRubberMat);
+        grip.rotation.z = Math.PI / 2;
+        grip.position.set(side, -0.54, -0.76);
+        cart.add(grip);
+
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.047, 0.008, 8, 16), accentRedMat);
+        ring.rotation.y = Math.PI / 2;
+        ring.position.set(side * 1.38, -0.54, -0.76);
+        cart.add(ring);
+
+        const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.032, 0.44, 10), chromeMat);
+        strut.position.set(side * 1.62, -0.72, -0.78);
+        strut.rotation.z = side > 0 ? 0.15 : -0.15;
+        cart.add(strut);
+      }
+
+      // 前方のレールをリアルに照らす車両スポットライト
+      cartHeadlight = new THREE.SpotLight(0xfff4dc, 2.2, 220, Math.PI * 0.24, 0.55, 1.2);
+      cartHeadlight.position.set(0, -0.72, -2.55);
+      cartHeadlightTarget = new THREE.Object3D();
+      cartHeadlightTarget.position.set(0, -2.2, -38.0);
+      cart.add(cartHeadlight, cartHeadlightTarget);
+      cartHeadlight.target = cartHeadlightTarget;
+
+      return cart;
+    }
+
+    // =========================================================================
+    // 5. 実写リフレクション環境マップ（PMREM）＆シネマ・ポストプロセス
+    // =========================================================================
+    function createProceduralEnvMap() {
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = 512;
+        canvas.height = 256;
+        const ctx = canvas.getContext('2d');
+        const grad = ctx.createLinearGradient(0, 0, 0, 256);
+        grad.addColorStop(0.0, '#0c2d6b');
+        grad.addColorStop(0.32, '#4ea3e0');
+        grad.addColorStop(0.48, '#ffdfc0');
+        grad.addColorStop(0.52, '#f5c28c');
+        grad.addColorStop(0.68, '#1e3a5f');
+        grad.addColorStop(1.0, '#071324');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 512, 256);
+
+        const sunGrad = ctx.createRadialGradient(360, 88, 2, 360, 88, 48);
+        sunGrad.addColorStop(0.0, 'rgba(255, 252, 240, 1.0)');
+        sunGrad.addColorStop(0.35, 'rgba(255, 228, 175, 0.75)');
+        sunGrad.addColorStop(1.0, 'rgba(255, 210, 150, 0.0)');
+        ctx.fillStyle = sunGrad;
+        ctx.fillRect(300, 30, 120, 120);
+
+        const envTex = new THREE.CanvasTexture(canvas);
+        envTex.mapping = THREE.EquirectangularReflectionMapping;
+        envTex.encoding = THREE.sRGBEncoding;
+
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        pmrem.compileEquirectangularShader();
+        const envRT = pmrem.fromEquirectangular(envTex);
+        envTex.dispose();
+        pmrem.dispose();
+        return envRT.texture;
+      } catch (e) {
+        console.warn('PMREM env map skipped:', e);
+        return null;
+      }
+    }
+
+    function createBloomPipeline() {
+      const rtOpts = {
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+        format: THREE.RGBAFormat
+      };
+      const pr = renderer.getPixelRatio();
+      const rw = Math.max(2, Math.floor(window.innerWidth * pr));
+      const rh = Math.max(2, Math.floor(window.innerHeight * pr));
+      const bw = Math.max(2, Math.floor(rw * 0.5));
+      const bh = Math.max(2, Math.floor(rh * 0.5));
+
+      const sceneRT = new THREE.WebGLRenderTarget(rw, rh, rtOpts);
+      const brightRT = new THREE.WebGLRenderTarget(bw, bh, rtOpts);
+      const blurRT1 = new THREE.WebGLRenderTarget(bw, bh, rtOpts);
+      const blurRT2 = new THREE.WebGLRenderTarget(bw, bh, rtOpts);
+
+      const postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+      const postGeo = new THREE.PlaneGeometry(2, 2);
+
+      const vertShader = `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = vec4(position.xy, 0.0, 1.0);
+        }
+      `;
+
+      const brightMat = new THREE.ShaderMaterial({
+        uniforms: {
+          tDiffuse: { value: null },
+          uThreshold: { value: 0.62 }
+        },
+        vertexShader: vertShader,
+        fragmentShader: `
+          uniform sampler2D tDiffuse;
+          uniform float uThreshold;
+          varying vec2 vUv;
+          void main() {
+            vec3 c = texture2D(tDiffuse, vUv).rgb;
+            float mx = max(c.r, max(c.g, c.b));
+            float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+            float energy = max(mx, lum);
+            float knee = smoothstep(uThreshold, uThreshold + 0.28, energy);
+            vec3 vivid = mix(vec3(lum), c, 1.28);
+            gl_FragColor = vec4(max(vivid, vec3(0.0)) * knee * 1.15, 1.0);
+          }
+        `,
+        depthTest: false,
+        depthWrite: false
+      });
+
+      const blurMat = new THREE.ShaderMaterial({
+        uniforms: {
+          tDiffuse: { value: null },
+          uDirection: { value: new THREE.Vector2(1.0 / bw, 0.0) }
+        },
+        vertexShader: vertShader,
+        fragmentShader: `
+          uniform sampler2D tDiffuse;
+          uniform vec2 uDirection;
+          varying vec2 vUv;
+          void main() {
+            vec4 sum = texture2D(tDiffuse, vUv) * 0.227027;
+            sum += texture2D(tDiffuse, vUv + uDirection * 1.384615) * 0.316216;
+            sum += texture2D(tDiffuse, vUv - uDirection * 1.384615) * 0.316216;
+            sum += texture2D(tDiffuse, vUv + uDirection * 3.230769) * 0.070270;
+            sum += texture2D(tDiffuse, vUv - uDirection * 3.230769) * 0.070270;
+            gl_FragColor = sum;
+          }
+        `,
+        depthTest: false,
+        depthWrite: false
+      });
+
+      const compositeMat = new THREE.ShaderMaterial({
+        uniforms: {
+          tScene: { value: null },
+          tBloom: { value: null },
+          uBloomStrength: { value: 0.75 },
+          uSpeedRatio: { value: 0.0 },
+          uTime: { value: 0.0 }
+        },
+        vertexShader: vertShader,
+        fragmentShader: `
+          uniform sampler2D tScene;
+          uniform sampler2D tBloom;
+          uniform float uBloomStrength;
+          uniform float uSpeedRatio;
+          uniform float uTime;
+          varying vec2 vUv;
+
+          vec3 acesFilm(vec3 x) {
+            float a = 2.51;
+            float b = 0.03;
+            float c = 2.43;
+            float d = 0.59;
+            float e = 0.14;
+            return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+          }
+
+          float hashGrain(vec2 p) {
+            return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
+          }
+
+          void main() {
+            vec2 toCenter = vUv - vec2(0.5);
+            float distC = length(toCenter);
+
+            // 超高速ダイブ時の実写カメラ風ラジアルモーションブラー
+            float blurAmt = uSpeedRatio * smoothstep(0.18, 0.75, distC) * 0.022;
+            vec3 baseCol = vec3(0.0);
+            if (blurAmt > 0.0005) {
+              baseCol += texture2D(tScene, vUv).rgb * 0.34;
+              baseCol += texture2D(tScene, vUv - toCenter * blurAmt * 0.45).rgb * 0.24;
+              baseCol += texture2D(tScene, vUv - toCenter * blurAmt * 0.90).rgb * 0.18;
+              baseCol += texture2D(tScene, vUv - toCenter * blurAmt * 1.40).rgb * 0.14;
+              baseCol += texture2D(tScene, vUv - toCenter * blurAmt * 1.95).rgb * 0.10;
+            } else {
+              baseCol = texture2D(tScene, vUv).rgb;
+            }
+
+            // 広角レンズ特有の極微細な周辺色収差
+            float caStrength = (0.0011 + uSpeedRatio * 0.0022) * smoothstep(0.22, 0.80, distC);
+            if (caStrength > 0.0002) {
+              float rCh = texture2D(tScene, vUv + toCenter * caStrength).r;
+              float bCh = texture2D(tScene, vUv - toCenter * caStrength).b;
+              baseCol.r = mix(baseCol.r, rCh, 0.55);
+              baseCol.b = mix(baseCol.b, bCh, 0.55);
+            }
+
+            // HDRブルーム加算
+            vec3 bloomCol = texture2D(tBloom, vUv).rgb;
+            vec3 col = baseCol + bloomCol * uBloomStrength * (1.0 - baseCol * 0.24);
+
+            // ACES Filmic トーンマッピング＆実写フィルム色彩バランス
+            col = acesFilm(col * 1.16);
+            float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+            col = mix(vec3(lum), col, 1.07);
+            col += vec3(-0.006, 0.002, 0.010) * (1.0 - lum);
+
+            // 実写カメラセンサグレイン
+            float grain = (hashGrain(vUv * vec2(1280.0, 720.0) + fract(uTime * 17.3)) - 0.5) * 0.018;
+            col = clamp(col + grain, 0.0, 1.0);
+
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `,
+        depthTest: false,
+        depthWrite: false
+      });
+
+      const postScene = new THREE.Scene();
+      const postQuad = new THREE.Mesh(postGeo, brightMat);
+      postScene.add(postQuad);
+
+      return {
+        sceneRT, brightRT, blurRT1, blurRT2,
+        postCam, postScene, postQuad,
+        brightMat, blurMat, compositeMat,
+        bw, bh,
+        resize(width, height) {
+          const ratio = renderer.getPixelRatio();
+          const nw = Math.max(2, Math.floor(width * ratio));
+          const nh = Math.max(2, Math.floor(height * ratio));
+          this.bw = Math.max(2, Math.floor(nw * 0.5));
+          this.bh = Math.max(2, Math.floor(nh * 0.5));
+          this.sceneRT.setSize(nw, nh);
+          this.brightRT.setSize(this.bw, this.bh);
+          this.blurRT1.setSize(this.bw, this.bh);
+          this.blurRT2.setSize(this.bw, this.bh);
+        },
+        renderWithBloom(renderSceneCallback, strength, speedRatio = 0.0, timeSec = 0.0) {
+          renderer.setRenderTarget(this.sceneRT);
+          renderer.clear();
+          renderSceneCallback(this.sceneRT.width, this.sceneRT.height);
+
+          renderer.setScissorTest(false);
+
+          this.brightMat.uniforms.tDiffuse.value = this.sceneRT.texture;
+          this.postQuad.material = this.brightMat;
+          renderer.setRenderTarget(this.brightRT);
+          renderer.setViewport(0, 0, this.bw, this.bh);
+          renderer.render(this.postScene, this.postCam);
+
+          this.postQuad.material = this.blurMat;
+          this.blurMat.uniforms.tDiffuse.value = this.brightRT.texture;
+          this.blurMat.uniforms.uDirection.value.set(2.3 / this.bw, 0.0);
+          renderer.setRenderTarget(this.blurRT1);
+          renderer.render(this.postScene, this.postCam);
+
+          this.blurMat.uniforms.tDiffuse.value = this.blurRT1.texture;
+          this.blurMat.uniforms.uDirection.value.set(0.0, 1.9 / this.bh);
+          renderer.setRenderTarget(this.blurRT2);
+          renderer.render(this.postScene, this.postCam);
+
+          this.blurMat.uniforms.tDiffuse.value = this.blurRT2.texture;
+          this.blurMat.uniforms.uDirection.value.set(4.0 / this.bw, 0.0);
+          renderer.setRenderTarget(this.blurRT1);
+          renderer.render(this.postScene, this.postCam);
+
+          this.blurMat.uniforms.tDiffuse.value = this.blurRT1.texture;
+          this.blurMat.uniforms.uDirection.value.set(0.0, 3.2 / this.bh);
+          renderer.setRenderTarget(this.blurRT2);
+          renderer.render(this.postScene, this.postCam);
+
+          this.compositeMat.uniforms.tScene.value = this.sceneRT.texture;
+          this.compositeMat.uniforms.tBloom.value = this.blurRT2.texture;
+          this.compositeMat.uniforms.uBloomStrength.value = strength;
+          this.compositeMat.uniforms.uSpeedRatio.value = speedRatio;
+          this.compositeMat.uniforms.uTime.value = timeSec;
+          this.postQuad.material = this.compositeMat;
+          renderer.setRenderTarget(null);
+          renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
+          renderer.render(this.postScene, this.postCam);
+        }
+      };
+    }
+
+    // =========================================================================
+    // 6. 大気散乱・天の川・流れる雲のカスタムGLSLスカイドーム & 星空 & 雲海
+    // =========================================================================
+    function buildSkyAndClouds() {
+      skyUniforms = {
+        uTopColor: { value: new THREE.Color(ZONES[0].skyTop) },
+        uHorizonColor: { value: new THREE.Color(ZONES[0].skyHorizon) },
+        uSunColor: { value: new THREE.Color(ZONES[0].sunColor) },
+        uSunDir: { value: ZONES[0].sunDir.clone() },
+        uCloudTint: { value: new THREE.Color(ZONES[0].cloudTint) },
+        uCloudDensity: { value: ZONES[0].cloudDensity },
+        uNightFactor: { value: 0.0 },
+        uAuroraFactor: { value: 0.0 },
+        uTime: { value: 0.0 }
+      };
+
+      const skyMat = new THREE.ShaderMaterial({
+        uniforms: skyUniforms,
+        side: THREE.BackSide,
+        depthWrite: false,
+        vertexShader: `
+          varying vec3 vWorldDir;
+          void main() {
+            vWorldDir = normalize(position);
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          uniform vec3 uTopColor;
+          uniform vec3 uHorizonColor;
+          uniform vec3 uSunColor;
+          uniform vec3 uSunDir;
+          uniform vec3 uCloudTint;
+          uniform float uCloudDensity;
+          uniform float uNightFactor;
+          uniform float uAuroraFactor;
+          uniform float uTime;
+          varying vec3 vWorldDir;
+
+          float hash(vec2 p) {
+            return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+          }
+
+          float noise(vec2 p) {
+            vec2 i = floor(p);
+            vec2 f = fract(p);
+            f = f * f * (3.0 - 2.0 * f);
+            float a = hash(i);
+            float b = hash(i + vec2(1.0, 0.0));
+            float c = hash(i + vec2(0.0, 1.0));
+            float d = hash(i + vec2(1.0, 1.0));
+            return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+          }
+
+          float fbm(vec2 p) {
+            float v = 0.0;
+            float a = 0.5;
+            for (int i = 0; i < 4; i++) {
+              v += a * noise(p);
+              p = p * 2.04 + vec2(17.1, 9.2);
+              a *= 0.5;
+            }
+            return v;
+          }
+
+          void main() {
+            vec3 dir = normalize(vWorldDir);
+            float h = clamp(dir.y, 0.0, 1.0);
+
+            // レイリー散乱グラデーション
+            vec3 sky = mix(uHorizonColor, uTopColor, pow(h, 0.46));
+
+            // 太陽・月のミー散乱ハロー＆ディスク
+            float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
+            float halo = pow(sunDot, 10.0) * (0.48 - uNightFactor * 0.25);
+            float core = smoothstep(0.9975, 0.9994, sunDot) * (1.8 - uNightFactor * 0.6);
+            sky += uSunColor * (halo + core);
+
+            // 夜間の天の川＆都市光害グロー
+            if (uNightFactor > 0.05) {
+              float band = exp(-pow((dir.x * 0.6 + dir.z * 0.8 - dir.y * 0.45) * 4.2, 2.0));
+              float milky = fbm(dir.xz * 6.5 + vec2(3.2, 1.4)) * band * smoothstep(0.05, 0.35, h);
+              sky += vec3(0.24, 0.32, 0.58) * milky * uNightFactor * 0.55;
+              // 都市の地平線グロー
+              float cityGlow = exp(-h * 7.5) * uNightFactor * (1.0 - uAuroraFactor * 0.5);
+              sky += vec3(0.32, 0.16, 0.42) * cityGlow * 0.55;
+            }
+
+            // オーロラエリアの空全体うっすらエメラルド光彩
+            if (uAuroraFactor > 0.02 && h > 0.04) {
+              float aur = sin(dir.x * 7.0 + uTime * 0.45) * cos(dir.z * 5.0 - uTime * 0.35);
+              float aurMask = smoothstep(0.06, 0.42, h) * smoothstep(0.85, 0.28, h);
+              vec3 aurCol = mix(vec3(0.08, 0.95, 0.62), vec3(0.52, 0.25, 0.96), smoothstep(0.15, 0.55, h));
+              sky += aurCol * (0.14 + 0.14 * aur) * aurMask * uAuroraFactor;
+            }
+
+            // 上空を流れるプロシージャル雲レイヤー
+            if (dir.y > 0.025) {
+              vec2 cloudUv = dir.xz / (dir.y + 0.16) * 1.15 + vec2(uTime * 0.008, uTime * 0.004);
+              float c = fbm(cloudUv);
+              float cloudMask = smoothstep(1.0 - uCloudDensity, 1.0 - uCloudDensity + 0.34, c) * smoothstep(0.025, 0.18, dir.y);
+              vec3 cCol = mix(uCloudTint, uSunColor * 1.15, pow(sunDot, 4.0) * 0.55);
+              sky = mix(sky, cCol, cloudMask * (0.72 - uNightFactor * 0.35));
+            }
+
+            gl_FragColor = vec4(sky, 1.0);
+          }
+        `
+      });
+
+      const skyDome = new THREE.Mesh(new THREE.SphereGeometry(6200, 40, 28), skyMat);
+      scene.add(skyDome);
+
+      // きらめく星空（夜景＆オーロラで全開）
+      const starCount = STATE.quality === 'high' ? 2200 : 1100;
+      const starPos = new Float32Array(starCount * 3);
+      const starCol = new Float32Array(starCount * 3);
+      for (let i = 0; i < starCount; i++) {
+        const theta = Math.random() * Math.PI * 2;
+        const phi = Math.acos(0.06 + Math.random() * 0.94);
+        const rad = 5400;
+        starPos[i * 3] = rad * Math.sin(phi) * Math.cos(theta);
+        starPos[i * 3 + 1] = rad * Math.cos(phi);
+        starPos[i * 3 + 2] = rad * Math.sin(phi) * Math.sin(theta);
+
+        const tint = Math.random();
+        if (tint < 0.3) {
+          starCol[i * 3] = 0.78; starCol[i * 3 + 1] = 0.88; starCol[i * 3 + 2] = 1.0;
+        } else if (tint < 0.6) {
+          starCol[i * 3] = 1.0; starCol[i * 3 + 1] = 0.94; starCol[i * 3 + 2] = 0.82;
+        } else {
+          starCol[i * 3] = 1.0; starCol[i * 3 + 1] = 1.0; starCol[i * 3 + 2] = 1.0;
+        }
+      }
+      const starGeo = new THREE.BufferGeometry();
+      starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+      starGeo.setAttribute('color', new THREE.BufferAttribute(starCol, 3));
+      const starMat = new THREE.PointsMaterial({
+        size: 16,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      starField = new THREE.Points(starGeo, starMat);
+      scene.add(starField);
+
+      // 通り抜けられるソフト雲海（標高220m〜280m帯に分布）
+      const cloudCanvas = document.createElement('canvas');
+      cloudCanvas.width = 128;
+      cloudCanvas.height = 128;
+      const cCtx = cloudCanvas.getContext('2d');
+      const cGrad = cCtx.createRadialGradient(64, 64, 8, 64, 64, 62);
+      cGrad.addColorStop(0.0, 'rgba(255, 252, 248, 0.85)');
+      cGrad.addColorStop(0.45, 'rgba(255, 246, 238, 0.42)');
+      cGrad.addColorStop(1.0, 'rgba(255, 245, 235, 0.0)');
+      cCtx.fillStyle = cGrad;
+      cCtx.fillRect(0, 0, 128, 128);
+      const cloudTex = new THREE.CanvasTexture(cloudCanvas);
+
+      const puffCount = STATE.quality === 'high' ? 280 : 140;
+      const puffGeo = new THREE.PlaneGeometry(1, 1);
+      const puffMat = new THREE.MeshBasicMaterial({
+        map: cloudTex,
+        transparent: true,
+        opacity: 0.34,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        color: 0xfff5ec
+      });
+      cloudMesh = new THREE.InstancedMesh(puffGeo, puffMat, puffCount);
+      const dummy = new THREE.Object3D();
+      for (let i = 0; i < puffCount; i++) {
+        // アルプス中心＆世界外周にふわふわ雲海を配置
+        const angle = (i < puffCount * 0.55)
+          ? THREE.MathUtils.degToRad(-12 + Math.random() * 88)
+          : Math.random() * Math.PI * 2;
+        const rad = 1150 + Math.random() * 1250;
+        const h = 215 + Math.random() * 68;
+        dummy.position.set(Math.cos(angle) * rad, h, Math.sin(angle) * rad);
+        dummy.rotation.set(-Math.PI * 0.5 + (Math.random() - 0.5) * 0.25, 0, Math.random() * Math.PI);
+        const s = 180 + Math.random() * 240;
+        dummy.scale.set(s, s * 0.85, 1);
+        dummy.updateMatrix();
+        cloudMesh.setMatrixAt(i, dummy.matrix);
+      }
+      scene.add(cloudMesh);
+    }
+
+    // =========================================================================
+    // 7. フォトリアル3Dハイトマップ地形（ピクセル単位シェーダー＋夜景道路光跡）
+    // =========================================================================
+    function hash2D(x, z) {
+      const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453123;
+      return s - Math.floor(s);
+    }
+
+    function valueNoise2D(x, z) {
+      const ix = Math.floor(x);
+      const iz = Math.floor(z);
+      const fx = x - ix;
+      const fz = z - iz;
+      const ux = fx * fx * (3 - 2 * fx);
+      const uz = fz * fz * (3 - 2 * fz);
+      const a = hash2D(ix, iz);
+      const b = hash2D(ix + 1, iz);
+      const c = hash2D(ix, iz + 1);
+      const d = hash2D(ix + 1, iz + 1);
+      return a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz;
+    }
+
+    function fbm2D(x, z, octaves = 4) {
+      let val = 0;
+      let amp = 0.5;
+      let freq = 1.0;
+      for (let i = 0; i < octaves; i++) {
+        val += amp * valueNoise2D(x * freq, z * freq);
+        freq *= 2.02;
+        amp *= 0.5;
+      }
+      return val;
+    }
+
+    function ridged2D(x, z, octaves = 4) {
+      let val = 0;
+      let amp = 0.55;
+      let freq = 1.0;
+      for (let i = 0; i < octaves; i++) {
+        const n = 1.0 - Math.abs(valueNoise2D(x * freq, z * freq) * 2.0 - 1.0);
+        val += amp * n * n;
+        freq *= 2.1;
+        amp *= 0.48;
+      }
+      return val;
+    }
+
+    function createPhotorealTerrainMaterial() {
+      terrainUniforms = {
+        uSunDir: { value: ZONES[0].sunDir.clone() },
+        uSunColor: { value: new THREE.Color(ZONES[0].sunColor) },
+        uAmbientColor: { value: new THREE.Color(ZONES[0].ambientColor) },
+        uFogColor: { value: new THREE.Color(ZONES[0].fogColor) },
+        uFogDensity: { value: ZONES[0].fogDensity },
+        uTime: { value: 0.0 }
+      };
+
+      return new THREE.ShaderMaterial({
+        uniforms: terrainUniforms,
+        vertexShader: `
+          varying vec3 vWorldPos;
+          varying vec3 vNormal;
+          void main() {
+            vec4 wp = modelMatrix * vec4(position, 1.0);
+            vWorldPos = wp.xyz;
+            vNormal = normalize(mat3(modelMatrix) * normal);
+            gl_Position = projectionMatrix * viewMatrix * wp;
+          }
+        `,
+        fragmentShader: `
+          uniform vec3 uSunDir;
+          uniform vec3 uSunColor;
+          uniform vec3 uAmbientColor;
+          uniform vec3 uFogColor;
+          uniform float uFogDensity;
+          uniform float uTime;
+
+          varying vec3 vWorldPos;
+          varying vec3 vNormal;
+
+          float hash2(vec2 p) {
+            return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+          }
+
+          float vnoise(vec2 p) {
+            vec2 i = floor(p);
+            vec2 f = fract(p);
+            f = f * f * (3.0 - 2.0 * f);
+            return mix(
+              mix(hash2(i), hash2(i + vec2(1.0, 0.0)), f.x),
+              mix(hash2(i + vec2(0.0, 1.0)), hash2(i + vec2(1.0, 1.0)), f.x),
+              f.y
+            );
+          }
+
+          float fbm4(vec2 p) {
+            float v = 0.0;
+            float a = 0.5;
+            for (int i = 0; i < 4; i++) {
+              v += a * vnoise(p);
+              p = p * 2.05 + vec2(13.7, 7.1);
+              a *= 0.5;
+            }
+            return v;
+          }
+
+          void main() {
+            vec3 N = normalize(vNormal);
+            vec3 V = normalize(cameraPosition - vWorldPos);
+            vec3 L = normalize(uSunDir);
+            float dist = length(cameraPosition - vWorldPos);
+            float h = vWorldPos.y;
+            float slope = 1.0 - clamp(N.y, 0.0, 1.0);
+
+            // 方位角 (0..360度) からエリアバイオームをシームレスに判定
+            float ang = degrees(atan(vWorldPos.z, vWorldPos.x));
+            if (ang < 0.0) ang += 360.0;
+
+            float nLarge = fbm4(vWorldPos.xz * 0.0085);
+            float nMid = fbm4(vWorldPos.xz * 0.042);
+            float nFine = vnoise(vWorldPos.xz * 0.24);
+            float nMicro = vnoise(vWorldPos.xz * 0.92);
+
+            float nx = (vnoise((vWorldPos.xz + vec2(1.2, 0.0)) * 0.095) - vnoise((vWorldPos.xz - vec2(1.2, 0.0)) * 0.095))
+                     + (vnoise((vWorldPos.xz + vec2(0.35, 0.0)) * 0.42) - vnoise((vWorldPos.xz - vec2(0.35, 0.0)) * 0.42)) * 0.35;
+            float nz = (vnoise((vWorldPos.xz + vec2(0.0, 1.2)) * 0.095) - vnoise((vWorldPos.xz - vec2(0.0, 1.2)) * 0.095))
+                     + (vnoise((vWorldPos.xz + vec2(0.0, 0.35)) * 0.42) - vnoise((vWorldPos.xz - vec2(0.0, 0.35)) * 0.42)) * 0.35;
+            vec3 microN = normalize(N + vec3(nx, 0.0, nz) * 0.85);
+
+            vec3 albedo = vec3(0.38, 0.42, 0.44);
+            vec3 emissive = vec3(0.0);
+            float specPower = 24.0;
+            float specStrength = 0.14;
+
+            // --- ZONE 0: アルプス（花崗岩の岩肌・高山草原・氷河・積雪のきらめき） ---
+            float wAlps = 1.0 - smoothstep(64.0, 82.0, ang);
+            wAlps += smoothstep(342.0, 358.0, ang);
+            wAlps = clamp(wAlps, 0.0, 1.0);
+
+            vec3 grassCol = mix(vec3(0.11, 0.26, 0.12), vec3(0.24, 0.36, 0.16), nMid);
+            vec3 rockCol = mix(vec3(0.24, 0.26, 0.29), vec3(0.46, 0.45, 0.44), nFine);
+            vec3 snowCol = vec3(0.95, 0.97, 1.0);
+            float snowMask = smoothstep(130.0, 210.0, h + nLarge * 55.0) * (1.0 - smoothstep(0.32, 0.62, slope));
+            vec3 alpsCol = mix(grassCol, rockCol, smoothstep(0.18, 0.45, slope));
+            alpsCol = mix(alpsCol, snowCol, snowMask);
+
+            // --- ZONE 1: サントリーニ（カルデラの赤茶断崖＋白砂ビーチ） ---
+            float wSant = smoothstep(66.0, 82.0, ang) * (1.0 - smoothstep(132.0, 148.0, ang));
+            vec3 cliffBand = mix(vec3(0.44, 0.26, 0.20), vec3(0.68, 0.56, 0.46), fract(h * 0.065 + nMid * 0.4));
+            vec3 santCol = mix(vec3(0.86, 0.80, 0.68), cliffBand, smoothstep(6.0, 32.0, h));
+
+            // --- ZONE 2: パリ（トワイライト都市街路網＆暖色街灯の絨毯） ---
+            float wParis = smoothstep(134.0, 150.0, ang) * (1.0 - smoothstep(202.0, 218.0, ang));
+            vec3 parisBase = mix(vec3(0.10, 0.11, 0.15), vec3(0.18, 0.17, 0.21), nMid);
+            vec2 pGrid = abs(fract(vWorldPos.xz * 0.028) - 0.5);
+            float pRoad = 1.0 - smoothstep(0.03, 0.08, min(pGrid.x, pGrid.y));
+            float pCityMask = smoothstep(2.0, 14.0, h) * (1.0 - smoothstep(18.0, 70.0, h));
+            float pCar = smoothstep(0.92, 0.99, sin(vWorldPos.x * 0.14 + uTime * 3.8) * sin(vWorldPos.z * 0.14 - uTime * 2.6));
+            vec3 parisEmissive = (vec3(1.0, 0.68, 0.30) * pRoad * (0.45 + 0.55 * nFine) + vec3(1.0, 0.92, 0.72) * pCar * pRoad * 1.4) * pCityMask * 1.1;
+
+            // --- ZONE 3: 東京ベイ（超高密度大都市夜景＋高速道路の光跡＋月光富士山） ---
+            float wTokyo = smoothstep(204.0, 220.0, ang) * (1.0 - smoothstep(282.0, 298.0, ang));
+            vec3 tokyoBase = mix(vec3(0.04, 0.05, 0.10), vec3(0.11, 0.13, 0.20), nMid);
+            // 富士山（高高度は雪冠）
+            float fujiSnow = smoothstep(190.0, 265.0, h + nMid * 30.0);
+            tokyoBase = mix(tokyoBase, vec3(0.76, 0.84, 0.96), fujiSnow);
+
+            vec2 tGrid1 = abs(fract(vWorldPos.xz * 0.036) - 0.5);
+            vec2 tGrid2 = abs(fract(vWorldPos.xz * 0.011 + vec2(0.25)) - 0.5);
+            float tStreet = 1.0 - smoothstep(0.025, 0.075, min(tGrid1.x, tGrid1.y));
+            float tHighway = 1.0 - smoothstep(0.018, 0.045, min(tGrid2.x, tGrid2.y));
+            float tFlatMask = smoothstep(1.5, 10.0, h) * (1.0 - smoothstep(28.0, 68.0, h));
+            float tHeadlight = smoothstep(0.88, 0.99, sin(vWorldPos.x * 0.12 - uTime * 6.5));
+            float tTaillight = smoothstep(0.88, 0.99, sin(vWorldPos.z * 0.12 + uTime * 5.8));
+            float tWindowSpark = smoothstep(0.62, 0.94, hash2(floor(vWorldPos.xz * 0.14)));
+            vec3 tokyoEmissive = (
+              vec3(1.0, 0.78, 0.42) * tStreet * 0.65 +
+              vec3(0.45, 0.85, 1.0) * tWindowSpark * 0.55 +
+              vec3(1.0, 0.95, 0.82) * tHighway * (0.4 + tHeadlight * 1.8) +
+              vec3(1.0, 0.18, 0.28) * tHighway * tTaillight * 1.7
+            ) * tFlatMask * 1.45;
+
+            // --- ZONE 4: オーロラ＆光のスーパーツリー庭園 ---
+            float wAurora = smoothstep(284.0, 300.0, ang) * (1.0 - smoothstep(340.0, 356.0, ang));
+            vec3 auroraRock = mix(vec3(0.07, 0.13, 0.18), vec3(0.20, 0.34, 0.38), nMid);
+            vec3 auroraSnow = vec3(0.75, 0.95, 0.96);
+            vec3 auroraCol = mix(auroraRock, auroraSnow, smoothstep(115.0, 210.0, h) * (1.0 - slope * 0.6));
+            float gardenGlow = (1.0 - smoothstep(4.0, 48.0, h)) * smoothstep(0.55, 0.88, nFine);
+            vec3 auroraEmissive = mix(vec3(0.08, 0.95, 0.68), vec3(0.62, 0.30, 1.0), nLarge) * gardenGlow * 0.95;
+
+            // 各バイオームの滑らかな合成
+            float totalW = max(wAlps + wSant + wParis + wTokyo + wAurora, 0.001);
+            albedo = (alpsCol * wAlps + santCol * wSant + parisBase * wParis + tokyoBase * wTokyo + auroraCol * wAurora) / totalW;
+            emissive = (parisEmissive * wParis + tokyoEmissive * wTokyo + auroraEmissive * wAurora) / totalW;
+
+            if (snowMask > 0.4 && wAlps > 0.3) {
+              specPower = 48.0;
+              specStrength = 0.36;
+            }
+
+            float ndl = max(dot(microN, L), 0.0);
+            float hemi = microN.y * 0.5 + 0.5;
+            vec3 H = normalize(L + V);
+            float spec = pow(max(dot(microN, H), 0.0001), specPower) * specStrength * ndl;
+            float microAO = mix(0.86, 1.12, nMicro);
+
+            vec3 lit = albedo * microAO * (uAmbientColor * (0.56 + hemi * 0.68) + uSunColor * ndl * 1.18)
+                     + uSunColor * spec
+                     + emissive;
+
+            // 大気中の太陽前方散乱（逆光時のリアルな黄金の霞み）
+            float sunScatter = pow(max(dot(-V, L), 0.0), 5.0);
+            vec3 aerialFogCol = uFogColor + uSunColor * sunScatter * 0.36;
+
+            float heightAtten = mix(1.22, 0.52, clamp(h / 340.0, 0.0, 1.0));
+            float fogFactor = 1.0 - exp(-pow(dist * uFogDensity * heightAtten, 1.80));
+            float emissiveCut = clamp(length(emissive) * 0.24, 0.0, 0.46);
+            vec3 finalCol = mix(lit, aerialFogCol, clamp(fogFactor * (1.0 - emissiveCut), 0.0, 0.93));
+
+            gl_FragColor = vec4(finalCol, 1.0);
+          }
+        `
+      });
+    }
+
+    function buildPhotorealTerrain() {
+      const segs = STATE.quality === 'high' ? 184 : 120;
+      const size = 6600;
+      const geo = new THREE.PlaneGeometry(size, size, segs, segs);
+      geo.rotateX(-Math.PI / 2);
+
+      const pos = geo.attributes.position;
+      const vCount = pos.count;
+
+      // 富士山の中心位置（東京ベイエリアの外側・雄大に見える位置）
+      const fujiAngle = THREE.MathUtils.degToRad(244);
+      const fujiX = Math.cos(fujiAngle) * 2380;
+      const fujiZ = Math.sin(fujiAngle) * 2380;
+
+      for (let i = 0; i < vCount; i++) {
+        const x = pos.getX(i);
+        const z = pos.getZ(i);
+        const r = Math.hypot(x, z);
+        let ang = THREE.MathUtils.radToDeg(Math.atan2(z, x));
+        if (ang < 0) ang += 360;
+
+        let h = -22; // デフォルトは海面下
+
+        // 内側の大きな中央ラグーン海（半径1020m以下は美しい海）
+        const landMask = THREE.MathUtils.smoothstep(r, 980, 1340);
+
+        if (landMask > 0.001) {
+          // 1) スイス・アルプス連峰（鋭い稜線と深い谷、最高標高540m級）
+          if (ang < 78 || ang > 342) {
+            const w = ang > 342
+              ? THREE.MathUtils.smoothstep(ang, 342, 360)
+              : 1.0 - THREE.MathUtils.smoothstep(ang, 62, 78);
+            const ridge = ridged2D(x * 0.00125, z * 0.00125, 4);
+            const detail = fbm2D(x * 0.0042, z * 0.0042, 3);
+            const outerBoost = 1.0 + THREE.MathUtils.smoothstep(r, 1650, 2600) * 0.65;
+            const alpsH = (ridge * 355 + detail * 75) * outerBoost - 15;
+            h = Math.max(h, THREE.MathUtils.lerp(-22, alpsH, landMask * w));
+          }
+
+          // 2) 地中海サントリーニ（海に浮かぶカルデラ島＆急崖）
+          if (ang >= 68 && ang <= 146) {
+            const w = THREE.MathUtils.smoothstep(ang, 68, 82) * (1.0 - THREE.MathUtils.smoothstep(130, 146, ang));
+            const islandRing = Math.exp(-Math.pow((r - 1780) / 360, 2));
+            const cliffH = (islandRing * 135 + fbm2D(x * 0.003, z * 0.003, 3) * 42) - 18;
+            h = Math.max(h, THREE.MathUtils.lerp(-22, cliffH, w));
+          }
+
+          // 3) パリ平野（広大な市街地台地＋穏やかな丘）
+          if (ang >= 134 && ang <= 218) {
+            const w = THREE.MathUtils.smoothstep(ang, 134, 150) * (1.0 - THREE.MathUtils.smoothstep(200, 218, ang));
+            const parisH = 10 + fbm2D(x * 0.0018, z * 0.0018, 3) * 18;
+            h = Math.max(h, THREE.MathUtils.lerp(-22, parisH, landMask * w));
+          }
+
+          // 4) 東京ベイ（海沿いの都市平野＋背後の雄大な富士山）
+          if (ang >= 204 && ang <= 296) {
+            const w = THREE.MathUtils.smoothstep(ang, 204, 220) * (1.0 - THREE.MathUtils.smoothstep(280, 296, ang));
+            const bayLand = THREE.MathUtils.smoothstep(r, 1560, 1780);
+            const cityH = 8 + fbm2D(x * 0.0025, z * 0.0025, 2) * 12;
+            h = Math.max(h, THREE.MathUtils.lerp(-22, cityH, bayLand * w));
+          }
+
+          // 5) オーロラ＆光の庭園（北欧フィヨルドと神秘の渓谷）
+          if (ang >= 282 && ang <= 355) {
+            const w = THREE.MathUtils.smoothstep(ang, 282, 298) * (1.0 - THREE.MathUtils.smoothstep(340, 355, ang));
+            const fjord = ridged2D(x * 0.0015 + 4.2, z * 0.0015 - 2.1, 4);
+            const outerMountain = THREE.MathUtils.smoothstep(r, 1720, 2350);
+            const auroraH = 12 + fjord * (75 + outerMountain * 320);
+            h = Math.max(h, THREE.MathUtils.lerp(-22, auroraH, landMask * w));
+          }
+        }
+
+        // 本物の稜線と火口を持つ富士山を合成
+        const dFuji = Math.hypot(x - fujiX, z - fujiZ);
+        if (dFuji < 860) {
+          const fujiSlope = Math.exp(-Math.pow(dFuji / 370, 1.55)) * 490;
+          const crater = dFuji < 62 ? (1.0 - dFuji / 62) * 32 : 0;
+          const fujiDetail = fbm2D(x * 0.006, z * 0.006, 3) * 18 * (1.0 - dFuji / 860);
+          h = Math.max(h, fujiSlope - crater + fujiDetail - 12);
+        }
+
+        // コースが地形に貫通しないよう安全マージンを自動彫刻
+        for (let s = 0; s < trackSamples.length; s += 2) {
+          const sp = trackSamples[s];
+          const dx = x - sp.x;
+          const dz = z - sp.z;
+          const dSq = dx * dx + dz * dz;
+          if (dSq < 150 * 150) {
+            const d = Math.sqrt(dSq);
+            const clearFactor = THREE.MathUtils.smoothstep(d, 48, 150);
+            const maxSafeH = sp.y - 14;
+            if (h > maxSafeH) {
+              h = THREE.MathUtils.lerp(maxSafeH, h, clearFactor);
+            }
+          }
+        }
+
+        pos.setY(i, h);
+      }
+
+      geo.computeVertexNormals();
+      const terrainMesh = new THREE.Mesh(geo, createPhotorealTerrainMaterial());
+      scene.add(terrainMesh);
+    }
+
+    // =========================================================================
+    // 8. ダイヤモンド・サングリント＆オーロラ鏡面反射の海面シェーダー
+    // =========================================================================
+    function buildOcean() {
+      waterUniforms = {
+        uTime: { value: 0.0 },
+        uSunDir: { value: ZONES[0].sunDir.clone() },
+        uSunColor: { value: new THREE.Color(ZONES[0].sunColor) },
+        uSkyColor: { value: new THREE.Color(ZONES[0].skyHorizon) },
+        uFogColor: { value: new THREE.Color(ZONES[0].fogColor) },
+        uFogDensity: { value: ZONES[0].fogDensity },
+        uNightFactor: { value: 0.0 },
+        uAuroraFactor: { value: 0.0 }
+      };
+
+      const waterMat = new THREE.ShaderMaterial({
+        uniforms: waterUniforms,
+        vertexShader: `
+          varying vec3 vWorldPos;
+          void main() {
+            vec4 wp = modelMatrix * vec4(position, 1.0);
+            vWorldPos = wp.xyz;
+            gl_Position = projectionMatrix * viewMatrix * wp;
+          }
+        `,
+        fragmentShader: `
+          uniform float uTime;
+          uniform vec3 uSunDir;
+          uniform vec3 uSunColor;
+          uniform vec3 uSkyColor;
+          uniform vec3 uFogColor;
+          uniform float uFogDensity;
+          uniform float uNightFactor;
+          uniform float uAuroraFactor;
+          varying vec3 vWorldPos;
+
+          float waveHeight(vec2 p, float t) {
+            float w = 0.0;
+            w += sin(p.x * 0.09 + t * 1.4) * cos(p.y * 0.07 + t * 1.1) * 0.45;
+            w += sin(p.x * 0.22 - t * 2.1 + p.y * 0.16) * 0.25;
+            w += sin(p.x * 0.48 + p.y * 0.52 + t * 2.9) * 0.10;
+            return w;
+          }
+
+          void main() {
+            vec2 p = vWorldPos.xz;
+            float eps = 0.45;
+            float hL = waveHeight(p - vec2(eps, 0.0), uTime);
+            float hR = waveHeight(p + vec2(eps, 0.0), uTime);
+            float hD = waveHeight(p - vec2(0.0, eps), uTime);
+            float hU = waveHeight(p + vec2(0.0, eps), uTime);
+            vec3 N = normalize(vec3((hL - hR) * 0.55, 1.0, (hD - hU) * 0.55));
+
+            vec3 V = normalize(cameraPosition - vWorldPos);
+            vec3 L = normalize(uSunDir);
+            vec3 H = normalize(L + V);
+
+            float fresnel = pow(1.0 - max(dot(N, V), 0.0), 4.2);
+
+            // 昼はエメラルド〜ディープブルー、夜は深いミッドナイトブルー
+            vec3 dayWater = mix(vec3(0.02, 0.24, 0.36), vec3(0.06, 0.48, 0.58), clamp(fresnel * 1.4, 0.0, 1.0));
+            vec3 nightWater = vec3(0.015, 0.035, 0.085);
+            vec3 baseWater = mix(dayWater, nightWater, uNightFactor);
+
+            // 空とオーロラの鏡面反射
+            vec3 reflColor = uSkyColor * (0.75 - uNightFactor * 0.35);
+            if (uAuroraFactor > 0.05) {
+              float aurShimmer = 0.5 + 0.5 * sin(p.x * 0.008 + uTime * 0.9 + N.x * 5.0);
+              reflColor += mix(vec3(0.05, 0.85, 0.58), vec3(0.45, 0.25, 0.95), aurShimmer) * uAuroraFactor * 0.65;
+            }
+            // 東京ベイ・パリの夜景ネオン水鏡
+            if (uNightFactor > 0.25) {
+              float shimmer = pow(0.5 + 0.5 * sin(p.x * 0.045 + uTime * 2.2) * cos(p.y * 0.038 - uTime * 1.6), 4.0);
+              reflColor += vec3(1.0, 0.68, 0.35) * shimmer * uNightFactor * 0.42;
+            }
+
+            vec3 col = mix(baseWater, reflColor, clamp(0.18 + fresnel * 0.82, 0.0, 0.95));
+
+            // 波間に無数に弾けるダイヤモンド・サングリント反射
+            float sunSpec = pow(max(dot(N, H), 0.0), 190.0) * (2.6 - uNightFactor * 1.2);
+            float sparkle = pow(max(dot(N, H), 0.0), 26.0) * 0.35;
+            col += uSunColor * (sunSpec + sparkle);
+
+            float dist = length(cameraPosition - vWorldPos);
+            float fogFactor = 1.0 - exp(-pow(dist * uFogDensity * 0.95, 1.75));
+            col = mix(col, uFogColor, clamp(fogFactor, 0.0, 0.92));
+
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `
+      });
+
+      const oceanMesh = new THREE.Mesh(new THREE.PlaneGeometry(11000, 11000, 1, 1), waterMat);
+      oceanMesh.rotation.x = -Math.PI / 2;
+      oceanMesh.position.y = 0;
+      scene.add(oceanMesh);
+    }
+
+    // =========================================================================
+    // 9. キラメキ世界5大エリアのランドマーク＆動的演出オブジェクト群
+    // =========================================================================
+    function createWindowTexture(palette) {
+      const c = document.createElement('canvas');
+      c.width = 128;
+      c.height = 256;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#0a1020';
+      ctx.fillRect(0, 0, 128, 256);
+
+      for (let y = 6; y < 252; y += 10) {
+        for (let x = 6; x < 122; x += 10) {
+          if (Math.random() < 0.68) {
+            ctx.fillStyle = palette[Math.floor(Math.random() * palette.length)];
+            ctx.fillRect(x, y, 6, 5);
+          }
+        }
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      return tex;
+    }
+
+    function buildWorldLandmarks() {
+      // -----------------------------------------------------------------------
+      // A) スイス・アルプス：32基の色鮮やかな熱気球フェスティバル＆羽ばたく白い鳥
+      // -----------------------------------------------------------------------
+      const balloonColors = [0xff4d6d, 0xffbe0b, 0x38bdf8, 0xa855f7, 0x10b981, 0xf97316, 0xf43f5e, 0x06b6d4];
+      const balloonGeo = new THREE.SphereGeometry(14, 18, 16);
+      const basketGeo = new THREE.BoxGeometry(4.2, 3.6, 4.2);
+      const basketMat = new THREE.MeshStandardMaterial({ color: 0x7c4a26, roughness: 0.9 });
+      const burnerMat = new THREE.MeshBasicMaterial({ color: 0xffd166 });
+
+      for (let i = 0; i < 32; i++) {
+        const g = new THREE.Group();
+        const col = balloonColors[i % balloonColors.length];
+        const envMat = new THREE.MeshStandardMaterial({
+          color: col,
+          emissive: col,
+          emissiveIntensity: 0.28,
+          roughness: 0.45,
+          metalness: 0.1
+        });
+        const env = new THREE.Mesh(balloonGeo, envMat);
+        env.scale.set(1.0, 1.22, 1.0);
+        g.add(env);
+
+        // 下部スカート＆バーナー発光
+        const skirt = new THREE.Mesh(new THREE.ConeGeometry(8.5, 11, 14, 1, true), envMat);
+        skirt.rotation.x = Math.PI;
+        skirt.position.y = -15.5;
+        g.add(skirt);
+
+        const flame = new THREE.Mesh(new THREE.SphereGeometry(2.4, 8, 8), burnerMat);
+        flame.position.y = -19.5;
+        g.add(flame);
+
+        const basket = new THREE.Mesh(basketGeo, basketMat);
+        basket.position.y = -24.5;
+        g.add(basket);
+
+        // 標高420mの頂上付近＆急降下サイドに立体配置
+        const tB = 0.03 + (i / 32) * 0.16;
+        const sideSign = i % 2 === 0 ? 1 : -1;
+        const offsetR = sideSign * (42 + (i % 5) * 32);
+        const offsetY = (Math.random() - 0.35) * 95;
+        const pos = getOffsetPosOnTrack(tB, offsetR, offsetY);
+        pos.y = Math.max(pos.y, 130);
+        g.position.copy(pos);
+        const sc = 0.85 + Math.random() * 0.65;
+        g.scale.setScalar(sc);
+        scene.add(g);
+
+        dynamicProps.balloons.push({
+          group: g,
+          baseY: pos.y,
+          phase: Math.random() * Math.PI * 2,
+          speed: 0.55 + Math.random() * 0.6
+        });
+      }
+
+      // 羽ばたく白い鳥の群れ（ソアリン演出）
+      const birdWingGeo = new THREE.BoxGeometry(2.8, 0.12, 0.9);
+      const birdMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 });
+      for (let i = 0; i < 18; i++) {
+        const bird = new THREE.Group();
+        const lw = new THREE.Mesh(birdWingGeo, birdMat);
+        lw.position.x = -1.4;
+        const rw = new THREE.Mesh(birdWingGeo, birdMat);
+        rw.position.x = 1.4;
+        bird.add(lw, rw);
+
+        const pos = getOffsetPosOnTrack(0.08 + i * 0.012, (i % 2 === 0 ? 1 : -1) * (18 + (i % 4) * 14), 10 + (i % 3) * 15);
+        bird.position.copy(pos);
+        scene.add(bird);
+        dynamicProps.birds.push({
+          group: bird,
+          lw,
+          rw,
+          basePos: pos.clone(),
+          phase: Math.random() * Math.PI * 2
+        });
+      }
+
+      // -----------------------------------------------------------------------
+      // B) 地中海サントリーニ＆虹のラグーン：白亜の街並み・豪華ヨット・3Dレインボーアーチ
+      // -----------------------------------------------------------------------
+      const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 });
+      const domeBlueMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.22, metalness: 0.25 });
+
+      const santGroup = new THREE.Group();
+      for (let i = 0; i < 55; i++) {
+        const ang = THREE.MathUtils.degToRad(78 + Math.random() * 52);
+        const rad = 1690 + Math.random() * 210;
+        const bx = Math.cos(ang) * rad;
+        const bz = Math.sin(ang) * rad;
+        const bw = 12 + Math.random() * 14;
+        const bh = 10 + Math.random() * 16;
+        const house = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bw), whiteMat);
+        house.position.set(bx, 38 + Math.random() * 52, bz);
+        house.rotation.y = Math.random() * Math.PI;
+        santGroup.add(house);
+
+        if (i % 3 === 0) {
+          const dome = new THREE.Mesh(new THREE.SphereGeometry(bw * 0.45, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), domeBlueMat);
+          dome.position.set(bx, house.position.y + bh * 0.5, bz);
+          santGroup.add(dome);
+        }
+      }
+      scene.add(santGroup);
+
+      // エメラルドの海に浮かぶ豪華ヨット＆帆船
+      const sailMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff8e7, emissiveIntensity: 0.12, side: THREE.DoubleSide });
+      const hullMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, metalness: 0.3, roughness: 0.2 });
+      for (let i = 0; i < 16; i++) {
+        const yacht = new THREE.Group();
+        const hull = new THREE.Mesh(new THREE.BoxGeometry(7, 3.2, 22), hullMat);
+        hull.position.y = 1.6;
+        const sail = new THREE.Mesh(new THREE.ConeGeometry(9, 26, 3), sailMat);
+        sail.position.set(0, 15, 0);
+        sail.scale.set(0.15, 1, 1);
+        yacht.add(hull, sail);
+
+        const ang = THREE.MathUtils.degToRad(82 + i * 3.5);
+        const rad = 1220 + (i % 4) * 95;
+        yacht.position.set(Math.cos(ang) * rad, 0.2, Math.sin(ang) * rad);
+        yacht.rotation.y = Math.random() * Math.PI * 2;
+        scene.add(yacht);
+      }
+
+      // コースをくぐり抜ける巨大な光の3Dレインボーアーチ！
+      const rainbowPos = getOffsetPosOnTrack(0.272, 0, -18);
+      const rainbowTan = trackCurve.getTangentAt(0.272).normalize();
+      const rainbowMat = new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        uniforms: { uTime: { value: 0 } },
+        vertexShader: `
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          varying vec2 vUv;
+          vec3 spectrum(float t) {
+            vec3 c = vec3(0.0);
+            c.r = smoothstep(0.0, 0.22, t) * (1.0 - smoothstep(0.45, 0.72, t)) + smoothstep(0.78, 1.0, t) * 0.6;
+            c.g = smoothstep(0.15, 0.42, t) * (1.0 - smoothstep(0.68, 0.92, t));
+            c.b = smoothstep(0.48, 0.75, t);
+            return c;
+          }
+          void main() {
+            float band = smoothstep(0.0, 0.14, vUv.y) * (1.0 - smoothstep(0.86, 1.0, vUv.y));
+            float arcFade = smoothstep(0.0, 0.12, vUv.x) * (1.0 - smoothstep(0.88, 1.0, vUv.x));
+            vec3 col = spectrum(vUv.y);
+            gl_FragColor = vec4(col * 1.45, band * arcFade * 0.56);
+          }
+        `
+      });
+      dynamicProps.rainbowMat = rainbowMat;
+      const rainbowArch = new THREE.Mesh(new THREE.TorusGeometry(135, 14, 12, 64, Math.PI), rainbowMat);
+      rainbowArch.position.copy(rainbowPos);
+      rainbowArch.lookAt(rainbowPos.clone().add(rainbowTan));
+      scene.add(rainbowArch);
+
+      // -----------------------------------------------------------------------
+      // C) パリ・黄金の夕暮れ：エッフェル塔（シャンパンフラッシュ）＆大観覧車＆凱旋門
+      // -----------------------------------------------------------------------
+      const eiffelPos = getOffsetPosOnTrack(0.495, -95, 0);
+      eiffelPos.y = 10;
+      const eiffelGroup = new THREE.Group();
+      eiffelGroup.position.copy(eiffelPos);
+
+      const eiffelBronzeMat = new THREE.MeshStandardMaterial({
+        color: 0x8f6b48,
+        emissive: 0xff9b35,
+        emissiveIntensity: 0.45,
+        metalness: 0.78,
+        roughness: 0.34,
+        wireframe: false
+      });
+      const eiffelTrussMat = new THREE.MeshStandardMaterial({
+        color: 0xb08452,
+        emissive: 0xffaa44,
+        emissiveIntensity: 0.58,
+        wireframe: true
+      });
+
+      // 放物線カーブの4段構成＋トラス鉄骨
+      const tiers = [
+        { rBot: 46, rTop: 28, h: 80, y: 40 },
+        { rBot: 27, rTop: 14, h: 95, y: 127 },
+        { rBot: 13.5, rTop: 4.5, h: 120, y: 234 },
+        { rBot: 4.2, rTop: 1.0, h: 42, y: 315 }
+      ];
+      for (const tr of tiers) {
+        const core = new THREE.Mesh(new THREE.CylinderGeometry(tr.rTop * 0.86, tr.rBot * 0.86, tr.h, 4, 4, true), eiffelTrussMat);
+        core.position.y = tr.y;
+        core.rotation.y = Math.PI / 4;
+        eiffelGroup.add(core);
+
+        const deck = new THREE.Mesh(new THREE.BoxGeometry(tr.rTop * 1.9, 5.5, tr.rTop * 1.9), eiffelBronzeMat);
+        deck.position.y = tr.y + tr.h * 0.5;
+        eiffelGroup.add(deck);
+      }
+
+      // シャンパンフラッシュ（瞬く白い光点）
+      const sparkGeo = new THREE.SphereGeometry(1.6, 6, 6);
+      for (let i = 0; i < 42; i++) {
+        const sMat = new THREE.MeshBasicMaterial({ color: 0xfffaf0, transparent: true, opacity: 0.9 });
+        const sp = new THREE.Mesh(sparkGeo, sMat);
+        const h = 25 + Math.random() * 285;
+        const rad = THREE.MathUtils.lerp(36, 3.5, h / 315);
+        const ang = Math.random() * Math.PI * 2;
+        sp.position.set(Math.cos(ang) * rad, h, Math.sin(ang) * rad);
+        eiffelGroup.add(sp);
+        dynamicProps.sparkleMeshes.push({ mat: sMat, phase: Math.random() * 100 });
+      }
+
+      // 頂上回転サーチライト
+      const beamMat = new THREE.MeshBasicMaterial({
+        color: 0xfff2cc,
+        transparent: true,
+        opacity: 0.24,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide
+      });
+      const eiffelBeacon = new THREE.Group();
+      eiffelBeacon.position.y = 330;
+      for (const dir of [-1, 1]) {
+        const cone = new THREE.Mesh(new THREE.ConeGeometry(28, 340, 12, 1, true), beamMat);
+        cone.rotation.z = dir * Math.PI * 0.46;
+        cone.position.x = dir * 170;
+        eiffelBeacon.add(cone);
+      }
+      eiffelGroup.add(eiffelBeacon);
+      dynamicProps.searchlights.push({ group: eiffelBeacon, speed: 0.65 });
+      scene.add(eiffelGroup);
+
+      // パリ大観覧車（La Grande Roue）— ピンク＆ゴールドに光って回転！
+      const wheelPos = getOffsetPosOnTrack(0.515, 88, 0);
+      wheelPos.y = 12;
+      const wheelStand = new THREE.Group();
+      wheelStand.position.copy(wheelPos);
+      wheelStand.lookAt(getOffsetPosOnTrack(0.515, 0, 12));
+
+      const standMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.7, roughness: 0.25 });
+      for (const s of [-1, 1]) {
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 3.5, 92, 8), standMat);
+        leg.position.set(s * 24, 42, 0);
+        leg.rotation.z = s * 0.26;
+        wheelStand.add(leg);
+      }
+
+      const ferrisRotor = new THREE.Group();
+      ferrisRotor.position.y = 84;
+      const rimMat = new THREE.MeshStandardMaterial({
+        color: 0xffd1e8,
+        emissive: 0xff4d94,
+        emissiveIntensity: 1.25,
+        roughness: 0.2
+      });
+      const outerRim = new THREE.Mesh(new THREE.TorusGeometry(62, 1.8, 10, 48), rimMat);
+      const innerRim = new THREE.Mesh(new THREE.TorusGeometry(46, 1.2, 8, 36), new THREE.MeshStandardMaterial({
+        color: 0xfef08a,
+        emissive: 0xfbbf24,
+        emissiveIntensity: 1.1
+      }));
+      ferrisRotor.add(outerRim, innerRim);
+
+      const spokeGeo = new THREE.CylinderGeometry(0.6, 0.6, 124, 6);
+      const spokeMat = new THREE.MeshBasicMaterial({ color: 0xffe4f0 });
+      const cabinGeo = new THREE.BoxGeometry(5.5, 6.5, 5.5);
+      const cabinMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        emissive: 0xfde68a,
+        emissiveIntensity: 0.95
+      });
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        if (i < 8) {
+          const sp = new THREE.Mesh(spokeGeo, spokeMat);
+          sp.rotation.z = a;
+          ferrisRotor.add(sp);
+        }
+        const cab = new THREE.Mesh(cabinGeo, cabinMat);
+        cab.position.set(Math.cos(a) * 62, Math.sin(a) * 62, 0);
+        ferrisRotor.add(cab);
+      }
+      wheelStand.add(ferrisRotor);
+      scene.add(wheelStand);
+      dynamicProps.ferrisWheel = ferrisRotor;
+
+      // パリ街並みビル群
+      const parisWinTex = createWindowTexture(['#fde68a', '#fbbf24', '#fed7aa', '#fffbeb']);
+      const parisBldgMat = new THREE.MeshStandardMaterial({
+        color: 0x3b3345,
+        emissive: 0xffb36b,
+        emissiveMap: parisWinTex,
+        emissiveIntensity: 0.85,
+        roughness: 0.55
+      });
+      const pDummy = new THREE.Object3D();
+      const parisInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), parisBldgMat, 90);
+      for (let i = 0; i < 90; i++) {
+        const t = 0.42 + (i / 90) * 0.16;
+        const side = i % 2 === 0 ? 1 : -1;
+        const pos = getOffsetPosOnTrack(t, side * (80 + Math.random() * 240), 0);
+        const h = 28 + Math.random() * 48;
+        pDummy.position.set(pos.x, 10 + h * 0.5, pos.z);
+        pDummy.rotation.set(0, Math.random() * Math.PI, 0);
+        pDummy.scale.set(20 + Math.random() * 24, h, 20 + Math.random() * 24);
+        pDummy.updateMatrix();
+        parisInst.setMatrixAt(i, pDummy.matrix);
+      }
+      scene.add(parisInst);
+
+      // -----------------------------------------------------------------------
+      // D) 東京ベイ＆光のファンタジア城＆スカイランタン＆大花火
+      // -----------------------------------------------------------------------
+      // 1) ウォーターフロントに輝く「光のファンタジア城」
+      const castlePos = getOffsetPosOnTrack(0.70, -108, 0);
+      castlePos.y = 4;
+      const castleGroup = new THREE.Group();
+      castleGroup.position.copy(castlePos);
+
+      const castleWallMat = new THREE.MeshStandardMaterial({
+        color: 0xf1f5f9,
+        emissive: 0x6366f1,
+        emissiveIntensity: 0.45,
+        roughness: 0.25,
+        metalness: 0.3
+      });
+      const castleRoofMat = new THREE.MeshStandardMaterial({
+        color: 0x1d4ed8,
+        emissive: 0x38bdf8,
+        emissiveIntensity: 0.95,
+        roughness: 0.2,
+        metalness: 0.65
+      });
+      const castleGoldMat = new THREE.MeshStandardMaterial({
+        color: 0xfef08a,
+        emissive: 0xfbbf24,
+        emissiveIntensity: 1.5,
+        metalness: 0.9,
+        roughness: 0.15
+      });
+
+      const baseKeep = new THREE.Mesh(new THREE.BoxGeometry(74, 48, 62), castleWallMat);
+      baseKeep.position.y = 24;
+      castleGroup.add(baseKeep);
+
+      const midKeep = new THREE.Mesh(new THREE.BoxGeometry(44, 52, 42), castleWallMat);
+      midKeep.position.y = 66;
+      castleGroup.add(midKeep);
+
+      // 尖塔群（中央大尖塔＋周囲8尖塔）
+      const spireSpecs = [
+        { x: 0, z: 0, r: 12, h: 125, y: 122 },
+        { x: -24, z: 18, r: 7.5, h: 86, y: 78 },
+        { x: 24, z: 18, r: 7.5, h: 86, y: 78 },
+        { x: -24, z: -18, r: 7.5, h: 80, y: 74 },
+        { x: 24, z: -18, r: 7.5, h: 80, y: 74 },
+        { x: -36, z: 0, r: 6.5, h: 66, y: 54 },
+        { x: 36, z: 0, r: 6.5, h: 66, y: 54 }
+      ];
+      for (const sp of spireSpecs) {
+        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(sp.r * 0.85, sp.r, sp.h * 0.62, 12), castleWallMat);
+        shaft.position.set(sp.x, sp.y - sp.h * 0.15, sp.z);
+        const cone = new THREE.Mesh(new THREE.ConeGeometry(sp.r * 1.15, sp.h * 0.58, 12), castleRoofMat);
+        cone.position.set(sp.x, sp.y + sp.h * 0.42, sp.z);
+        const finial = new THREE.Mesh(new THREE.SphereGeometry(2.6, 8, 8), castleGoldMat);
+        finial.position.set(sp.x, sp.y + sp.h * 0.72, sp.z);
+        castleGroup.add(shaft, cone, finial);
+      }
+
+      // お城から夜空へ伸びるファンタジア・サーチライト
+      const castleBeamGroup = new THREE.Group();
+      castleBeamGroup.position.y = 65;
+      for (let i = 0; i < 4; i++) {
+        const cb = new THREE.Mesh(new THREE.ConeGeometry(18, 280, 10, 1, true), new THREE.MeshBasicMaterial({
+          color: i % 2 === 0 ? 0x60a5fa : 0xf472b6,
+          transparent: true,
+          opacity: 0.18,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          side: THREE.DoubleSide
+        }));
+        cb.position.set(Math.cos(i * Math.PI * 0.5) * 28, 130, Math.sin(i * Math.PI * 0.5) * 28);
+        cb.rotation.z = (i % 2 === 0 ? 1 : -1) * 0.22;
+        castleBeamGroup.add(cb);
+      }
+      castleGroup.add(castleBeamGroup);
+      dynamicProps.searchlights.push({ group: castleBeamGroup, speed: -0.45 });
+      scene.add(castleGroup);
+
+      // 2) 東京タワー（赤白イルミネーション）
+      const ttPos = getOffsetPosOnTrack(0.66, 125, 0);
+      ttPos.y = 8;
+      const ttGroup = new THREE.Group();
+      ttGroup.position.copy(ttPos);
+      const ttRedMat = new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xff4522, emissiveIntensity: 1.1, wireframe: true });
+      const ttWhiteMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff5e0, emissiveIntensity: 1.0, wireframe: true });
+      const ttLower = new THREE.Mesh(new THREE.CylinderGeometry(14, 34, 145, 4, 5, true), ttRedMat);
+      ttLower.position.y = 72;
+      const ttUpper = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 13.5, 165, 4, 5, true), ttWhiteMat);
+      ttUpper.position.y = 227;
+      const ttObs = new THREE.Mesh(new THREE.BoxGeometry(28, 12, 28), new THREE.MeshStandardMaterial({ color: 0xfff7ed, emissive: 0xfb923c, emissiveIntensity: 1.2 }));
+      ttObs.position.y = 148;
+      ttGroup.add(ttLower, ttUpper, ttObs);
+      scene.add(ttGroup);
+
+      // 3) 東京スカイツリー（江戸紫＆粋ブルーに輝く634m級シンボル）
+      const stPos = getOffsetPosOnTrack(0.755, 155, 0);
+      stPos.y = 8;
+      const stGroup = new THREE.Group();
+      stGroup.position.copy(stPos);
+      const stMat = new THREE.MeshStandardMaterial({ color: 0xdbeafe, emissive: 0x38bdf8, emissiveIntensity: 0.95, metalness: 0.7, roughness: 0.25 });
+      const stShaft = new THREE.Mesh(new THREE.CylinderGeometry(5.5, 22, 410, 6), stMat);
+      stShaft.position.y = 205;
+      const stRing1 = new THREE.Mesh(new THREE.CylinderGeometry(20, 18, 16, 16), new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0x38bdf8, emissiveIntensity: 1.4 }));
+      stRing1.position.y = 240;
+      const stRing2 = new THREE.Mesh(new THREE.CylinderGeometry(13, 12, 12, 16), new THREE.MeshStandardMaterial({ color: 0xf5d0fe, emissive: 0xc084fc, emissiveIntensity: 1.5 }));
+      stRing2.position.y = 315;
+      stGroup.add(stShaft, stRing1, stRing2);
+      scene.add(stGroup);
+
+      // 4) レインボーブリッジ（海を跨ぐ七色イルミネーション吊り橋）
+      const rbPos = getOffsetPosOnTrack(0.71, -240, 0);
+      rbPos.y = 2;
+      const rbGroup = new THREE.Group();
+      rbGroup.position.copy(rbPos);
+      rbGroup.rotation.y = THREE.MathUtils.degToRad(35);
+      const rbTowerMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, emissive: 0xf8fafc, emissiveIntensity: 0.65 });
+      for (const s of [-1, 1]) {
+        const t1 = new THREE.Mesh(new THREE.BoxGeometry(6, 95, 6), rbTowerMat);
+        t1.position.set(s * 120, 47, -14);
+        const t2 = new THREE.Mesh(new THREE.BoxGeometry(6, 95, 6), rbTowerMat);
+        t2.position.set(s * 120, 47, 14);
+        const cross = new THREE.Mesh(new THREE.BoxGeometry(6, 6, 34), rbTowerMat);
+        cross.position.set(s * 120, 82, 0);
+        rbGroup.add(t1, t2, cross);
+      }
+      const rbDeck = new THREE.Mesh(new THREE.BoxGeometry(380, 4, 26), new THREE.MeshStandardMaterial({
+        color: 0x1e293b,
+        emissive: 0xfbbf24,
+        emissiveIntensity: 0.75
+      }));
+      rbDeck.position.y = 34;
+      rbGroup.add(rbDeck);
+      scene.add(rbGroup);
+
+      // 5) 東京ベイ超高層ビル群（220棟の夜景スカイライン）
+      const tokyoWinTex = createWindowTexture(['#fef08a', '#38bdf8', '#f472b6', '#ffffff', '#fb923c', '#a78bfa']);
+      const tokyoBldgMat = new THREE.MeshStandardMaterial({
+        color: 0x0f172a,
+        emissive: 0xffffff,
+        emissiveMap: tokyoWinTex,
+        emissiveIntensity: 1.05,
+        metalness: 0.82,
+        roughness: 0.22,
+        envMapIntensity: 1.35
+      });
+      const bldgCount = STATE.quality === 'high' ? 210 : 120;
+      const tokyoInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), tokyoBldgMat, bldgCount);
+      for (let i = 0; i < bldgCount; i++) {
+        const t = 0.61 + (i / bldgCount) * 0.20;
+        const side = i % 3 === 0 ? -1 : 1;
+        const distOff = side > 0 ? (68 + Math.random() * 290) : (165 + Math.random() * 220);
+        const pos = getOffsetPosOnTrack(t, side * distOff, 0);
+        const h = 42 + Math.pow(Math.random(), 1.5) * 195;
+        const w = 18 + Math.random() * 26;
+        pDummy.position.set(pos.x, 8 + h * 0.5, pos.z);
+        pDummy.rotation.set(0, Math.random() * Math.PI, 0);
+        pDummy.scale.set(w, h, w);
+        pDummy.updateMatrix();
+        tokyoInst.setMatrixAt(i, pDummy.matrix);
+      }
+      scene.add(tokyoInst);
+
+      // 6) 夜空へ舞い昇る160個の黄金スカイランタン
+      const lanternCount = 160;
+      const lanternGeo = new THREE.CylinderGeometry(2.1, 1.5, 3.6, 8);
+      const lanternMat = new THREE.MeshBasicMaterial({ color: 0xffc857 });
+      const lanternInst = new THREE.InstancedMesh(lanternGeo, lanternMat, lanternCount);
+      for (let i = 0; i < lanternCount; i++) {
+        const tL = 0.63 + Math.random() * 0.16;
+        const pos = getOffsetPosOnTrack(tL, (Math.random() - 0.5) * 260, (Math.random() - 0.3) * 140);
+        pos.y = Math.max(pos.y, 26);
+        dynamicProps.lanternBasePos.push({
+          x: pos.x,
+          y: pos.y,
+          z: pos.z,
+          phase: Math.random() * Math.PI * 2,
+          riseSpeed: 3.5 + Math.random() * 4.5
+        });
+        pDummy.position.copy(pos);
+        pDummy.rotation.set(0, 0, 0);
+        pDummy.scale.setScalar(1);
+        pDummy.updateMatrix();
+        lanternInst.setMatrixAt(i, pDummy.matrix);
+      }
+      dynamicProps.lanterns = lanternInst;
+      scene.add(lanternInst);
+
+      // -----------------------------------------------------------------------
+      // E) オーロラの夜空＆光のスーパーツリー庭園
+      // -----------------------------------------------------------------------
+      // 1) 夜空に揺らめく巨大な3Dオーロラ・カーテン
+      auroraUniforms = {
+        uTime: { value: 0.0 },
+        uOpacity: { value: 0.0 }
+      };
+      const auroraMat = new THREE.ShaderMaterial({
+        uniforms: auroraUniforms,
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        vertexShader: `
+          uniform float uTime;
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            vec3 p = position;
+            p.x += sin(uv.x * 14.0 + uTime * 0.85) * 42.0;
+            p.z += cos(uv.x * 10.0 - uTime * 0.65) * 42.0;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+          }
+        `,
+        fragmentShader: `
+          uniform float uTime;
+          uniform float uOpacity;
+          varying vec2 vUv;
+          void main() {
+            float rays = 0.5 + 0.5 * sin(vUv.x * 46.0 + uTime * 1.4) * sin(vUv.x * 19.0 - uTime * 0.7);
+            float vertFade = smoothstep(0.0, 0.25, vUv.y) * pow(1.0 - vUv.y, 1.45);
+            float edgeFade = smoothstep(0.0, 0.14, vUv.x) * (1.0 - smoothstep(0.86, 1.0, vUv.x));
+            vec3 c1 = vec3(0.06, 0.98, 0.66);
+            vec3 c2 = vec3(0.22, 0.68, 1.0);
+            vec3 c3 = vec3(0.76, 0.28, 1.0);
+            vec3 col = mix(c1, mix(c2, c3, smoothstep(0.35, 0.9, vUv.y)), smoothstep(0.15, 0.75, vUv.y));
+            float alpha = vertFade * edgeFade * (0.45 + 0.55 * rays) * uOpacity;
+            gl_FragColor = vec4(col * 1.45, alpha);
+          }
+        `
+      });
+
+      const auroraAnchor = getOffsetPosOnTrack(0.90, 0, 120);
+      for (let i = 0; i < 3; i++) {
+        const curtainGeo = new THREE.PlaneGeometry(1450, 340, 48, 8);
+        const curtain = new THREE.Mesh(curtainGeo, auroraMat);
+        curtain.position.set(
+          auroraAnchor.x + (i - 1) * 180,
+          440 + i * 55,
+          auroraAnchor.z + (i - 1) * 160
+        );
+        curtain.rotation.y = THREE.MathUtils.degToRad(35 + i * 28);
+        scene.add(curtain);
+      }
+
+      // 2) 18本の巨大スーパーツリー庭園（シンガポール・ガーデンズ・バイ・ザ・ベイ風幻想空間）
+      const treeNeonPalette = [0x34d399, 0x38bdf8, 0xc084fc, 0xf472b6, 0x2dd4bf];
+      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.6, roughness: 0.45 });
+
+      for (let i = 0; i < 18; i++) {
+        const treeG = new THREE.Group();
+        const h = 68 + (i % 4) * 26;
+        const neonCol = treeNeonPalette[i % treeNeonPalette.length];
+
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 8.5, h, 10), trunkMat);
+        trunk.position.y = h * 0.5;
+        treeG.add(trunk);
+
+        const canopyMat = new THREE.MeshStandardMaterial({
+          color: neonCol,
+          emissive: neonCol,
+          emissiveIntensity: 1.35,
+          wireframe: true
+        });
+        const canopy = new THREE.Mesh(new THREE.ConeGeometry(28 + (i % 3) * 8, 22, 14, 2, true), canopyMat);
+        canopy.rotation.x = Math.PI;
+        canopy.position.y = h + 4;
+        treeG.add(canopy);
+
+        const glowRing = new THREE.Mesh(
+          new THREE.TorusGeometry(22 + (i % 3) * 6, 1.1, 8, 24),
+          new THREE.MeshBasicMaterial({ color: neonCol })
+        );
+        glowRing.rotation.x = Math.PI / 2;
+        glowRing.position.y = h + 10;
+        treeG.add(glowRing);
+
+        const tT = 0.85 + (i / 18) * 0.13;
+        const side = i % 2 === 0 ? 1 : -1;
+        const pos = getOffsetPosOnTrack(tT, side * (48 + (i % 3) * 38), 0);
+        pos.y = 8;
+        treeG.position.copy(pos);
+        scene.add(treeG);
+        dynamicProps.supertreeCanopies.push({ mat: canopyMat, phase: i * 0.8 });
+      }
+
+      // 空間全体に漂うキラキラ大気ダスト／魔法の光の粒
+      const ambCount = STATE.quality === 'high' ? 420 : 200;
+      const ambPos = new Float32Array(ambCount * 3);
+      for (let i = 0; i < ambCount; i++) {
+        ambPos[i * 3] = (Math.random() - 0.5) * 160;
+        ambPos[i * 3 + 1] = (Math.random() - 0.5) * 100;
+        ambPos[i * 3 + 2] = (Math.random() - 0.5) * 160;
+      }
+      const ambGeo = new THREE.BufferGeometry();
+      ambGeo.setAttribute('position', new THREE.BufferAttribute(ambPos, 3));
+      const ambMat = new THREE.PointsMaterial({
+        size: 1.4,
+        color: 0xfff4d6,
+        transparent: true,
+        opacity: 0.48,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      particleSystems.ambient = new THREE.Points(ambGeo, ambMat);
+      scene.add(particleSystems.ambient);
+    }
+
+    // =========================================================================
+    // 10. フィナーレ大花火システム（菊・柳・リングが夜空に咲き誇る）
+    // =========================================================================
+    function spawnFirework() {
+      if (dynamicProps.fireworks.length >= 6) return;
+
+      const tSpawn = 0.65 + Math.random() * 0.15;
+      const center = getOffsetPosOnTrack(tSpawn, (Math.random() - 0.5) * 280, 75 + Math.random() * 145);
+      center.y = Math.max(center.y, 130);
+
+      const count = STATE.quality === 'high' ? 110 : 65;
+      const positions = new Float32Array(count * 3);
+      const velocities = new Float32Array(count * 3);
+      const colors = new Float32Array(count * 3);
+
+      const palettes = [
+        [0xff595e, 0xffca3a],
+        [0x38bdf8, 0xf0abfc],
+        [0x34d399, 0xfef08a],
+        [0xf472b6, 0xffffff],
+        [0xfbbf24, 0xf97316]
+      ];
+      const pal = palettes[Math.floor(Math.random() * palettes.length)];
+      const colA = new THREE.Color(pal[0]);
+      const colB = new THREE.Color(pal[1]);
+      const isRing = Math.random() < 0.32;
+
+      for (let i = 0; i < count; i++) {
+        positions[i * 3] = center.x;
+        positions[i * 3 + 1] = center.y;
+        positions[i * 3 + 2] = center.z;
+
+        const speed = (isRing ? 52 : 34 + Math.random() * 38);
+        let vx, vy, vz;
+        if (isRing) {
+          const a = (i / count) * Math.PI * 2;
+          vx = Math.cos(a) * speed;
+          vy = Math.sin(a) * speed;
+          vz = (Math.random() - 0.5) * 10;
+        } else {
+          const theta = Math.random() * Math.PI * 2;
+          const phi = Math.acos(2 * Math.random() - 1);
+          vx = Math.sin(phi) * Math.cos(theta) * speed;
+          vy = Math.cos(phi) * speed;
+          vz = Math.sin(phi) * Math.sin(theta) * speed;
+        }
+        velocities[i * 3] = vx;
+        velocities[i * 3 + 1] = vy;
+        velocities[i * 3 + 2] = vz;
+
+        const c = i % 2 === 0 ? colA : colB;
+        colors[i * 3] = c.r;
+        colors[i * 3 + 1] = c.g;
+        colors[i * 3 + 2] = c.b;
+      }
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+      const mat = new THREE.PointsMaterial({
+        size: 7.5,
+        vertexColors: true,
+        transparent: true,
+        opacity: 1.0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+
+      const pts = new THREE.Points(geo, mat);
+      scene.add(pts);
+      dynamicProps.fireworks.push({
+        mesh: pts,
+        velocities,
+        age: 0,
+        maxAge: 2.4 + Math.random() * 0.8
+      });
+
+      if (STATE.currentZoneIndex === 3) {
+        AUDIO.playFireworkBoom();
+      }
+    }
+
+    function updateDynamicProps(elapsed, dt) {
+      // 熱気球のゆらぎ浮遊
+      for (let i = 0; i < dynamicProps.balloons.length; i++) {
+        const b = dynamicProps.balloons[i];
+        b.group.position.y = b.baseY + Math.sin(elapsed * b.speed + b.phase) * 7.5;
+        b.group.rotation.y = elapsed * 0.15 + b.phase;
+      }
+
+      // 白い鳥の羽ばたき＆滑空
+      for (let i = 0; i < dynamicProps.birds.length; i++) {
+        const bd = dynamicProps.birds[i];
+        const flap = Math.sin(elapsed * 7.5 + bd.phase) * 0.65;
+        bd.lw.rotation.z = flap;
+        bd.rw.rotation.z = -flap;
+        bd.group.position.x = bd.basePos.x + Math.sin(elapsed * 0.5 + bd.phase) * 24;
+        bd.group.position.y = bd.basePos.y + Math.cos(elapsed * 0.8 + bd.phase) * 6;
+      }
+
+      // パリ大観覧車の回転
+      if (dynamicProps.ferrisWheel) {
+        dynamicProps.ferrisWheel.rotation.z = elapsed * 0.22;
+      }
+
+      // エッフェル塔シャンパンフラッシュの点滅
+      for (let i = 0; i < dynamicProps.sparkleMeshes.length; i++) {
+        const sp = dynamicProps.sparkleMeshes[i];
+        sp.mat.opacity = Math.pow(0.5 + 0.5 * Math.sin(elapsed * 11.0 + sp.phase), 3.0);
+      }
+
+      // サーチライト回転
+      for (let i = 0; i < dynamicProps.searchlights.length; i++) {
+        const sl = dynamicProps.searchlights[i];
+        sl.group.rotation.y += sl.speed * dt;
+      }
+
+      // 黄金スカイランタンのゆっくり上昇
+      if (dynamicProps.lanterns) {
+        const dummy = new THREE.Object3D();
+        for (let i = 0; i < dynamicProps.lanternBasePos.length; i++) {
+          const lb = dynamicProps.lanternBasePos[i];
+          const rise = ((elapsed * lb.riseSpeed + lb.phase * 15) % 160);
+          dummy.position.set(
+            lb.x + Math.sin(elapsed * 0.7 + lb.phase) * 6,
+            lb.y + rise,
+            lb.z + Math.cos(elapsed * 0.6 + lb.phase) * 6
+          );
+          dummy.rotation.set(0, elapsed * 0.4 + lb.phase, 0);
+          dummy.scale.setScalar(1.0);
+          dummy.updateMatrix();
+          dynamicProps.lanterns.setMatrixAt(i, dummy.matrix);
+        }
+        dynamicProps.lanterns.instanceMatrix.needsUpdate = true;
+      }
+
+      // スーパーツリーの幻想パルス
+      for (let i = 0; i < dynamicProps.supertreeCanopies.length; i++) {
+        const sc = dynamicProps.supertreeCanopies[i];
+        sc.mat.emissiveIntensity = 1.05 + 0.55 * Math.sin(elapsed * 2.2 + sc.phase);
+      }
+
+      // オーロラ更新
+      if (auroraUniforms) {
+        auroraUniforms.uTime.value = elapsed;
+        auroraUniforms.uOpacity.value = currentAuroraFactor * 0.92;
+      }
+
+      // 東京ベイ・オーロラエリア付近でフィナーレ花火を打ち上げ
+      dynamicProps.fireworkTimer -= dt;
+      if (dynamicProps.fireworkTimer <= 0 && (STATE.currentZoneIndex === 3 || STATE.currentZoneIndex === 2)) {
+        spawnFirework();
+        dynamicProps.fireworkTimer = STATE.currentZoneIndex === 3 ? 0.55 : 1.4;
+      }
+
+      for (let i = dynamicProps.fireworks.length - 1; i >= 0; i--) {
+        const fw = dynamicProps.fireworks[i];
+        fw.age += dt;
+        if (fw.age >= fw.maxAge) {
+          scene.remove(fw.mesh);
+          fw.mesh.geometry.dispose();
+          fw.mesh.material.dispose();
+          dynamicProps.fireworks.splice(i, 1);
+          continue;
+        }
+        const posAttr = fw.mesh.geometry.attributes.position;
+        const drag = Math.pow(0.28, dt);
+        for (let j = 0; j < posAttr.count; j++) {
+          fw.velocities[j * 3] *= drag;
+          fw.velocities[j * 3 + 1] = fw.velocities[j * 3 + 1] * drag - 14.0 * dt;
+          fw.velocities[j * 3 + 2] *= drag;
+
+          posAttr.setXYZ(
+            j,
+            posAttr.getX(j) + fw.velocities[j * 3] * dt,
+            posAttr.getY(j) + fw.velocities[j * 3 + 1] * dt,
+            posAttr.getZ(j) + fw.velocities[j * 3 + 2] * dt
+          );
+        }
+        posAttr.needsUpdate = true;
+        fw.mesh.material.opacity = Math.max(0, 1.0 - Math.pow(fw.age / fw.maxAge, 1.6));
+      }
+    }
+
+    // =========================================================================
+    // 11. シネマティック・カメラオーバーレイ（実写ビネット・光学フレア・雲海ミスト＆水滴）
+    // =========================================================================
+    function drawCinematicOverlay(speed, altitude) {
+      if (!cinematicCtx || !cinematicCanvas || !camera || !sunLight || !cameraRig) return;
+      const w = cinematicCanvas.width;
+      const h = cinematicCanvas.height;
+      cinematicCtx.clearRect(0, 0, w, h);
+      if (STATE.isStereo) return;
+
+      const cx = w * 0.5;
+      const cy = h * 0.5;
+      const maxR = Math.hypot(cx, cy);
+
+      // 1) 実写IMAX風の極薄ビネット
+      const vig = cinematicCtx.createRadialGradient(cx, cy, maxR * 0.56, cx, cy, maxR);
+      vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
+      vig.addColorStop(1, 'rgba(0, 0, 0, 0.26)');
+      cinematicCtx.fillStyle = vig;
+      cinematicCtx.fillRect(0, 0, w, h);
+
+      // 2) 雲海（標高195m〜318m）を突き抜ける瞬間の実写カメラ霧ベール
+      if (altitude > 195 && altitude < 318) {
+        const cloudDensity = 1.0 - Math.abs(altitude - 256) / 62;
+        const mistAlpha = Math.max(0, cloudDensity) * (STATE.currentZoneIndex >= 3 ? 0.11 : 0.22);
+        if (mistAlpha > 0.01) {
+          const mistGrad = cinematicCtx.createRadialGradient(cx, cy, maxR * 0.15, cx, cy, maxR);
+          mistGrad.addColorStop(0, `rgba(255, 250, 245, ${mistAlpha * 0.45})`);
+          mistGrad.addColorStop(1, `rgba(255, 248, 240, ${mistAlpha})`);
+          cinematicCtx.fillStyle = mistGrad;
+          cinematicCtx.fillRect(0, 0, w, h);
+        }
+      }
+
+      // 3) 海面スレスレ疾走・雲海突破時の実写カメラレンズ極小ボケ水滴
+      const inMistOrSpray = (altitude < 34 && speed > 55) || (altitude > 205 && altitude < 305);
+      if (inMistOrSpray && lensDroplets.length < 16 && Math.random() < 0.22) {
+        lensDroplets.push({
+          x: Math.random() * w,
+          y: Math.random() * h * 0.85,
+          r: 3 + Math.random() * 11,
+          life: 1.0,
+          vy: 18 + Math.random() * 45
+        });
+      }
+      for (let i = lensDroplets.length - 1; i >= 0; i--) {
+        const d = lensDroplets[i];
+        d.life -= 0.014;
+        d.y += d.vy * 0.016;
+        if (d.life <= 0) {
+          lensDroplets.splice(i, 1);
+          continue;
+        }
+        const dg = cinematicCtx.createRadialGradient(d.x - d.r * 0.25, d.y - d.r * 0.25, 1, d.x, d.y, d.r);
+        dg.addColorStop(0, `rgba(255, 255, 255, ${d.life * 0.22})`);
+        dg.addColorStop(0.75, `rgba(220, 242, 255, ${d.life * 0.09})`);
+        dg.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        cinematicCtx.fillStyle = dg;
+        cinematicCtx.beginPath();
+        cinematicCtx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+        cinematicCtx.fill();
+      }
+
+      // 4) 太陽・月が視界内にあるときの光学アナモルフィック・レンズフレア
+      _sunScreenPos.copy(sunLight.position).normalize().multiplyScalar(2800).add(cameraRig.position);
+      _sunScreenPos.project(camera);
+      if (_sunScreenPos.z < 1.0 && Math.abs(_sunScreenPos.x) < 1.25 && Math.abs(_sunScreenPos.y) < 1.25) {
+        const sx = (_sunScreenPos.x * 0.5 + 0.5) * w;
+        const sy = (-_sunScreenPos.y * 0.5 + 0.5) * h;
+        const distFromCenter = Math.hypot(_sunScreenPos.x, _sunScreenPos.y);
+        const flareScale = STATE.currentZoneIndex >= 3 ? 0.16 : 0.36;
+        const flareAlpha = Math.max(0, 1.0 - distFromCenter * 0.72) * flareScale;
+
+        if (flareAlpha > 0.01) {
+          const streakGrad = cinematicCtx.createLinearGradient(sx - w * 0.38, sy, sx + w * 0.38, sy);
+          streakGrad.addColorStop(0, 'rgba(255, 240, 210, 0)');
+          streakGrad.addColorStop(0.5, `rgba(255, 248, 228, ${flareAlpha})`);
+          streakGrad.addColorStop(1, 'rgba(255, 240, 210, 0)');
+          cinematicCtx.fillStyle = streakGrad;
+          cinematicCtx.fillRect(sx - w * 0.38, sy - 2, w * 0.76, 4);
+
+          const gx = cx + (cx - sx) * 0.45;
+          const gy = cy + (cy - sy) * 0.45;
+          const ghostGrad = cinematicCtx.createRadialGradient(gx, gy, 2, gx, gy, 48);
+          ghostGrad.addColorStop(0, `rgba(255, 232, 185, ${flareAlpha * 0.58})`);
+          ghostGrad.addColorStop(0.7, `rgba(140, 220, 255, ${flareAlpha * 0.28})`);
+          ghostGrad.addColorStop(1, 'rgba(140, 220, 255, 0)');
+          cinematicCtx.fillStyle = ghostGrad;
+          cinematicCtx.beginPath();
+          cinematicCtx.arc(gx, gy, 48, 0, Math.PI * 2);
+          cinematicCtx.fill();
+        }
+      }
+
+      // 5) 超高速ダイブ時の繊細な空気流表現
+      const speedRatio = Math.max(0, (speed - 82) / 64);
+      if (speedRatio > 0.05) {
+        cinematicCtx.strokeStyle = `rgba(255, 255, 255, ${speedRatio * 0.13})`;
+        cinematicCtx.lineWidth = 1.0;
+        const count = Math.floor(12 + speedRatio * 16);
+        for (let i = 0; i < count; i++) {
+          const angle = Math.random() * Math.PI * 2;
+          const innerR = maxR * (0.68 + Math.random() * 0.18);
+          cinematicCtx.beginPath();
+          cinematicCtx.moveTo(cx + Math.cos(angle) * innerR, cy + Math.sin(angle) * innerR);
+          cinematicCtx.lineTo(cx + Math.cos(angle) * maxR, cy + Math.sin(angle) * maxR);
+          cinematicCtx.stroke();
+        }
+      }
+    }
+
+    // =========================================================================
+    // 12. 環境（空・太陽・フォグ・ブルーム・星空）のシームレス補間
+    // =========================================================================
+    function getZoneBlend(t) {
+      const tt = ((t % 1) + 1) % 1;
+      let idx = 0;
+      for (let i = 0; i < ZONES.length; i++) {
+        if (tt >= ZONES[i].start && tt < ZONES[i].end) {
+          idx = i;
+          break;
+        }
+      }
+      const cur = ZONES[idx];
+      const next = ZONES[(idx + 1) % ZONES.length];
+      const span = cur.end - cur.start;
+      const local = (tt - cur.start) / Math.max(span, 0.001);
+      // エリア末尾28%で次のエリアへ美しくシームレス遷移
+      const blend = THREE.MathUtils.smoothstep(local, 0.72, 1.0);
+      return { idx, cur, next, blend };
+    }
+
+    function updateEnvironment(t, elapsed, dt) {
+      const { idx, cur, next, blend } = getZoneBlend(t);
+
+      // エリア変更バナー＆HUD更新
+      if (idx !== STATE.currentZoneIndex) {
+        STATE.currentZoneIndex = idx;
+        const dot = document.getElementById('hud-zone-dot');
+        const nameEl = document.getElementById('hud-zone-name');
+        if (dot) {
+          dot.style.backgroundColor = cur.dotColor;
+          dot.style.boxShadow = `0 0 12px ${cur.dotColor}`;
+        }
+        if (nameEl) nameEl.textContent = cur.nameJp;
+        if (STATE.isRunning && lastBannerZone !== idx) {
+          lastBannerZone = idx;
+          showZoneBanner(cur.nameEn, cur.nameJp);
+        }
+      }
+
+      // 空・太陽・フォグの補間
+      _tmpColorA.setHex(cur.skyTop);
+      _tmpColorB.setHex(next.skyTop);
+      skyUniforms.uTopColor.value.copy(_tmpColorA).lerp(_tmpColorB, blend);
+
+      _tmpColorA.setHex(cur.skyHorizon);
+      _tmpColorB.setHex(next.skyHorizon);
+      skyUniforms.uHorizonColor.value.copy(_tmpColorA).lerp(_tmpColorB, blend);
+
+      _tmpColorA.setHex(cur.sunColor);
+      _tmpColorB.setHex(next.sunColor);
+      skyUniforms.uSunColor.value.copy(_tmpColorA).lerp(_tmpColorB, blend);
+      sunLight.color.copy(skyUniforms.uSunColor.value);
+      sunLight.intensity = THREE.MathUtils.lerp(cur.sunIntensity, next.sunIntensity, blend);
+
+      _tmpColorA.setHex(cur.ambientColor);
+      _tmpColorB.setHex(next.ambientColor);
+      hemiLight.color.copy(_tmpColorA).lerp(_tmpColorB, blend);
+
+      _tmpColorA.setHex(cur.fogColor);
+      _tmpColorB.setHex(next.fogColor);
+      scene.fog.color.copy(_tmpColorA).lerp(_tmpColorB, blend);
+      const fogDensity = THREE.MathUtils.lerp(cur.fogDensity, next.fogDensity, blend);
+      scene.fog.density = fogDensity;
+
+      _tmpVecA.copy(cur.sunDir).lerp(next.sunDir, blend).normalize();
+      skyUniforms.uSunDir.value.copy(_tmpVecA);
+      sunLight.position.copy(_tmpVecA).multiplyScalar(2200);
+
+      _tmpColorA.setHex(cur.cloudTint);
+      _tmpColorB.setHex(next.cloudTint);
+      skyUniforms.uCloudTint.value.copy(_tmpColorA).lerp(_tmpColorB, blend);
+      skyUniforms.uCloudDensity.value = THREE.MathUtils.lerp(cur.cloudDensity, next.cloudDensity, blend);
+
+      currentNightFactor = THREE.MathUtils.lerp(cur.nightFactor, next.nightFactor, blend);
+      currentAuroraFactor = THREE.MathUtils.lerp(cur.auroraFactor, next.auroraFactor, blend);
+      currentBloomStrength = THREE.MathUtils.lerp(cur.bloomStrength, next.bloomStrength, blend);
+
+      skyUniforms.uNightFactor.value = currentNightFactor;
+      skyUniforms.uAuroraFactor.value = currentAuroraFactor;
+      skyUniforms.uTime.value = elapsed;
+
+      if (starField) {
+        starField.material.opacity = THREE.MathUtils.smoothstep(currentNightFactor, 0.25, 0.85) * 0.92;
+      }
+      if (cloudMesh) {
+        cloudMesh.material.color.copy(skyUniforms.uCloudTint.value);
+        cloudMesh.material.opacity = THREE.MathUtils.lerp(0.36, 0.14, currentNightFactor);
+      }
+
+      if (terrainUniforms) {
+        terrainUniforms.uSunDir.value.copy(_tmpVecA);
+        terrainUniforms.uSunColor.value.copy(sunLight.color);
+        terrainUniforms.uAmbientColor.value.copy(hemiLight.color);
+        terrainUniforms.uFogColor.value.copy(scene.fog.color);
+        terrainUniforms.uFogDensity.value = fogDensity;
+        terrainUniforms.uTime.value = elapsed;
+      }
+
+      if (waterUniforms) {
+        waterUniforms.uSunDir.value.copy(_tmpVecA);
+        waterUniforms.uSunColor.value.copy(sunLight.color);
+        waterUniforms.uSkyColor.value.copy(skyUniforms.uHorizonColor.value);
+        waterUniforms.uFogColor.value.copy(scene.fog.color);
+        waterUniforms.uFogDensity.value = fogDensity;
+        waterUniforms.uNightFactor.value = currentNightFactor;
+        waterUniforms.uAuroraFactor.value = currentAuroraFactor;
+      }
+    }
+
+    // =========================================================================
+    // 13. Three.js シーン初期化
+    // =========================================================================
+    function initScene() {
+      const container = document.getElementById('canvas-container');
+      container.innerHTML = '';
+
+      scene = new THREE.Scene();
+      scene.fog = new THREE.FogExp2(ZONES[0].fogColor, ZONES[0].fogDensity);
+
+      const aspect = window.innerWidth / window.innerHeight;
+      camera = new THREE.PerspectiveCamera(76, aspect, 0.12, 9000);
+      stereoLeftCam = new THREE.PerspectiveCamera(78, aspect * 0.5, 0.12, 9000);
+      stereoRightCam = new THREE.PerspectiveCamera(78, aspect * 0.5, 0.12, 9000);
+
+      renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        powerPreference: 'high-performance'
+      });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, STATE.quality === 'high' ? 2 : 1.25));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.08;
+      renderer.outputEncoding = THREE.sRGBEncoding;
+      renderer.xr.enabled = true;
+      container.appendChild(renderer.domElement);
+
+      // 実写反射用PMREM環境マップをシーン全体へ適用
+      const envTex = createProceduralEnvMap();
+      if (envTex) {
+        scene.environment = envTex;
+      }
+
+      bloomPipeline = STATE.quality === 'high' ? createBloomPipeline() : null;
+
+      // ライティング
+      sunLight = new THREE.DirectionalLight(ZONES[0].sunColor, ZONES[0].sunIntensity);
+      sunLight.position.copy(ZONES[0].sunDir).multiplyScalar(2200);
+      scene.add(sunLight);
+
+      hemiLight = new THREE.HemisphereLight(ZONES[0].ambientColor, 0x1e293b, 0.95);
+      scene.add(hemiLight);
+
+      // カメラリグ＆最前列コースター車両（レール中央をしっかり捉える目線高さ）
+      cameraRig = new THREE.Group();
+      userHead = new THREE.Group();
+      userHead.position.set(0, 1.32, 0.0);
+      userHead.add(camera);
+      cameraRig.add(userHead);
+
+      coasterCart = buildCoasterCart();
+      coasterCart.position.set(0, 1.32, 0.0);
+      coasterCart.visible = !STATE.isSoarinView;
+      cameraRig.add(coasterCart);
+      scene.add(cameraRig);
+
+      // 世界構築
+      buildTrackCurve();
+      buildTrackMesh();
+      buildSkyAndClouds();
+      buildPhotorealTerrain();
+      buildOcean();
+      buildWorldLandmarks();
+
+      // 2Dシネマティックキャンバス初期化
+      cinematicCanvas = document.getElementById('cinematic-canvas');
+      cinematicCtx = cinematicCanvas.getContext('2d');
+      resizeCanvases();
+
+      STATE.clock = new THREE.Clock();
+
+      // スタート画面の背景プレビュー（キラキラ輝く東京ベイ＆光の城）
+      updateCoasterPose(0.655, 0.016);
+      updateEnvironment(0.655, 0.4, 0.016);
+      if (bloomPipeline) {
+        bloomPipeline.renderWithBloom((rtW, rtH) => {
+          renderer.setViewport(0, 0, rtW, rtH);
+          renderer.render(scene, camera);
+        }, currentBloomStrength, 0.0, 0.4);
+      } else {
+        renderer.render(scene, camera);
+      }
+    }
+
+    // =========================================================================
+    // 14. コースター姿勢制御（厳密な前向き右手系基底＋Gフォース＋振動）
+    // =========================================================================
+    function updateCoasterPose(t, dt) {
+      const tt = ((t % 1) + 1) % 1;
+      const nextT = (tt + 0.004) % 1;
+
+      trackCurve.getPointAt(tt, _pos);
+      trackCurve.getTangentAt(tt, _tangent).normalize();
+      trackCurve.getTangentAt(nextT, _nextTangent).normalize();
+
+      // 右手系基底: Z軸 = -tangent（カメラは -Z を向くため確実に前向き！）
+      _back.copy(_tangent).negate();
+      _right.crossVectors(_worldUp, _back);
+      if (_right.lengthSq() < 0.0001) {
+        _right.crossVectors(_fallbackUp, _back);
+      }
+      _right.normalize();
+      _up.crossVectors(_back, _right).normalize();
+
+      // カーブでの自然なバンク（傾き）
+      const turnDot = _nextTangent.dot(_right);
+      const targetBank = THREE.MathUtils.clamp(-turnDot * 3.5, -0.50, 0.50);
+      smoothedBank = THREE.MathUtils.lerp(smoothedBank, targetBank, Math.min(1, dt * 4.5));
+
+      // Gフォース体感＆急降下時の前方レール追従ピッチ
+      const slopeDelta = (_tangent.y - prevSlope) / Math.max(dt, 0.008);
+      prevSlope = _tangent.y;
+      const targetGOffset = THREE.MathUtils.clamp(-slopeDelta * 0.065, -0.14, 0.14);
+      smoothedGOffset = THREE.MathUtils.lerp(smoothedGOffset, targetGOffset, Math.min(1, dt * 6.0));
+
+      const targetPitchKick = STATE.isSoarinView ? 0.0 : THREE.MathUtils.clamp(-0.075 + _tangent.y * 0.06, -0.14, 0.03);
+      smoothedPitchKick = THREE.MathUtils.lerp(smoothedPitchKick, targetPitchKick, Math.min(1, dt * 4.0));
+
+      _rotMatrix.makeBasis(_right, _up, _back);
+      cameraRig.position.copy(_pos);
+      cameraRig.quaternion.setFromRotationMatrix(_rotMatrix);
+
+      _bankQuat.setFromAxisAngle(new THREE.Vector3(0, 0, 1), smoothedBank);
+      cameraRig.quaternion.multiply(_bankQuat);
+
+      // 乗車時のリアルなレール走行微振動
+      if (STATE.isRunning && !STATE.isSoarinView) {
+        const speedNorm = Math.max(0, (STATE.speed - 25) / 120);
+        const railRumble = Math.sin(STATE.elapsed * (28 + speedNorm * 45)) * (0.003 + speedNorm * 0.011);
+        const microShake = speedNorm > 0.25 ? (Math.random() - 0.5) * speedNorm * 0.016 : 0;
+        userHead.position.y = 1.32 + smoothedGOffset + railRumble + microShake;
+        userHead.position.x = microShake * 0.7;
+      } else {
+        userHead.position.y = 1.32;
+        userHead.position.x = 0;
+      }
+
+      if (!renderer.xr.isPresenting) {
+        const yaw = STATE.lookYaw + (STATE.isGyroEnabled ? STATE.gyroYaw : 0);
+        const pitch = THREE.MathUtils.clamp(
+          STATE.lookPitch + smoothedPitchKick + (STATE.isGyroEnabled ? STATE.gyroPitch : 0),
+          -Math.PI * 0.44,
+          Math.PI * 0.44
+        );
+        userHead.rotation.order = 'YXZ';
+        userHead.rotation.y = yaw;
+        userHead.rotation.x = pitch;
+      }
+    }
+
+    // =========================================================================
+    // 15. メインシミュレーション＆レンダリングループ
+    // =========================================================================
+    function drawSceneIntoTarget(targetW, targetH) {
+      if (STATE.isStereo && !renderer.xr.isPresenting) {
+        const halfW = Math.floor(targetW * 0.5);
+        const ipdHalf = 0.032;
+
+        camera.updateMatrixWorld(true);
+        stereoLeftCam.fov = camera.fov;
+        stereoRightCam.fov = camera.fov;
+        stereoLeftCam.aspect = halfW / targetH;
+        stereoRightCam.aspect = halfW / targetH;
+        stereoLeftCam.updateProjectionMatrix();
+        stereoRightCam.updateProjectionMatrix();
+
+        stereoLeftCam.position.copy(camera.getWorldPosition(_tmpVecA));
+        stereoRightCam.position.copy(_tmpVecA);
+        camera.getWorldQuaternion(stereoLeftCam.quaternion);
+        stereoRightCam.quaternion.copy(stereoLeftCam.quaternion);
+
+        _tmpVecB.set(1, 0, 0).applyQuaternion(stereoLeftCam.quaternion);
+        stereoLeftCam.position.addScaledVector(_tmpVecB, -ipdHalf);
+        stereoRightCam.position.addScaledVector(_tmpVecB, ipdHalf);
+
+        renderer.setScissorTest(true);
+        renderer.setViewport(0, 0, halfW, targetH);
+        renderer.setScissor(0, 0, halfW, targetH);
+        renderer.render(scene, stereoLeftCam);
+
+        renderer.setViewport(halfW, 0, targetW - halfW, targetH);
+        renderer.setScissor(halfW, 0, targetW - halfW, targetH);
+        renderer.render(scene, stereoRightCam);
+        renderer.setScissorTest(false);
+      } else {
+        renderer.setScissorTest(false);
+        renderer.setViewport(0, 0, targetW, targetH);
+        renderer.render(scene, camera);
+      }
+    }
+
+    function animate() {
+      if (!STATE.isRunning || STATE.isStopped) return;
+
+      const dt = Math.min(STATE.clock.getDelta(), 0.05);
+      STATE.elapsed += dt;
+
+      // 現在勾配から物理加速（短時間リニア急上昇＋頂上での一瞬の溜め＋猛スピード超急降下）
+      trackCurve.getTangentAt(STATE.t, _tangent).normalize();
+      const slope = _tangent.y;
+      trackCurve.getPointAt(STATE.t, _pos);
+
+      let phaseLabel = 'CRUISE';
+      if (slope > 0.22) {
+        // 高速リニア電磁上昇：約6秒で標高420mをサクッと突破！
+        const climbTarget = 74.0;
+        STATE.speed = THREE.MathUtils.lerp(STATE.speed, climbTarget, dt * 3.8);
+        phaseLabel = 'LINEAR CLIMB';
+      } else if (_pos.y > 390 && Math.abs(slope) < 0.14) {
+        // 標高420m頂上での一瞬の溜め（眼下の雲海と熱気球を一望！）
+        STATE.speed = THREE.MathUtils.lerp(STATE.speed, 26.0, dt * 4.5);
+        phaseLabel = 'APEX VIEW';
+      } else {
+        // 重力加速＋高速巡航
+        const gravityAccel = -slope * 138.0;
+        STATE.speed += gravityAccel * dt;
+        // 空気抵抗＆最低巡航維持
+        if (STATE.speed > 78) {
+          STATE.speed -= (STATE.speed - 78) * 0.24 * dt;
+        } else if (STATE.speed < 54 && slope <= 0.05) {
+          STATE.speed += (54 - STATE.speed) * 0.65 * dt;
+        }
+        STATE.speed = THREE.MathUtils.clamp(STATE.speed, STATE.baseMinSpeed, STATE.maxSpeed);
+        phaseLabel = slope < -0.22 ? 'MEGA DROP!' : (STATE.speed > 95 ? 'HYPER FLIGHT' : 'SOARIN CRUISE');
+      }
+
+      // コース進行
+      STATE.t = (STATE.t + (STATE.speed * dt) / trackLength) % 1.0;
+
+      // 速度連動ダイナミックFOV（急降下時のスピード感アップ）
+      const targetFov = THREE.MathUtils.clamp(74 + ((STATE.speed - 45) / 100) * 18, 72, 92);
+      camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, dt * 3.2);
+      camera.updateProjectionMatrix();
+
+      updateCoasterPose(STATE.t, dt);
+      updateEnvironment(STATE.t, STATE.elapsed, dt);
+      updateDynamicProps(STATE.elapsed, dt);
+      waterUniforms.uTime.value = STATE.elapsed;
+
+      // 車両ヘッドライト（夜間・夕暮れほど強く前方のレールを照らす）＆スピードLED色連動
+      if (cartHeadlight) {
+        cartHeadlight.visible = !STATE.isSoarinView;
+        cartHeadlight.intensity = 1.0 + currentNightFactor * 3.8;
+      }
+      if (cartSpeedBarMat) {
+        if (STATE.speed > 105) cartSpeedBarMat.color.setHex(0xff3b5c);
+        else if (STATE.speed > 75) cartSpeedBarMat.color.setHex(0xfbbf24);
+        else cartSpeedBarMat.color.setHex(0x38bdf8);
+      }
+
+      if (particleSystems.ambient) {
+        particleSystems.ambient.position.copy(_pos);
+        particleSystems.ambient.rotation.y = STATE.elapsed * 0.12;
+      }
+
+      // 音響更新
+      AUDIO.update(STATE.speed, slope, STATE.currentZoneIndex, dt);
+
+      // HUDテレメトリ更新
+      const kmh = Math.round(STATE.speed * 3.6);
+      document.getElementById('hud-speed').textContent = kmh;
+      document.getElementById('hud-alt').textContent = Math.max(0, Math.round(_pos.y));
+      document.getElementById('hud-phase').textContent = phaseLabel;
+      const pct = Math.round(STATE.t * 100);
+      document.getElementById('hud-progress').style.width = `${pct}%`;
+      document.getElementById('hud-percent').textContent = `${pct}%`;
+
+      // レンダリング（高画質時はHDRブルーム＆シネマ・ポストプロセス適用）
+      const speedNorm = THREE.MathUtils.clamp((STATE.speed - 52) / 94, 0.0, 1.0);
+      if (renderer.xr.isPresenting) {
+        renderer.render(scene, camera);
+      } else if (bloomPipeline) {
+        bloomPipeline.renderWithBloom(drawSceneIntoTarget, currentBloomStrength, speedNorm, STATE.elapsed);
+      } else {
+        drawSceneIntoTarget(window.innerWidth, window.innerHeight);
+      }
+
+      drawCinematicOverlay(STATE.speed, _pos.y);
+    }
+
+    // =========================================================================
+    // 16. ライド開始・華やかエリアワープ・ソアリン視点切替・強制終了
+    // =========================================================================
+    function updateSoarinViewUI() {
+      const btn = document.getElementById('btn-soarin-view');
+      const label = document.getElementById('soarin-view-label');
+      if (coasterCart) {
+        coasterCart.visible = !STATE.isSoarinView;
+      }
+      if (btn && label) {
+        btn.classList.toggle('active', !STATE.isSoarinView);
+        label.textContent = STATE.isSoarinView ? 'ソアリン視点' : 'リアル乗車視点';
+      }
+    }
+
+    let bannerTimeout = null;
+    function showZoneBanner(enText, jpText) {
+      const banner = document.getElementById('zone-banner');
+      document.getElementById('banner-en').textContent = enText;
+      document.getElementById('banner-jp').textContent = jpText;
+      banner.classList.remove('opacity-0', 'translate-y-4');
+      banner.classList.add('opacity-100', 'translate-y-0');
+
+      if (bannerTimeout) clearTimeout(bannerTimeout);
+      bannerTimeout = setTimeout(() => {
+        banner.classList.remove('opacity-100', 'translate-y-0');
+        banner.classList.add('opacity-0', 'translate-y-4');
+      }, 3600);
+    }
+
+    let toastTimeout = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast-msg');
+      el.textContent = msg;
+      el.classList.remove('opacity-0');
+      el.classList.add('opacity-100');
+      if (toastTimeout) clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => {
+        el.classList.remove('opacity-100');
+        el.classList.add('opacity-0');
+      }, 2400);
+    }
+
+    function startRide(initialT = 0.0) {
+      const selectedQuality = document.getElementById('opt-quality').value;
+      STATE.soundEnabled = document.getElementById('opt-sound').checked;
+      STATE.isSoarinView = document.getElementById('opt-soarin').checked;
+
+      if (selectedQuality !== STATE.quality) {
+        STATE.quality = selectedQuality;
+        initScene();
+      }
+
+      STATE.isStopped = false;
+      STATE.isRunning = true;
+      STATE.t = initialT;
+      STATE.speed = initialT === 0.0 ? 64.0 : 72.0;
+      STATE.lookYaw = 0;
+      STATE.lookPitch = 0;
+      smoothedBank = 0;
+      smoothedGOffset = 0;
+      smoothedPitchKick = 0;
+      lensDroplets = [];
+      lastBannerZone = -1;
+      STATE.currentZoneIndex = -1;
+      STATE.clock.getDelta();
+
+      document.getElementById('start-screen').classList.add('hidden');
+      document.getElementById('stopped-screen').classList.add('hidden');
+      document.getElementById('hud-overlay').classList.remove('hidden');
+      document.getElementById('btn-emergency-stop').classList.remove('hidden');
+
+      updateSoarinViewUI();
+      document.getElementById('sound-label').textContent = STATE.soundEnabled ? '音声 ON' : '音声 OFF';
+      document.getElementById('btn-sound').classList.toggle('active', STATE.soundEnabled);
+
+      AUDIO.resume();
+      renderer.setAnimationLoop(animate);
+    }
+
+    function jumpToArea(targetT, msg) {
+      if (!STATE.isRunning) return;
+      STATE.t = targetT;
+      STATE.speed = 68.0;
+      lastBannerZone = -1;
+      STATE.currentZoneIndex = -1;
+      showToast(msg);
+    }
+
+    // 常時最優先で動作する緊急停止（強制終了）
+    function emergencyForceStop() {
+      if (!STATE.isRunning && STATE.isStopped) return;
+      STATE.isRunning = false;
+      STATE.isStopped = true;
+
+      if (renderer) {
+        renderer.setAnimationLoop(null);
+      }
+      AUDIO.stopImmediately();
+
+      if (STATE.xrSession) {
+        STATE.xrSession.end().catch(() => {});
+        STATE.xrSession = null;
+      }
+
+      if (STATE.isStereo) {
+        STATE.isStereo = false;
+        document.getElementById('stereo-divider').style.display = 'none';
+        document.getElementById('btn-stereo').classList.remove('active');
+      }
+
+      if (cinematicCtx && cinematicCanvas) {
+        cinematicCtx.clearRect(0, 0, cinematicCanvas.width, cinematicCanvas.height);
+      }
+
+      document.getElementById('hud-overlay').classList.add('hidden');
+      document.getElementById('btn-emergency-stop').classList.add('hidden');
+      document.getElementById('start-screen').classList.add('hidden');
+      document.getElementById('stopped-screen').classList.remove('hidden');
+    }
+
+    // =========================================================================
+    // 17. インタラクション（マウス/タッチ360°見回し・ジャイロ・WebXR・リサイズ）
+    // =========================================================================
+    function resizeCanvases() {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      if (renderer && camera) {
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h);
+        if (bloomPipeline) {
+          bloomPipeline.resize(w, h);
+        }
+      }
+      if (cinematicCanvas) {
+        cinematicCanvas.width = w;
+        cinematicCanvas.height = h;
+      }
+    }
+
+    function bindEvents() {
+      window.addEventListener('resize', resizeCanvases);
+
+      // ESCキーでの即時強制終了
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && STATE.isRunning) {
+          emergencyForceStop();
+        }
+      });
+
+      // スタート・再開・強制終了ボタン
+      document.getElementById('btn-start-ride').addEventListener('click', () => startRide(0.0));
+      document.getElementById('btn-start-night').addEventListener('click', () => startRide(0.625));
+      document.getElementById('btn-emergency-stop').addEventListener('click', emergencyForceStop);
+      document.getElementById('btn-restart').addEventListener('click', () => startRide(0.0));
+      document.getElementById('btn-back-title').addEventListener('click', () => {
+        STATE.isStopped = false;
+        document.getElementById('stopped-screen').classList.add('hidden');
+        document.getElementById('start-screen').classList.remove('hidden');
+      });
+
+      // リアル乗車視点 / ソアリン視点切替
+      document.getElementById('btn-soarin-view').addEventListener('click', () => {
+        STATE.isSoarinView = !STATE.isSoarinView;
+        updateSoarinViewUI();
+        showToast(STATE.isSoarinView ? 'ソアリン視点（車体非表示・完全パノラマ飛行）' : 'リアル乗車視点 ON（中央レール＆最前列コースター）');
+      });
+
+      // エリアワープボタン群
+      document.getElementById('btn-jump-santorini').addEventListener('click', () => jumpToArea(0.225, '地中海サントリーニ＆虹のラグーンへ移動しました'));
+      document.getElementById('btn-jump-paris').addEventListener('click', () => jumpToArea(0.435, 'パリ・黄金の夕暮れ＆大観覧車へ移動しました'));
+      document.getElementById('btn-jump-night').addEventListener('click', () => jumpToArea(0.625, '東京ベイ＆光のファンタジア城＆大花火へ移動しました'));
+      document.getElementById('btn-jump-aurora').addEventListener('click', () => jumpToArea(0.835, 'オーロラの夜空＆光のスーパーツリー庭園へ移動しました'));
+
+      // 2画面ステレオVR切替
+      document.getElementById('btn-stereo').addEventListener('click', () => {
+        STATE.isStereo = !STATE.isStereo;
+        document.getElementById('stereo-divider').style.display = STATE.isStereo ? 'block' : 'none';
+        document.getElementById('btn-stereo').classList.toggle('active', STATE.isStereo);
+        showToast(STATE.isStereo ? '2画面ステレオVRモード ON（スマホVRゴーグル対応）' : '通常1画面モードへ戻しました');
+      });
+
+      // 正面リセット
+      document.getElementById('btn-reset-view').addEventListener('click', () => {
+        STATE.lookYaw = 0;
+        STATE.lookPitch = 0;
+        STATE.gyroBaseAlpha = null;
+        showToast('視点を正面（レールど真ん中）にリセットしました');
+      });
+
+      // 音声ミュート切替
+      document.getElementById('btn-sound').addEventListener('click', () => {
+        STATE.soundEnabled = !STATE.soundEnabled;
+        document.getElementById('sound-label').textContent = STATE.soundEnabled ? '音声 ON' : '音声 OFF';
+        document.getElementById('btn-sound').classList.toggle('active', STATE.soundEnabled);
+        if (STATE.soundEnabled) AUDIO.resume();
+      });
+
+      // ジャイロセンサー
+      document.getElementById('btn-gyro').addEventListener('click', async () => {
+        if (STATE.isGyroEnabled) {
+          STATE.isGyroEnabled = false;
+          document.getElementById('btn-gyro').classList.remove('active');
+          showToast('ジャイロセンサー OFF');
+          return;
+        }
+        try {
+          if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+            const res = await DeviceOrientationEvent.requestPermission();
+            if (res !== 'granted') {
+              showToast('ジャイロの許可が得られませんでした');
+              return;
+            }
+          }
+          STATE.isGyroEnabled = true;
+          STATE.gyroBaseAlpha = null;
+          document.getElementById('btn-gyro').classList.add('active');
+          showToast('ジャイロセンサー ON（スマホを動かして360°見渡せます）');
+        } catch (err) {
+          showToast('この端末ではジャイロが利用できません');
+        }
+      });
+
+      window.addEventListener('deviceorientation', (e) => {
+        if (!STATE.isGyroEnabled || e.alpha === null) return;
+        if (STATE.gyroBaseAlpha === null) STATE.gyroBaseAlpha = e.alpha;
+        let diffAlpha = e.alpha - STATE.gyroBaseAlpha;
+        if (diffAlpha > 180) diffAlpha -= 360;
+        if (diffAlpha < -180) diffAlpha += 360;
+        STATE.gyroYaw = THREE.MathUtils.degToRad(diffAlpha) * 0.8;
+        const beta = e.beta !== null ? e.beta : 70;
+        STATE.gyroPitch = THREE.MathUtils.clamp(THREE.MathUtils.degToRad(beta - 70) * 0.65, -0.75, 0.75);
+      });
+
+      // WebXR対応チェック
+      if (navigator.xr && navigator.xr.isSessionSupported) {
+        navigator.xr.isSessionSupported('immersive-vr').then((supported) => {
+          if (supported) {
+            const btnXr = document.getElementById('btn-webxr');
+            btnXr.classList.remove('hidden');
+            btnXr.classList.add('flex');
+            btnXr.addEventListener('click', async () => {
+              try {
+                if (STATE.xrSession) {
+                  await STATE.xrSession.end();
+                  return;
+                }
+                const session = await navigator.xr.requestSession('immersive-vr', {
+                  optionalFeatures: ['local-floor']
+                });
+                STATE.xrSession = session;
+                session.addEventListener('end', () => {
+                  STATE.xrSession = null;
+                });
+                await renderer.xr.setSession(session);
+              } catch (err) {
+                showToast('WebXRセッションの開始に失敗しました');
+              }
+            });
+          }
+        }).catch(() => {});
+      }
+
+      // マウス＆タッチドラッグによる360°見回し
+      const container = document.getElementById('canvas-container');
+      let dragging = false;
+      let lastX = 0;
+      let lastY = 0;
+
+      container.addEventListener('mousedown', (e) => {
+        dragging = true;
+        lastX = e.clientX;
+        lastY = e.clientY;
+      });
+      window.addEventListener('mousemove', (e) => {
+        if (!dragging || !STATE.isRunning) return;
+        const dx = e.clientX - lastX;
+        const dy = e.clientY - lastY;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        STATE.lookYaw -= dx * 0.0042;
+        STATE.lookPitch = THREE.MathUtils.clamp(STATE.lookPitch - dy * 0.0038, -Math.PI * 0.42, Math.PI * 0.42);
+      });
+      window.addEventListener('mouseup', () => {
+        dragging = false;
+      });
+
+      container.addEventListener('touchstart', (e) => {
+        if (e.touches.length === 1) {
+          dragging = true;
+          lastX = e.touches[0].clientX;
+          lastY = e.touches[0].clientY;
+        }
+      }, { passive: true });
+      container.addEventListener('touchmove', (e) => {
+        if (!dragging || !STATE.isRunning || e.touches.length !== 1) return;
+        const dx = e.touches[0].clientX - lastX;
+        const dy = e.touches[0].clientY - lastY;
+        lastX = e.touches[0].clientX;
+        lastY = e.touches[0].clientY;
+        STATE.lookYaw -= dx * 0.0052;
+        STATE.lookPitch = THREE.MathUtils.clamp(STATE.lookPitch - dy * 0.0045, -Math.PI * 0.42, Math.PI * 0.42);
+      }, { passive: true });
+      container.addEventListener('touchend', () => {
+        dragging = false;
+      });
+    }
+
+    // ページ読み込み完了後に初期化
+    window.onload = function () {
+      try {
+        initScene();
+        bindEvents();
+      } catch (err) {
+        console.error('Initialization failed:', err);
+        showToast('3Dシーンの初期化中にエラーが発生しました: ' + err.message);
+      }
+    };
+  </script>
+</body>
+</html>
