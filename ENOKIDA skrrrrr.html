@@ -1,0 +1,2680 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Alien Grand Prix VR - Cinematic Odyssey</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
+    <style>
+        * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+        body, html {
+            margin: 0; padding: 0; width: 100%; height: 100%;
+            overflow: hidden; background: #04070d;
+            font-family: 'Rajdhani', sans-serif; color: #f8fafc;
+            touch-action: none;
+        }
+        canvas { display: block; width: 100%; height: 100%; }
+        .font-display { font-family: 'Orbitron', sans-serif; }
+        .glass-panel {
+            background: rgba(8, 14, 26, 0.72);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(148, 163, 184, 0.22);
+            box-shadow: 0 12px 40px rgba(0, 0, 0, 0.65);
+        }
+        .card-active {
+            border-color: #38bdf8 !important;
+            background: rgba(14, 116, 144, 0.32) !important;
+            box-shadow: 0 0 24px rgba(56, 189, 248, 0.35);
+        }
+        #speed-vignette {
+            position: fixed; inset: 0; pointer-events: none; z-index: 6;
+            background: radial-gradient(circle, transparent 58%, rgba(56, 189, 248, 0.28) 100%);
+            opacity: 0; transition: opacity 0.2s ease;
+        }
+        .boosting #speed-vignette { opacity: 1; }
+        @keyframes pulseGlow {
+            0%, 100% { box-shadow: 0 0 18px rgba(168, 85, 247, 0.45); }
+            50% { box-shadow: 0 0 34px rgba(56, 189, 248, 0.75); }
+        }
+        .vr-btn-glow { animation: pulseGlow 2.4s infinite; }
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.5); }
+        ::-webkit-scrollbar-thumb { background: rgba(56, 189, 248, 0.5); border-radius: 999px; }
+    </style>
+</head>
+<body>
+    <!-- 3D Viewport -->
+    <div id="canvas-container" class="fixed inset-0 z-0"></div>
+
+    <!-- Cinematic Speed & Hit Overlays -->
+    <div id="speed-vignette"></div>
+    <div id="hit-flash" class="fixed inset-0 bg-red-600/35 pointer-events-none opacity-0 transition-opacity duration-200 z-10"></div>
+
+    <!-- ================= LOBBY / SELECTION SCREEN ================= -->
+    <div id="lobby-screen" class="fixed inset-0 z-30 flex flex-col justify-between p-3 sm:p-6 bg-gradient-to-t from-slate-950/90 via-slate-950/45 to-slate-950/75 overflow-y-auto">
+        <!-- Header -->
+        <div class="flex flex-col sm:flex-row justify-between items-center gap-3 max-w-7xl w-full mx-auto">
+            <div>
+                <div class="text-xs font-display tracking-[0.28em] text-cyan-400 uppercase">Interstellar Point-to-Point Odyssey</div>
+                <h1 class="font-display text-2xl sm:text-4xl font-black tracking-wider bg-gradient-to-r from-white via-cyan-200 to-indigo-300 bg-clip-text text-transparent">
+                    ALIEN GRAND PRIX VR
+                </h1>
+            </div>
+            <div class="flex items-center gap-3">
+                <button id="btn-enter-vr" onclick="enterVRSession()" class="vr-btn-glow px-5 py-2.5 rounded-xl font-display text-xs sm:text-sm font-bold bg-gradient-to-r from-indigo-600 via-purple-600 to-cyan-600 hover:brightness-110 border border-cyan-300/60 text-white cursor-pointer transition">
+                    🥽 ENTER VR (Meta Quest 3)
+                </button>
+                <button id="btn-cam-toggle-lobby" onclick="toggleCameraView()" class="glass-panel px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-slate-200 hover:border-cyan-400 cursor-pointer transition">
+                    🎥 View: <span id="lobby-view-label" class="text-cyan-300">Cinematic Chase</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Center Spacer to view live 3D Racer & World -->
+        <div class="my-auto py-3 flex flex-col items-center gap-2.5">
+            <div id="racer-bio-badge" class="glass-panel px-5 py-2 rounded-full text-center border border-cyan-400/40 pointer-events-none">
+                <span id="selected-racer-title" class="font-display font-bold text-cyan-300 text-sm sm:text-base">01 モアイ・ヘッド</span>
+                <span class="text-slate-400 mx-2">|</span>
+                <span id="selected-craft-title" class="text-xs sm:text-sm text-slate-200">浮遊古代石盤サーフボード</span>
+            </div>
+
+            <!-- 常時表示：コントローラー＆操作ガイドパネル -->
+            <div class="glass-panel rounded-2xl p-3 sm:p-4 max-w-4xl w-full border border-indigo-400/40 pointer-events-auto">
+                <div class="flex flex-wrap justify-between items-center gap-2 mb-2">
+                    <span class="font-display text-xs font-bold tracking-wider text-amber-300">🎮 HOW TO PLAY &amp; CONTROLLER GUIDE</span>
+                    <button onclick="toggleItemGuideModal()" class="px-3 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400/50 text-[11px] font-bold text-cyan-200 cursor-pointer transition">
+                        📦 全8種アイテム効果一覧を見る
+                    </button>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
+                    <!-- Meta Quest 3 操作説明 -->
+                    <div class="bg-slate-900/80 rounded-xl p-2.5 border border-indigo-500/30">
+                        <div class="font-display text-[11px] font-bold text-indigo-300 mb-1.5 flex items-center gap-1.5">
+                            <span>🥽 Meta Quest 3 (Touch Plus コントローラー)</span>
+                        </div>
+                        <div class="grid grid-cols-2 gap-x-2 gap-y-1 text-[11px] text-slate-200">
+                            <div><span class="text-emerald-300 font-bold">右トリガー / A</span> : アクセル</div>
+                            <div><span class="text-rose-300 font-bold">左トリガー</span> : ブレーキ・バック</div>
+                            <div><span class="text-cyan-300 font-bold">左右スティック / 傾け</span> : ハンドル</div>
+                            <div><span class="text-purple-300 font-bold">右グリップ(中指)</span> : ドリフト</div>
+                            <div><span class="text-amber-300 font-bold">左グリップ / X</span> : アイテム使用</div>
+                            <div><span class="text-slate-300 font-bold">B / Y ボタン</span> : 視点リセット</div>
+                        </div>
+                        <div class="text-[10px] text-cyan-300/90 mt-1.5">
+                            ※「ENTER VR」を押すと自動で3Dコックピットへ乗り込み即発進します！
+                        </div>
+                    </div>
+
+                    <!-- PC / スマホ操作＆ルール説明 -->
+                    <div class="bg-slate-900/80 rounded-xl p-2.5 border border-cyan-500/30">
+                        <div class="font-display text-[11px] font-bold text-cyan-300 mb-1.5">
+                            <span>💻 PC / 📱 スマホ操作 ＆ レースのルール</span>
+                        </div>
+                        <div class="grid grid-cols-2 gap-x-2 gap-y-1 text-[11px] text-slate-200">
+                            <div><span class="text-emerald-300 font-bold">W / ↑</span> : アクセル前進</div>
+                            <div><span class="text-rose-300 font-bold">S / ↓</span> : ブレーキ</div>
+                            <div><span class="text-cyan-300 font-bold">A・D / ←・→</span> : 左右ステア</div>
+                            <div><span class="text-purple-300 font-bold">SPACE (長押し)</span> : ドリフトターボ</div>
+                            <div><span class="text-amber-300 font-bold">SHIFT / E</span> : アイテム使用</div>
+                            <div><span class="text-slate-300 font-bold">C キー</span> : コックピット視点切替</div>
+                        </div>
+                        <div class="text-[10px] text-slate-300 mt-1.5">
+                            ※周回なしの完全一本道！4つの大自然エリアを抜けて頂上ゴールを目指そう！
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- アイテム図鑑モーダル（ボタンで開閉） -->
+        <div id="item-guide-modal" class="fixed inset-0 z-50 hidden flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+            <div class="glass-panel max-w-xl w-full rounded-3xl p-5 sm:p-6 border border-cyan-400/50">
+                <div class="flex justify-between items-center mb-3">
+                    <h3 class="font-display text-base sm:text-lg font-black text-cyan-300">📦 COSMIC ITEM ENCYCLOPEDIA (全8種)</h3>
+                    <button onclick="toggleItemGuideModal()" class="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-white cursor-pointer">✕ 閉じる</button>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                    <div class="bg-slate-900/85 p-2.5 rounded-xl border border-slate-700"><span class="text-base mr-1">⚡</span><strong class="text-cyan-300">PLASMA SURGE</strong><br><span class="text-slate-300 text-[11px]">超加速プラズマブースト発動！</span></div>
+                    <div class="bg-slate-900/85 p-2.5 rounded-xl border border-slate-700"><span class="text-base mr-1">🔮</span><strong class="text-purple-300">HOMING ORB</strong><br><span class="text-slate-300 text-[11px]">前方のライバルを自動追尾してスピン！</span></div>
+                    <div class="bg-slate-900/85 p-2.5 rounded-xl border border-slate-700"><span class="text-base mr-1">💠</span><strong class="text-sky-300">SHOCKWAVE TRAP</strong><br><span class="text-slate-300 text-[11px]">後方に重力地雷を設置して足止め！</span></div>
+                    <div class="bg-slate-900/85 p-2.5 rounded-xl border border-slate-700"><span class="text-base mr-1">🛡️</span><strong class="text-emerald-300">QUANTUM SHIELD</strong><br><span class="text-slate-300 text-[11px]">6.5秒間すべての攻撃・トラップを無効化！</span></div>
+                    <div class="bg-slate-900/85 p-2.5 rounded-xl border border-slate-700"><span class="text-base mr-1">🧲</span><strong class="text-rose-300">GRAVITY MAGNET</strong><br><span class="text-slate-300 text-[11px]">前の敵からスピードを吸い取って急加速！</span></div>
+                    <div class="bg-slate-900/85 p-2.5 rounded-xl border border-slate-700"><span class="text-base mr-1">🛸</span><strong class="text-fuchsia-300">TRACTOR BEAM</strong><br><span class="text-slate-300 text-[11px]">1位の頭上にUFOを召喚し強制減速！</span></div>
+                    <div class="bg-slate-900/85 p-2.5 rounded-xl border border-slate-700"><span class="text-base mr-1">🍌</span><strong class="text-yellow-300">COSMIC BANANA x3</strong><br><span class="text-slate-300 text-[11px]">後方に巨大宇宙バナナを3連ばら撒き！</span></div>
+                    <div class="bg-slate-900/85 p-2.5 rounded-xl border border-slate-700"><span class="text-base mr-1">🌀</span><strong class="text-indigo-300">WORMHOLE WARP</strong><br><span class="text-slate-300 text-[11px]">前方の空間を歪めて一気にワープ跳躍！</span></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Bottom Controls: World & Racer Selectors + Launch -->
+        <div class="max-w-7xl w-full mx-auto space-y-3">
+            <!-- 4 One-Way Natural Worlds -->
+            <div class="glass-panel rounded-2xl p-3 sm:p-4">
+                <div class="flex justify-between items-center mb-2">
+                    <span class="font-display text-xs tracking-widest text-cyan-300 uppercase">ワンウェイ大自然コース選択 (0% → 100%)</span>
+                    <span id="world-biome-preview" class="text-xs text-amber-300 font-semibold hidden md:inline">神秘の原生林 → 断崖の巨大瀑布 → 発光峡谷 → 雲海サミット</span>
+                </div>
+                <div id="world-grid" class="grid grid-cols-2 lg:grid-cols-4 gap-2.5"></div>
+            </div>
+
+            <!-- 7 Quirky Alien Racers + Launch CTA -->
+            <div class="glass-panel rounded-2xl p-3 sm:p-4 flex flex-col lg:flex-row gap-3 items-stretch">
+                <div class="flex-1">
+                    <div class="flex justify-between items-center mb-2">
+                        <span class="font-display text-xs tracking-widest text-cyan-300 uppercase">おもしろ宇宙人レーサー選択 (7種族)</span>
+                        <div id="racer-stats-bar" class="flex gap-3 text-xs font-semibold text-slate-300"></div>
+                    </div>
+                    <div id="racer-grid" class="grid grid-cols-4 sm:grid-cols-7 gap-2"></div>
+                </div>
+                <div class="flex flex-col justify-center lg:w-64">
+                    <button onclick="startRace()" class="w-full h-full min-h-[56px] rounded-xl font-display font-black text-base sm:text-lg tracking-wider bg-gradient-to-r from-cyan-400 via-sky-500 to-indigo-500 hover:brightness-110 text-slate-950 shadow-lg shadow-cyan-500/30 cursor-pointer transition active:scale-95">
+                        LAUNCH RACE ▶
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ================= IN-RACE HUD ================= -->
+    <div id="race-hud" class="fixed inset-0 pointer-events-none z-20 hidden flex flex-col justify-between p-3 sm:p-6">
+        <!-- Top Bar -->
+        <div class="flex justify-between items-start gap-2 w-full">
+            <!-- Rank & Biome -->
+            <div class="flex items-center gap-2.5">
+                <div class="glass-panel rounded-2xl px-4 py-2 sm:px-5 sm:py-3 flex items-baseline">
+                    <span id="hud-rank" class="font-display text-3xl sm:text-5xl font-black text-cyan-300">1</span>
+                    <span id="hud-rank-ord" class="font-display text-sm sm:text-lg font-bold text-slate-300 ml-0.5">ST</span>
+                    <span class="text-xs text-slate-400 ml-2">/ 7</span>
+                </div>
+                <div class="glass-panel rounded-2xl px-3.5 py-2 sm:px-4 sm:py-2.5">
+                    <div class="text-[10px] font-display tracking-widest text-cyan-400 uppercase">Current Biome</div>
+                    <div id="hud-biome-name" class="text-sm sm:text-lg font-bold text-white">Mystic Ancient Forest</div>
+                </div>
+            </div>
+
+            <!-- Active Item Slot -->
+            <div class="flex flex-col items-center">
+                <div id="hud-item-box" onclick="triggerUseItem()" class="pointer-events-auto cursor-pointer glass-panel w-16 h-16 sm:w-20 sm:h-20 rounded-2xl flex items-center justify-center border-2 border-cyan-400/60 relative">
+                    <span id="hud-item-icon" class="text-3xl sm:text-4xl"></span>
+                </div>
+                <span id="hud-item-label" class="text-[11px] font-display text-cyan-300 mt-1 h-4"></span>
+            </div>
+
+            <!-- Progress & Camera Toggle -->
+            <div class="flex flex-col items-end gap-2">
+                <div class="flex gap-2 pointer-events-auto">
+                    <button onclick="toggleCameraView()" class="glass-panel px-3 py-2 rounded-xl text-xs font-display font-bold text-cyan-200 hover:border-cyan-400 cursor-pointer">
+                        🎥 <span id="hud-cam-btn">COCKPIT</span>
+                    </button>
+                    <button onclick="enterVRSession()" class="glass-panel px-3 py-2 rounded-xl text-xs font-display font-bold text-purple-200 hover:border-purple-400 cursor-pointer">
+                        🥽 VR
+                    </button>
+                </div>
+                <div class="glass-panel rounded-xl px-3.5 py-1.5 text-right">
+                    <div class="text-[10px] font-display text-slate-400">TIME <span id="hud-timer" class="text-white text-xs sm:text-sm ml-1">00:00.00</span></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Linear Expedition Progress Bar -->
+        <div class="w-full max-w-xl mx-auto mt-1">
+            <div class="flex justify-between text-[10px] font-display text-slate-300 mb-1 px-1">
+                <span>START</span>
+                <span id="hud-progress-pct" class="text-cyan-300 font-bold">0%</span>
+                <span>SUMMIT GOAL</span>
+            </div>
+            <div class="w-full h-2.5 glass-panel rounded-full overflow-hidden p-0.5 relative">
+                <div id="hud-progress-fill" class="h-full rounded-full bg-gradient-to-r from-emerald-400 via-cyan-400 to-indigo-400 w-0 transition-all duration-75"></div>
+            </div>
+        </div>
+
+        <!-- Center Countdown & Status -->
+        <div class="my-auto flex flex-col items-center justify-center text-center">
+            <div id="hud-countdown" class="font-display text-7xl sm:text-9xl font-black text-white drop-shadow-[0_4px_24px_rgba(56,189,248,0.85)]"></div>
+            <div id="hud-toast" class="font-display text-base sm:text-2xl font-bold text-cyan-300 tracking-wider opacity-0 transition-opacity duration-200 mt-2"></div>
+        </div>
+
+        <!-- Bottom Bar: Touch Controls & Speedometer -->
+        <div class="flex justify-between items-end w-full">
+            <!-- Mobile Touch Steer -->
+            <div class="flex gap-2.5 pointer-events-auto md:hidden">
+                <button id="m-left" class="glass-panel w-14 h-14 rounded-2xl text-2xl font-bold active:bg-cyan-500/40">◀</button>
+                <button id="m-right" class="glass-panel w-14 h-14 rounded-2xl text-2xl font-bold active:bg-cyan-500/40">▶</button>
+            </div>
+
+            <!-- Desktop Controls Legend -->
+            <div class="hidden md:flex glass-panel rounded-xl px-4 py-2 text-xs text-slate-300 gap-4">
+                <span><strong class="text-cyan-300">W / ↑</strong> Thrust</span>
+                <span><strong class="text-cyan-300">A D / ← →</strong> Steer</span>
+                <span><strong class="text-cyan-300">SPACE</strong> Drift</span>
+                <span><strong class="text-cyan-300">SHIFT / E</strong> Item</span>
+                <span><strong class="text-cyan-300">C</strong> Camera</span>
+            </div>
+
+            <!-- Mobile Action + Speedometer -->
+            <div class="flex items-end gap-2.5">
+                <div class="flex flex-col gap-2 pointer-events-auto md:hidden">
+                    <div class="flex gap-2">
+                        <button id="m-item" class="glass-panel px-3 py-2.5 rounded-xl text-xs font-display font-bold text-amber-300">ITEM</button>
+                        <button id="m-drift" class="glass-panel px-3 py-2.5 rounded-xl text-xs font-display font-bold text-purple-300">DRIFT</button>
+                    </div>
+                    <div class="flex gap-2">
+                        <button id="m-brake" class="glass-panel px-3 py-2.5 rounded-xl text-xs font-display font-bold text-rose-300">BRAKE</button>
+                        <button id="m-gas" class="glass-panel px-4 py-2.5 rounded-xl text-xs font-display font-bold text-emerald-300">THRUST</button>
+                    </div>
+                </div>
+
+                <div class="glass-panel rounded-2xl px-4 py-2 sm:px-6 sm:py-3 text-right min-w-[120px] sm:min-w-[160px]">
+                    <div class="flex items-baseline justify-end">
+                        <span id="hud-speed" class="font-display text-3xl sm:text-5xl font-black text-white">0</span>
+                        <span class="font-display text-xs text-cyan-400 ml-1.5">KM/H</span>
+                    </div>
+                    <div class="w-full h-1.5 bg-slate-800 rounded-full mt-1.5 overflow-hidden">
+                        <div id="hud-speed-bar" class="h-full bg-gradient-to-r from-cyan-400 via-blue-500 to-purple-500 w-0"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ================= FINISH PODIUM SCREEN ================= -->
+    <div id="finish-screen" class="fixed inset-0 z-40 hidden flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+        <div class="max-w-lg w-full glass-panel rounded-3xl p-6 sm:p-8 border border-cyan-400/40 text-center">
+            <div class="font-display text-xs tracking-[0.25em] text-cyan-400 uppercase mb-1">Expedition Complete</div>
+            <h2 id="finish-world-name" class="font-display text-2xl sm:text-3xl font-black text-white mb-4">Mystic Odyssey</h2>
+
+            <div class="bg-slate-900/80 rounded-2xl p-4 mb-5 border border-slate-700/80 flex justify-around items-center">
+                <div>
+                    <div class="text-xs text-slate-400 uppercase">Final Position</div>
+                    <div id="finish-rank" class="font-display text-4xl sm:text-5xl font-black text-cyan-300">1ST</div>
+                </div>
+                <div class="h-10 w-px bg-slate-700"></div>
+                <div>
+                    <div class="text-xs text-slate-400 uppercase">Official Time</div>
+                    <div id="finish-time" class="font-display text-2xl sm:text-3xl font-bold text-white">01:42.18</div>
+                </div>
+            </div>
+
+            <div id="finish-standings" class="space-y-1.5 mb-6 text-left max-h-52 overflow-y-auto pr-1"></div>
+
+            <div class="grid grid-cols-2 gap-3">
+                <button onclick="startRace()" class="py-3.5 rounded-xl font-display font-bold text-sm bg-gradient-to-r from-cyan-400 to-indigo-500 text-slate-950 hover:brightness-110 cursor-pointer transition">
+                    PLAY AGAIN
+                </button>
+                <button onclick="returnToLobby()" class="py-3.5 rounded-xl font-display font-bold text-sm glass-panel text-white hover:border-cyan-400 cursor-pointer transition">
+                    CHANGE RACER / WORLD
+                </button>
+            </div>
+        </div>
+    </div>
+
+<script>
+/**
+ * ALIEN GRAND PRIX VR - Cinematic Point-to-Point Natural Expedition
+ * Single-File Three.js + WebXR (Meta Quest 3) + Procedural PBR + Spatial Web Audio
+ */
+
+// ============================================================================
+// 1. DATA DEFINITIONS: 4 ONE-WAY WORLDS & 7 FUNNY/QUIRKY ALIEN RACERS
+// ============================================================================
+const WORLDS = [
+    {
+        id: 'forest_summit',
+        name: '01. 神秘の原生林〜雲海サミット',
+        shortName: 'Mystic Summit',
+        summary: '神秘の原生林 → 断崖の巨大瀑布 → 発光峡谷 → 雲海サミット',
+        roadTint: 0x3b424c,
+        waterColor: 0x0ea5e9,
+        waterEmissive: 0x0369a1,
+        biomes: [
+            { name: '神秘の原生林 (Mist Forest)', sky: 0x7dd3fc, fog: 0x86efac, fogDensity: 0.0022, sun: 0xfffbeb, sunIntensity: 1.25, ground: 0x1e3f20, cliff: 0x3f3f46, particle: 0xd9f99d, propType: 'forest' },
+            { name: '断崖の巨大瀑布 (Canyon Falls)', sky: 0x38bdf8, fog: 0xbae6fd, fogDensity: 0.0025, sun: 0xffffff, sunIntensity: 1.35, ground: 0x475569, cliff: 0x57534e, particle: 0xe0f2fe, propType: 'waterfall' },
+            { name: '発光峡谷 (Bioluminescent Valley)', sky: 0x1e1b4b, fog: 0x311042, fogDensity: 0.0028, sun: 0xa855f7, sunIntensity: 0.85, ground: 0x172554, cliff: 0x1e1b4b, particle: 0x38bdf8, propType: 'biolum' },
+            { name: '雲海サミット (Alpine Cloud Summit)', sky: 0xe0f2fe, fog: 0xf8fafc, fogDensity: 0.0020, sun: 0xffffff, sunIntensity: 1.45, ground: 0xe2e8f0, cliff: 0x64748b, particle: 0xffffff, propType: 'alpine' }
+        ]
+    },
+    {
+        id: 'jungle_volcano',
+        name: '02. 古代遺跡ジャングル〜火山火口',
+        shortName: 'Caldera Rim',
+        summary: '熱帯雨林 → 古代石造水路橋 → 黒曜石溶岩峡谷 → 噴火口カルデラ',
+        roadTint: 0x3f3a36,
+        waterColor: 0xf97316,
+        waterEmissive: 0xdc2626,
+        biomes: [
+            { name: '熱帯雨林ジャングル', sky: 0x34d399, fog: 0x6ee7b7, fogDensity: 0.0024, sun: 0xfef08a, sunIntensity: 1.25, ground: 0x14532d, cliff: 0x44403c, particle: 0xfde047, propType: 'jungle' },
+            { name: '古代石造ブリッジ', sky: 0xfbbf24, fog: 0xfde68a, fogDensity: 0.0021, sun: 0xffedd5, sunIntensity: 1.30, ground: 0x365314, cliff: 0x78716c, particle: 0xfef3c7, propType: 'aqueduct' },
+            { name: '黒曜石の溶岩峡谷', sky: 0x450a0a, fog: 0x7f1d1d, fogDensity: 0.0027, sun: 0xf97316, sunIntensity: 1.15, ground: 0x1c1917, cliff: 0x0c0a09, particle: 0xfb923c, propType: 'lava' },
+            { name: '噴火口カルデラ頂上', sky: 0x7c2d12, fog: 0x9a3412, fogDensity: 0.0026, sun: 0xfdba74, sunIntensity: 1.35, ground: 0x292524, cliff: 0x18181b, particle: 0xfef08a, propType: 'caldera' }
+        ]
+    },
+    {
+        id: 'crimson_oasis',
+        name: '03. 紅のグランドキャニオン〜星空オアシス',
+        shortName: 'Starry Oasis',
+        summary: '赤土の巨大岩壁 → 天然ロックアーチ → 夕暮れ砂漠渓谷 → 満天の星オアシス',
+        roadTint: 0x57433a,
+        waterColor: 0x06b6d4,
+        waterEmissive: 0x0e7490,
+        biomes: [
+            { name: '紅のグランドキャニオン', sky: 0xfdba74, fog: 0xfed7aa, fogDensity: 0.0019, sun: 0xfff7ed, sunIntensity: 1.40, ground: 0x9a3412, cliff: 0x7c2d12, particle: 0xfdba74, propType: 'canyon' },
+            { name: '天然ロックアーチ群', sky: 0xf97316, fog: 0xfdba74, fogDensity: 0.0021, sun: 0xffedd5, sunIntensity: 1.35, ground: 0xb45309, cliff: 0x9a3412, particle: 0xfef08a, propType: 'arches' },
+            { name: '夕暮れの砂漠渓谷', sky: 0x312e81, fog: 0x4c1d95, fogDensity: 0.0024, sun: 0xf472b6, sunIntensity: 0.90, ground: 0x4c1d95, cliff: 0x2e1065, particle: 0xc084fc, propType: 'twilight' },
+            { name: '満天の星空オアシス', sky: 0x020617, fog: 0x0f172a, fogDensity: 0.0018, sun: 0x38bdf8, sunIntensity: 0.85, ground: 0x0f172a, cliff: 0x1e293b, particle: 0x67e8f9, propType: 'oasis' }
+        ]
+    },
+    {
+        id: 'glacial_aurora',
+        name: '04. 氷河フィヨルド〜オーロラ神殿',
+        shortName: 'Aurora Temple',
+        summary: '流氷の海沿い → 氷の洞窟トンネル → 吹雪の氷河橋 → オーロラ古代神殿',
+        roadTint: 0x334155,
+        waterColor: 0x0284c7,
+        waterEmissive: 0x075985,
+        biomes: [
+            { name: '流氷のフィヨルド海岸', sky: 0x93c5fd, fog: 0xdbeafe, fogDensity: 0.0021, sun: 0xffffff, sunIntensity: 1.30, ground: 0xdbeafe, cliff: 0x475569, particle: 0xffffff, propType: 'fjord' },
+            { name: 'クリスタル氷の洞窟', sky: 0x1d4ed8, fog: 0x1e40af, fogDensity: 0.0030, sun: 0x60a5fa, sunIntensity: 1.00, ground: 0xbfdbfe, cliff: 0x1d4ed8, particle: 0x93c5fd, propType: 'icecave' },
+            { name: '吹雪の氷河ブリッジ', sky: 0xcbd5e1, fog: 0xe2e8f0, fogDensity: 0.0032, sun: 0xf8fafc, sunIntensity: 1.15, ground: 0xf1f5f9, cliff: 0x64748b, particle: 0xffffff, propType: 'blizzard' },
+            { name: 'オーロラ古代神殿', sky: 0x064e3b, fog: 0x022c22, fogDensity: 0.0020, sun: 0x34d399, sunIntensity: 1.05, ground: 0x0f172a, cliff: 0x1e293b, particle: 0x6ee7b7, propType: 'aurora' }
+        ]
+    }
+];
+
+const RACERS = [
+    {
+        id: 'moai_head', code: '🗿 01', name: 'モアイ・ヘッド', craft: '浮遊古代石盤サーフボード',
+        skinColor: 0x78716c, eyeColor: 0x1c1917, craftPrimary: 0x57534e, craftAccent: 0xf59e0b,
+        speedStat: 95, accelStat: 82, handleStat: 85,
+        maxSpeed: 87.5, accel: 42, handling: 2.18, voiceFreq: 115
+    },
+    {
+        id: 'crt_head', code: '📺 02', name: 'ブラウン管ヘッド', craft: 'アンテナ＆VHS観測ポッド',
+        skinColor: 0xd6d3d1, eyeColor: 0x22d3ee, craftPrimary: 0x475569, craftAccent: 0x38bdf8,
+        speedStat: 90, accelStat: 90, handleStat: 90,
+        maxSpeed: 85.5, accel: 46, handling: 2.30, voiceFreq: 380
+    },
+    {
+        id: 'brain_dome', code: '🧠 03', name: 'ガラスドーム博士', craft: 'ブリキのレトロ円盤UFO',
+        skinColor: 0xf472b6, eyeColor: 0xffffff, craftPrimary: 0x94a3b8, craftAccent: 0xef4444,
+        speedStat: 88, accelStat: 93, handleStat: 91,
+        maxSpeed: 84.5, accel: 48, handling: 2.34, voiceFreq: 460
+    },
+    {
+        id: 'mannequin', code: '🧍 04', name: 'のっぺらマネキン', craft: 'ジェット搭載ショッピングカート',
+        skinColor: 0xf8fafc, eyeColor: 0x94a3b8, craftPrimary: 0xe2e8f0, craftAccent: 0xef4444,
+        speedStat: 92, accelStat: 88, handleStat: 88,
+        maxSpeed: 86.2, accel: 45, handling: 2.26, voiceFreq: 290
+    },
+    {
+        id: 'disco_alien', code: '🪩 05', name: 'ミラーボール星人', craft: '巨大レコードターンテーブル機',
+        skinColor: 0xe2e8f0, eyeColor: 0xe879f9, craftPrimary: 0x18181b, craftAccent: 0xd946ef,
+        speedStat: 91, accelStat: 91, handleStat: 89,
+        maxSpeed: 85.8, accel: 46.5, handling: 2.28, voiceFreq: 520
+    },
+    {
+        id: 'banana_alien', code: '🍌 06', name: 'バナナ・エイリアン', craft: 'ロケット巨大バナナボート',
+        skinColor: 0xfacc15, eyeColor: 0x0f172a, craftPrimary: 0xfde047, craftAccent: 0x22c55e,
+        speedStat: 87, accelStat: 95, handleStat: 94,
+        maxSpeed: 84.0, accel: 49, handling: 2.45, voiceFreq: 420
+    },
+    {
+        id: 'agent_z', code: '🕴️ 07', name: '秘密エージェントZ', craft: '漆黒シークレット・リムジン機',
+        skinColor: 0x3b82f6, eyeColor: 0x020617, craftPrimary: 0x090d16, craftAccent: 0x38bdf8,
+        speedStat: 96, accelStat: 84, handleStat: 86,
+        maxSpeed: 88.0, accel: 43, handling: 2.20, voiceFreq: 175
+    }
+];
+
+const ITEMS = [
+    { id: 'PLASMA_BOOST', icon: '⚡', label: 'PLASMA SURGE' },
+    { id: 'HOMING_ORB', icon: '🔮', label: 'HOMING ORB' },
+    { id: 'GRAVITY_MINE', icon: '💠', label: 'SHOCKWAVE TRAP' },
+    { id: 'QUANTUM_SHIELD', icon: '🛡️', label: 'QUANTUM SHIELD' },
+    { id: 'GRAVITY_MAGNET', icon: '🧲', label: 'GRAVITY MAGNET' },
+    { id: 'TRACTOR_BEAM', icon: '🛸', label: 'TRACTOR BEAM' },
+    { id: 'COSMIC_BANANA', icon: '🍌', label: 'COSMIC BANANA x3' },
+    { id: 'WORMHOLE_WARP', icon: '🌀', label: 'WORMHOLE WARP' }
+];
+
+// ============================================================================
+// 2. SPATIAL WEB AUDIO ENGINE
+// ============================================================================
+class SpatialAudioEngine {
+    constructor() {
+        this.ctx = null;
+        this.osc = null;
+        this.sub = null;
+        this.gain = null;
+        this.ready = false;
+    }
+
+    init() {
+        if (this.ready) return;
+        try {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            this.ctx = new AC();
+            this.osc = this.ctx.createOscillator();
+            this.sub = this.ctx.createOscillator();
+            const filter = this.ctx.createBiquadFilter();
+            this.gain = this.ctx.createGain();
+
+            this.osc.type = 'sawtooth';
+            this.sub.type = 'triangle';
+            filter.type = 'lowpass';
+            filter.frequency.value = 260;
+            this.gain.gain.value = 0;
+
+            this.osc.connect(filter);
+            this.sub.connect(filter);
+            filter.connect(this.gain);
+            this.gain.connect(this.ctx.destination);
+
+            this.osc.start();
+            this.sub.start();
+            this.ready = true;
+        } catch (e) {}
+    }
+
+    playTone(freq, type, dur, vol = 0.14, endFreq = null) {
+        if (!this.ready || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        const o = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        o.type = type;
+        o.frequency.setValueAtTime(freq, now);
+        if (endFreq) o.frequency.exponentialRampToValueAtTime(endFreq, now + dur);
+        g.gain.setValueAtTime(vol, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        o.connect(g);
+        g.connect(this.ctx.destination);
+        o.start(now);
+        o.stop(now + dur);
+    }
+
+    playAlienChirp(baseFreq) {
+        this.init();
+        this.playTone(baseFreq, 'sine', 0.12, 0.12, baseFreq * 1.35);
+        setTimeout(() => this.playTone(baseFreq * 1.25, 'triangle', 0.14, 0.1, baseFreq * 0.9), 80);
+    }
+
+    playCountdown(go) {
+        this.playTone(go ? 880 : 440, 'triangle', go ? 0.45 : 0.2, 0.16, go ? 1320 : null);
+    }
+
+    playItemGet() {
+        this.playTone(587, 'sine', 0.08, 0.14);
+        setTimeout(() => this.playTone(880, 'sine', 0.16, 0.14), 70);
+    }
+
+    playBoost() {
+        this.playTone(220, 'sawtooth', 0.5, 0.16, 860);
+    }
+
+    playShoot() {
+        this.playTone(660, 'square', 0.2, 0.13, 180);
+    }
+
+    playSpin() {
+        this.playTone(360, 'sawtooth', 0.4, 0.15, 90);
+    }
+
+    playFinish() {
+        [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+            setTimeout(() => this.playTone(f, 'triangle', 0.28, 0.15), i * 95);
+        });
+    }
+
+    updateEngine(ratio, boosting, drifting, active) {
+        if (!this.ready || !this.ctx) return;
+        if (this.ctx.state === 'suspended') this.ctx.resume();
+        const now = this.ctx.currentTime;
+        if (!active) {
+            this.gain.gain.setTargetAtTime(0, now, 0.1);
+            return;
+        }
+        const f = 48 + Math.max(0, ratio) * 110 + (boosting ? 45 : 0);
+        this.osc.frequency.setTargetAtTime(f, now, 0.05);
+        this.sub.frequency.setTargetAtTime(f * 0.5, now, 0.05);
+        this.gain.gain.setTargetAtTime(0.065, now, 0.05);
+    }
+}
+
+// ============================================================================
+// 7. 7 QUIRKY & FUNNY ALIEN RACERS + CUSTOM CRAFT + PROCEDURAL ANIMATIONS
+// ============================================================================
+function createCRTScreenTexture(mode) {
+    const c = document.createElement('canvas');
+    c.width = 128; c.height = 128;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#090d16';
+    ctx.fillRect(0, 0, 128, 128);
+
+    // Scanlines & static noise
+    for (let y = 0; y < 128; y += 4) {
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
+        ctx.fillRect(0, y, 128, 2);
+    }
+    for (let i = 0; i < 180; i++) {
+        ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.22)' : 'rgba(56,189,248,0.22)';
+        ctx.fillRect(Math.random() * 128, Math.random() * 128, 3, 2);
+    }
+
+    ctx.strokeStyle = '#38bdf8';
+    ctx.fillStyle = '#38bdf8';
+    ctx.lineWidth = 6;
+
+    if (mode === 0) {
+        // Giant single blinking eye
+        ctx.beginPath();
+        ctx.ellipse(64, 64, 38, 24, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(64, 64, 12, 0, Math.PI * 2);
+        ctx.fill();
+    } else if (mode === 1) {
+        // Cheeky pixel grin ^‿^
+        ctx.beginPath();
+        ctx.moveTo(24, 48); ctx.lineTo(38, 34); ctx.lineTo(52, 48);
+        ctx.moveTo(76, 48); ctx.lineTo(90, 34); ctx.lineTo(104, 48);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(64, 72, 26, 0.15 * Math.PI, 0.85 * Math.PI);
+        ctx.stroke();
+    } else {
+        // Excited >_< turbo face
+        ctx.beginPath();
+        ctx.moveTo(26, 36); ctx.lineTo(50, 48); ctx.lineTo(26, 60);
+        ctx.moveTo(102, 36); ctx.lineTo(78, 48); ctx.lineTo(102, 60);
+        ctx.stroke();
+        ctx.strokeRect(46, 76, 36, 20);
+    }
+    return new THREE.CanvasTexture(c);
+}
+
+function createAlienRacerMesh(racerCfg) {
+    const root = new THREE.Group();
+
+    const hullMat = new THREE.MeshStandardMaterial({
+        color: racerCfg.craftPrimary, metalness: 0.72, roughness: 0.28
+    });
+    const accentMat = new THREE.MeshStandardMaterial({
+        color: racerCfg.craftAccent, emissive: racerCfg.craftAccent, emissiveIntensity: 0.75, roughness: 0.2
+    });
+    const skinMat = new THREE.MeshStandardMaterial({
+        color: racerCfg.skinColor, roughness: 0.45, metalness: 0.1
+    });
+    const suitBlackMat = new THREE.MeshStandardMaterial({
+        color: 0x111827, roughness: 0.65, metalness: 0.15
+    });
+    const whiteShirtMat = new THREE.MeshStandardMaterial({
+        color: 0xf8fafc, roughness: 0.5
+    });
+
+    // Dynamic animation hooks per character
+    const animParts = { id: racerCfg.id };
+
+    // --- 1. Custom Unique Craft per Funny Alien ---
+    const craftGroup = new THREE.Group();
+    if (racerCfg.id === 'moai_head') {
+        // Floating Ancient Stone Tablet Surfboard
+        const stoneMat = new THREE.MeshStandardMaterial({ color: 0x57534e, roughness: 0.92, metalness: 0.08 });
+        const slab = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.38, 4.4), stoneMat);
+        slab.position.y = 0.58;
+        const runeRing = new THREE.Mesh(new THREE.BoxGeometry(2.22, 0.14, 4.5), accentMat);
+        runeRing.position.y = 0.58;
+        craftGroup.add(slab, runeRing);
+    } else if (racerCfg.id === 'crt_head') {
+        // Retro VHS & Antenna Observation Pod
+        const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.65, 3.8), hullMat);
+        chassis.position.y = 0.65;
+        const vhsDeck = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.28, 1.1), suitBlackMat);
+        vhsDeck.position.set(0, 1.05, 1.15);
+        const dish = new THREE.Mesh(new THREE.ConeGeometry(0.55, 0.5, 16), accentMat);
+        dish.position.set(0.75, 1.35, -1.4);
+        dish.rotation.x = -0.5;
+        craftGroup.add(chassis, vhsDeck, dish);
+    } else if (racerCfg.id === 'brain_dome') {
+        // Retro Tin-Plate Flying Saucer UFO
+        const saucer = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 2.35, 0.55, 28), hullMat);
+        saucer.position.y = 0.65;
+        const rivetsRing = new THREE.Mesh(new THREE.TorusGeometry(2.18, 0.11, 10, 32), accentMat);
+        rivetsRing.rotation.x = Math.PI / 2;
+        rivetsRing.position.y = 0.65;
+        craftGroup.add(saucer, rivetsRing);
+    } else if (racerCfg.id === 'mannequin') {
+        // Jet-Engine-Strapped Shopping Cart
+        const wireMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.85, roughness: 0.2, wireframe: true });
+        const basket = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.95, 2.8), wireMat);
+        basket.position.set(0, 1.02, 0.35);
+        const baseFrame = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.18, 3.2), hullMat);
+        baseFrame.position.set(0, 0.48, 0.2);
+        const handleBar = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.9, 10), accentMat);
+        handleBar.rotation.z = Math.PI / 2;
+        handleBar.position.set(0, 1.62, -1.15);
+        // Two huge strapped jet turbines on the sides
+        const jetL = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.44, 2.2, 16), accentMat);
+        jetL.rotation.x = Math.PI / 2;
+        jetL.position.set(-1.22, 0.72, -0.35);
+        const jetR = jetL.clone();
+        jetR.position.x = 1.22;
+        craftGroup.add(basket, baseFrame, handleBar, jetL, jetR);
+    } else if (racerCfg.id === 'disco_alien') {
+        // Giant Vinyl Record Turntable Hovercraft
+        const deck = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.42, 3.6), hullMat);
+        deck.position.y = 0.55;
+        const vinyl = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.75, 0.08, 32), suitBlackMat);
+        vinyl.position.y = 0.8;
+        const label = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.1, 20), accentMat);
+        label.position.y = 0.81;
+        const toneArm = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.8, 8), new THREE.MeshStandardMaterial({ color: 0xf8fafc, metalness: 0.9 }));
+        toneArm.rotation.x = Math.PI / 2;
+        toneArm.rotation.y = 0.35;
+        toneArm.position.set(1.05, 0.95, -0.4);
+        animParts.vinylDisc = vinyl;
+        craftGroup.add(deck, vinyl, label, toneArm);
+    } else if (racerCfg.id === 'banana_alien') {
+        // Rocket-Boosted Giant Banana Boat
+        const bananaCurve = new THREE.CatmullRomCurve3([
+            new THREE.Vector3(0, 1.15, 2.35),
+            new THREE.Vector3(0, 0.62, 0.8),
+            new THREE.Vector3(0, 0.55, -0.6),
+            new THREE.Vector3(0, 1.15, -2.15)
+        ]);
+        const bananaGeo = new THREE.TubeGeometry(bananaCurve, 20, 0.82, 14, false);
+        const bananaBoat = new THREE.Mesh(bananaGeo, hullMat);
+        const tipMat = new THREE.MeshStandardMaterial({ color: 0x422006, roughness: 0.8 });
+        const frontTip = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 10), tipMat);
+        frontTip.position.set(0, 1.25, 2.45);
+        const rocketL = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.36, 1.5, 12), accentMat);
+        rocketL.rotation.x = Math.PI / 2;
+        rocketL.position.set(-0.95, 0.72, -1.2);
+        const rocketR = rocketL.clone();
+        rocketR.position.x = 0.95;
+        craftGroup.add(bananaBoat, frontTip, rocketL, rocketR);
+    } else {
+        // 07: Agent Z Sleek Black Secret-Service Limousine Hovercraft
+        const limo = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.65, 4.7), hullMat);
+        limo.position.y = 0.65;
+        const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.35, 1.1), new THREE.MeshStandardMaterial({ color: 0x020617, metalness: 0.95, roughness: 0.05 }));
+        windshield.position.set(0, 1.05, 0.95);
+        const siren = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.18, 12), accentMat);
+        siren.position.set(0, 1.28, 0.7);
+        craftGroup.add(limo, windshield, siren);
+    }
+
+    // Hover Thruster Glow Underneath
+    const thruster = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.85, 0.32, 16), accentMat);
+    thruster.rotation.x = Math.PI / 2;
+    thruster.position.set(0, 0.62, -2.05);
+    craftGroup.add(thruster);
+    root.add(craftGroup);
+
+    // --- 2. Funny & Quirky Humanoid Alien Pilot ---
+    const pilotGroup = new THREE.Group();
+    const headGroup = new THREE.Group();
+    headGroup.position.set(0, 1.98, -0.1);
+
+    if (racerCfg.id === 'moai_head') {
+        // Dapper Black Tuxedo Body + Giant Stone Moai Statue Head
+        const tux = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.44, 0.85, 12), suitBlackMat);
+        tux.position.set(0, 1.15, -0.15);
+        const shirt = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.55, 0.12), whiteShirtMat);
+        shirt.position.set(0, 1.25, 0.24);
+        const bowTie = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.1, 0.14), new THREE.MeshStandardMaterial({ color: 0xdc2626 }));
+        bowTie.position.set(0, 1.48, 0.26);
+
+        // Giant Moai Head
+        const moaiHead = new THREE.Mesh(new THREE.BoxGeometry(0.76, 1.15, 0.72), skinMat);
+        const nose = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.52, 0.32), skinMat);
+        nose.position.set(0, -0.02, 0.42);
+        const browGroup = new THREE.Group();
+        const brow = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.16, 0.34), skinMat);
+        brow.position.set(0, 0.28, 0.34);
+        browGroup.add(brow);
+        const chin = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.24, 0.26), skinMat);
+        chin.position.set(0, -0.42, 0.34);
+
+        headGroup.position.y = 2.15;
+        headGroup.add(moaiHead, nose, browGroup, chin);
+        animParts.moaiBrow = browGroup;
+        pilotGroup.add(tux, shirt, bowTie, headGroup);
+
+    } else if (racerCfg.id === 'crt_head') {
+        // Retro CRT TV Head with Animated Pixel Screen
+        const body = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.42, 0.85, 12), hullMat);
+        body.position.set(0, 1.15, -0.15);
+
+        const tvBox = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.82, 0.78), skinMat);
+        const textures = [createCRTScreenTexture(0), createCRTScreenTexture(1), createCRTScreenTexture(2)];
+        const screenMat = new THREE.MeshBasicMaterial({ map: textures[0] });
+        const screenPlane = new THREE.Mesh(new THREE.PlaneGeometry(0.74, 0.64), screenMat);
+        screenPlane.position.set(0, 0, 0.40);
+
+        // Rabbit-ear antennas
+        const antL = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.65, 6), accentMat);
+        antL.position.set(-0.22, 0.62, 0);
+        antL.rotation.z = 0.42;
+        const antR = antL.clone();
+        antR.position.x = 0.22;
+        antR.rotation.z = -0.42;
+
+        headGroup.add(tvBox, screenPlane, antL, antR);
+        animParts.crtMat = screenMat;
+        animParts.crtTextures = textures;
+        pilotGroup.add(body, headGroup);
+
+    } else if (racerCfg.id === 'brain_dome') {
+        // Dapper Suit + Transparent Glass Dome + Glowing Brain + 2 Independent Googly Eyeballs
+        const suit = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.43, 0.85, 12), suitBlackMat);
+        suit.position.set(0, 1.15, -0.15);
+        const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.48, 0.14, 20), hullMat);
+        collar.position.set(0, 1.58, -0.1);
+
+        const dome = new THREE.Mesh(
+            new THREE.SphereGeometry(0.56, 22, 18),
+            new THREE.MeshStandardMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.35, roughness: 0.05, metalness: 0.2 })
+        );
+        const brainMat = new THREE.MeshStandardMaterial({ color: 0xf472b6, emissive: 0xdb2777, emissiveIntensity: 0.55, roughness: 0.4 });
+        const brainL = new THREE.Mesh(new THREE.SphereGeometry(0.28, 14, 14), brainMat);
+        brainL.scale.set(0.85, 1.1, 1.25);
+        brainL.position.set(-0.14, 0.04, -0.02);
+        const brainR = brainL.clone();
+        brainR.position.x = 0.14;
+
+        // Googly eyes floating inside the dome
+        const eyeWhiteMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+        const pupilMat = new THREE.MeshBasicMaterial({ color: 0x090d16 });
+        const eyeL = new THREE.Group();
+        const ballL = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 12), eyeWhiteMat);
+        const pupL = new THREE.Mesh(new THREE.SphereGeometry(0.065, 10, 10), pupilMat);
+        pupL.position.z = 0.10;
+        eyeL.add(ballL, pupL);
+        eyeL.position.set(-0.18, -0.06, 0.34);
+
+        const eyeR = eyeL.clone();
+        eyeR.position.x = 0.18;
+
+        headGroup.position.y = 2.08;
+        headGroup.add(dome, brainL, brainR, eyeL, eyeR);
+        animParts.googlyL = eyeL;
+        animParts.googlyR = eyeR;
+        pilotGroup.add(suit, collar, headGroup);
+
+    } else if (racerCfg.id === 'mannequin') {
+        // Pure White Faceless Mannequin with Jerky Robotic Dance Head/Arms
+        const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.38, 0.92, 14), skinMat);
+        torso.position.set(0, 1.18, -0.15);
+        const mannequinHead = new THREE.Mesh(new THREE.SphereGeometry(0.40, 18, 18), skinMat);
+        mannequinHead.scale.set(0.88, 1.18, 0.95);
+        headGroup.add(mannequinHead);
+
+        const armGeo = new THREE.CylinderGeometry(0.08, 0.07, 0.65, 10);
+        const armL = new THREE.Mesh(armGeo, skinMat);
+        armL.position.set(-0.48, 1.38, 0.1);
+        armL.rotation.x = -0.8;
+        const armR = armL.clone();
+        armR.position.x = 0.48;
+
+        animParts.mannequinHead = headGroup;
+        animParts.mannequinArmL = armL;
+        animParts.mannequinArmR = armR;
+        pilotGroup.add(torso, headGroup, armL, armR);
+
+    } else if (racerCfg.id === 'disco_alien') {
+        // Sparkling Mirrored Disco Ball Head + Rotating Colorful Disco Point Light
+        const discoSuit = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.44, 0.85, 12), whiteShirtMat);
+        discoSuit.position.set(0, 1.15, -0.15);
+
+        const mirrorBall = new THREE.Mesh(
+            new THREE.SphereGeometry(0.52, 16, 12),
+            new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.98, roughness: 0.08, flatShading: true })
+        );
+        const shades = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.18, 0.24), accentMat);
+        shades.position.set(0, 0.04, 0.44);
+
+        const discoLight = new THREE.PointLight(0xe879f9, 2.2, 26);
+        discoLight.position.set(0, 0.8, 0);
+
+        headGroup.position.y = 2.05;
+        headGroup.add(mirrorBall, shades, discoLight);
+        animParts.discoBall = headGroup;
+        animParts.discoLight = discoLight;
+        pilotGroup.add(discoSuit, headGroup);
+
+    } else if (racerCfg.id === 'banana_alien') {
+        // Spacesuit Helmet with Giant Peeled Yellow Banana Emerging from Visor
+        const spaceSuit = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.46, 0.85, 12), whiteShirtMat);
+        spaceSuit.position.set(0, 1.15, -0.15);
+
+        const helmet = new THREE.Mesh(
+            new THREE.SphereGeometry(0.48, 18, 18),
+            new THREE.MeshStandardMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.42, roughness: 0.1 })
+        );
+        // Giant yellow banana fruit sticking out
+        const fruit = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 0.95, 12), skinMat);
+        fruit.position.set(0, 0.18, 0.12);
+        fruit.rotation.x = 0.28;
+        // 3 peeled banana skin flaps
+        for (let p = 0; p < 3; p++) {
+            const flap = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.42, 0.06), skinMat);
+            const ang = (p / 3) * Math.PI * 2;
+            flap.position.set(Math.sin(ang) * 0.24, -0.05, Math.cos(ang) * 0.24);
+            flap.rotation.z = -Math.sin(ang) * 0.65;
+            flap.rotation.x = Math.cos(ang) * 0.65;
+            headGroup.add(flap);
+        }
+        const shades = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.11, 0.14), suitBlackMat);
+        shades.position.set(0, 0.22, 0.30);
+
+        headGroup.add(helmet, fruit, shades);
+        pilotGroup.add(spaceSuit, headGroup);
+
+    } else {
+        // 07: Agent Z — Sharp Black Suit, Sunglasses, Bright Blue Skin & Tiny Springy Antennae
+        const suit = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.44, 0.85, 12), suitBlackMat);
+        suit.position.set(0, 1.15, -0.15);
+        const tie = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.48, 0.12), suitBlackMat);
+        tie.position.set(0, 1.24, 0.26);
+
+        const blueHead = new THREE.Mesh(new THREE.SphereGeometry(0.41, 18, 18), skinMat);
+        blueHead.scale.set(0.92, 1.12, 0.98);
+        const shades = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.16, 0.22), suitBlackMat);
+        shades.position.set(0, 0.04, 0.36);
+
+        // Two tiny springy alien antennae poking out of his hair
+        const antGroup = new THREE.Group();
+        const stemL = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.34, 6), skinMat);
+        stemL.position.set(-0.14, 0.52, 0);
+        stemL.rotation.z = 0.22;
+        const orbL = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), accentMat);
+        orbL.position.set(-0.18, 0.69, 0);
+
+        const stemR = stemL.clone();
+        stemR.position.x = 0.14;
+        stemR.rotation.z = -0.22;
+        const orbR = orbL.clone();
+        orbR.position.x = 0.18;
+
+        antGroup.add(stemL, orbL, stemR, orbR);
+        headGroup.add(blueHead, shades, antGroup);
+        animParts.agentAntenna = antGroup;
+        pilotGroup.add(suit, tie, headGroup);
+    }
+
+    root.add(pilotGroup);
+    return { root, craftGroup, pilotGroup, thruster, animParts };
+}
+
+function updateQuirkyAlienAnimations(visual, timeSec) {
+    const a = visual.animParts;
+    if (!a) return;
+
+    if (a.id === 'moai_head' && a.moaiBrow) {
+        // Periodic comical eyebrow twitch
+        const twitch = Math.sin(timeSec * 3.2) > 0.85 ? Math.sin(timeSec * 28) * 0.04 : 0;
+        a.moaiBrow.position.y = twitch;
+    } else if (a.id === 'crt_head' && a.crtMat) {
+        // Cycle CRT face expression every 1.4 seconds
+        const mode = Math.floor(timeSec / 1.4) % a.crtTextures.length;
+        if (a.crtMat.map !== a.crtTextures[mode]) {
+            a.crtMat.map = a.crtTextures[mode];
+            a.crtMat.needsUpdate = true;
+        }
+    } else if (a.id === 'brain_dome' && a.googlyL && a.googlyR) {
+        // Independent rolling googly eyeballs inside the glass dome
+        a.googlyL.rotation.y = Math.sin(timeSec * 4.5) * 0.55;
+        a.googlyL.rotation.x = Math.cos(timeSec * 3.8) * 0.35;
+        a.googlyR.rotation.y = Math.cos(timeSec * 5.2) * 0.55;
+        a.googlyR.rotation.x = Math.sin(timeSec * 4.1) * 0.35;
+    } else if (a.id === 'mannequin' && a.mannequinHead) {
+        // Quantized jerky robotic-dance head & arm snaps
+        const step = Math.floor(timeSec * 4.5);
+        a.mannequinHead.rotation.z = ((step % 3) - 1) * 0.26;
+        a.mannequinHead.rotation.y = ((step % 2) === 0 ? 0.22 : -0.22);
+        a.mannequinArmL.rotation.z = ((step % 2) === 0 ? 0.35 : -0.15);
+        a.mannequinArmR.rotation.z = ((step % 2) === 0 ? -0.35 : 0.15);
+    } else if (a.id === 'disco_alien' && a.discoBall) {
+        // Spinning disco ball head + rotating rainbow point light
+        a.discoBall.rotation.y = timeSec * 3.5;
+        if (a.vinylDisc) a.vinylDisc.rotation.y = timeSec * 5.0;
+        if (a.discoLight) {
+            const hue = (timeSec * 0.45) % 1;
+            a.discoLight.color.setHSL(hue, 0.95, 0.6);
+        }
+    } else if (a.id === 'agent_z' && a.agentAntenna) {
+        // Springy antenna wobble
+        a.agentAntenna.rotation.z = Math.sin(timeSec * 9.0) * 0.18;
+        a.agentAntenna.rotation.x = Math.cos(timeSec * 7.5) * 0.14;
+    }
+}
+const audio = new SpatialAudioEngine();
+
+// ============================================================================
+// 3. PROCEDURAL PBR TEXTURES (ALBEDO, BUMP/NORMAL, ROUGHNESS)
+// ============================================================================
+function createPBRTextureSet(type) {
+    const size = 512;
+    const diffCanvas = document.createElement('canvas');
+    const bumpCanvas = document.createElement('canvas');
+    diffCanvas.width = bumpCanvas.width = size;
+    diffCanvas.height = bumpCanvas.height = size;
+    const dCtx = diffCanvas.getContext('2d');
+    const bCtx = bumpCanvas.getContext('2d');
+
+    if (type === 'road') {
+        // Wet volcanic/stone highway with subtle lane markings & micro-grain
+        dCtx.fillStyle = '#333942';
+        dCtx.fillRect(0, 0, size, size);
+        bCtx.fillStyle = '#808080';
+        bCtx.fillRect(0, 0, size, size);
+
+        for (let i = 0; i < 14000; i++) {
+            const x = Math.random() * size;
+            const y = Math.random() * size;
+            const v = 42 + Math.floor(Math.random() * 26);
+            dCtx.fillStyle = `rgb(${v},${v + 2},${v + 5})`;
+            dCtx.fillRect(x, y, 2, 2);
+
+            const bv = 100 + Math.floor(Math.random() * 55);
+            bCtx.fillStyle = `rgb(${bv},${bv},${bv})`;
+            bCtx.fillRect(x, y, 2, 2);
+        }
+
+        // Edge glowing guide lines & center dashed strip
+        dCtx.fillStyle = 'rgba(56, 189, 248, 0.55)';
+        dCtx.fillRect(14, 0, 8, size);
+        dCtx.fillRect(size - 22, 0, 8, size);
+
+        dCtx.fillStyle = 'rgba(226, 232, 240, 0.32)';
+        for (let y = 0; y < size; y += 64) {
+            dCtx.fillRect(size / 2 - 4, y + 10, 8, 34);
+        }
+    } else if (type === 'terrain') {
+        // Organic stratified rock/soil/moss bump & albedo
+        dCtx.fillStyle = '#9ca3af';
+        dCtx.fillRect(0, 0, size, size);
+        bCtx.fillStyle = '#707070';
+        bCtx.fillRect(0, 0, size, size);
+
+        for (let i = 0; i < 6500; i++) {
+            const x = Math.random() * size;
+            const y = Math.random() * size;
+            const r = 3 + Math.random() * 14;
+            const shade = 115 + Math.floor(Math.random() * 75);
+            dCtx.fillStyle = `rgba(${shade},${shade},${shade},0.16)`;
+            dCtx.beginPath();
+            dCtx.arc(x, y, r, 0, Math.PI * 2);
+            dCtx.fill();
+
+            const bShade = 80 + Math.floor(Math.random() * 120);
+            bCtx.fillStyle = `rgba(${bShade},${bShade},${bShade},0.22)`;
+            bCtx.beginPath();
+            bCtx.arc(x, y, r * 0.8, 0, Math.PI * 2);
+            bCtx.fill();
+        }
+    }
+
+    const map = new THREE.CanvasTexture(diffCanvas);
+    const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+    map.wrapS = map.wrapT = bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
+    if (type === 'road') {
+        map.repeat.set(1, 140);
+        bumpMap.repeat.set(1, 140);
+    } else {
+        map.repeat.set(32, 32);
+        bumpMap.repeat.set(32, 32);
+    }
+    return { map, bumpMap };
+}
+
+// ============================================================================
+// 4. GLOBAL THREE.JS & GAME STATE
+// ============================================================================
+const ROAD_WIDTH = 28;
+const COURSE_SAMPLES = 900;
+
+let scene, camera, renderer;
+let dirLight, hemiLight, sunGlowSprite;
+let routeCurve = null;
+let worldGroup = null;
+let showcaseGroup = null;
+let showcaseVisual = null;
+
+let selectedWorldIndex = 0;
+let selectedRacerIndex = 0;
+let isCockpitView = false;
+
+let gameState = 'LOBBY'; // LOBBY, COUNTDOWN, RACING, FINISHED
+let racersState = [];
+let playerRacer = null;
+let itemBoxes = [];
+let boostPads = [];
+let activeHazards = [];
+let envParticles = null;
+let envParticleVel = [];
+let sparkParticles = [];
+
+let raceStartTimestamp = 0;
+let raceElapsed = 0;
+let lastTime = performance.now();
+
+// VR Rig & Cockpit 3D HUD
+let vrDolly = null;
+let vrHudCanvas, vrHudCtx, vrHudTexture, vrHudMesh;
+let vrSteeringGroup, vrLeftHand, vrRightHand;
+let vrResetCooldown = 0;
+
+// Desktop / Mobile Inputs
+const input = { forward: false, backward: false, left: false, right: false, drift: false };
+
+// ============================================================================
+// 5. INITIALIZE SCENE & PROCEDURAL EXPEDITION COURSE BUILDER
+// ============================================================================
+function initEngine() {
+    const container = document.getElementById('canvas-container');
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x7dd3fc);
+    scene.fog = new THREE.FogExp2(0x86efac, 0.0022);
+
+    camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.15, 2200);
+
+    // VR Dolly carries camera + 3D holographic cockpit inside WebXR
+    vrDolly = new THREE.Group();
+    vrDolly.add(camera);
+    scene.add(vrDolly);
+
+    renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.12;
+    renderer.xr.enabled = true;
+    container.appendChild(renderer.domElement);
+
+    // Lights
+    hemiLight = new THREE.HemisphereLight(0xffffff, 0x1e3f20, 0.85);
+    scene.add(hemiLight);
+
+    dirLight = new THREE.DirectionalLight(0xfffbeb, 1.3);
+    dirLight.position.set(180, 320, -240);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.width = 2048;
+    dirLight.shadow.mapSize.height = 2048;
+    dirLight.shadow.camera.near = 10;
+    dirLight.shadow.camera.far = 900;
+    const d = 260;
+    dirLight.shadow.camera.left = -d;
+    dirLight.shadow.camera.right = d;
+    dirLight.shadow.camera.top = d;
+    dirLight.shadow.camera.bottom = -d;
+    scene.add(dirLight);
+    scene.add(dirLight.target);
+
+    // Cinematic Sun God-Ray Halo
+    const flareCanvas = document.createElement('canvas');
+    flareCanvas.width = flareCanvas.height = 256;
+    const fCtx = flareCanvas.getContext('2d');
+    const grad = fCtx.createRadialGradient(128, 128, 4, 128, 128, 126);
+    grad.addColorStop(0, 'rgba(255,255,255,1)');
+    grad.addColorStop(0.25, 'rgba(254,240,138,0.65)');
+    grad.addColorStop(0.6, 'rgba(56,189,248,0.18)');
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    fCtx.fillStyle = grad;
+    fCtx.fillRect(0, 0, 256, 256);
+    sunGlowSprite = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: new THREE.CanvasTexture(flareCanvas),
+        transparent: true, blending: THREE.AdditiveBlending, depthWrite: false
+    }));
+    sunGlowSprite.scale.set(420, 420, 1);
+    scene.add(sunGlowSprite);
+
+    buildVRCockpitHUD();
+    buildLobbyUI();
+    buildWorld(selectedWorldIndex);
+    buildShowcaseCraft();
+    setupControls();
+
+    window.addEventListener('resize', onResize);
+}
+
+// ============================================================================
+// 6. ONE-WAY POINT-TO-POINT WORLD GENERATOR (NO LOOPS, 4 EVOLVING BIOMES)
+// ============================================================================
+function buildWorld(worldIdx) {
+    if (worldGroup) {
+        scene.remove(worldGroup);
+    }
+    worldGroup = new THREE.Group();
+    scene.add(worldGroup);
+
+    itemBoxes = [];
+    boostPads = [];
+    activeHazards = [];
+
+    const worldCfg = WORLDS[worldIdx];
+    const roadTex = createPBRTextureSet('road');
+    const terrainTex = createPBRTextureSet('terrain');
+
+    // Generate a massive winding point-to-point route (~3,600 meters forward & upward)
+    const waypoints = [];
+    const totalSegments = 38;
+    let curX = 0;
+    let curY = 0;
+    let curZ = 0;
+
+    for (let i = 0; i <= totalSegments; i++) {
+        const t = i / totalSegments;
+        waypoints.push(new THREE.Vector3(curX, curY, curZ));
+
+        // Winding S-curves and canyon hairpins that never loop back on themselves
+        const wave1 = Math.sin(t * Math.PI * 5.5 + worldIdx * 1.1) * 145;
+        const wave2 = Math.cos(t * Math.PI * 2.3) * 90;
+        curX = wave1 + wave2;
+        // Dramatic elevation climb toward the summit / rim / temple
+        curY = Math.pow(t, 1.35) * 165 + Math.sin(t * Math.PI * 4) * 10;
+        curZ -= 95; // Continuous forward journey along -Z
+    }
+
+    routeCurve = new THREE.CatmullRomCurve3(waypoints, false, 'catmullrom', 0.5);
+
+    // 1. Sculpted Road Ribbon + Side Barriers + Valley Terrain Skirt
+    const roadPositions = [];
+    const roadNormals = [];
+    const roadUVs = [];
+    const roadIndices = [];
+
+    const valleyPositions = [];
+    const valleyColors = [];
+    const valleyUVs = [];
+    const valleyIndices = [];
+
+    const halfRoad = ROAD_WIDTH / 2;
+
+    for (let i = 0; i <= COURSE_SAMPLES; i++) {
+        const u = i / COURSE_SAMPLES;
+        const pt = routeCurve.getPointAt(u);
+        const tangent = routeCurve.getTangentAt(u).normalize();
+        const right = new THREE.Vector3().crossVectors(tangent, new THREE.Vector3(0, 1, 0)).normalize();
+
+        // Biome color blend for terrain vertices
+        const biomeFloat = u * 3.999;
+        const bIdx = Math.floor(biomeFloat);
+        const bFrac = biomeFloat - bIdx;
+        const bA = worldCfg.biomes[Math.min(bIdx, 3)];
+        const bB = worldCfg.biomes[Math.min(bIdx + 1, 3)];
+        const groundCol = new THREE.Color(bA.ground).lerp(new THREE.Color(bB.ground), bFrac);
+        const cliffCol = new THREE.Color(bA.cliff).lerp(new THREE.Color(bB.cliff), bFrac);
+
+        // Road left & right vertices
+        const rL = pt.clone().addScaledVector(right, -halfRoad);
+        const rR = pt.clone().addScaledVector(right, halfRoad);
+
+        roadPositions.push(rL.x, rL.y + 0.08, rL.z);
+        roadPositions.push(rR.x, rR.y + 0.08, rR.z);
+        roadNormals.push(0, 1, 0, 0, 1, 0);
+        roadUVs.push(0, u, 1, u);
+
+        if (i < COURSE_SAMPLES) {
+            const base = i * 2;
+            roadIndices.push(base, base + 1, base + 2);
+            roadIndices.push(base + 1, base + 3, base + 2);
+        }
+
+        // Sculpted 3D Canyon/Mountain Terrain Cross-Section (6 stations across width)
+        // FarLeftCliff -> NearLeftGorge -> RoadLeft -> RoadRight -> NearRightGorge -> FarRightCliff
+        const ridgeNoiseL = Math.sin(u * 48) * 18 + Math.cos(u * 19) * 24;
+        const ridgeNoiseR = Math.cos(u * 44) * 20 + Math.sin(u * 23) * 26;
+        const isBridgeSection = (u > 0.28 && u < 0.46) || (u > 0.56 && u < 0.68);
+        const valleyDrop = isBridgeSection ? -38 : -6;
+
+        const offsets = [
+            { dist: -240, dy: 75 + ridgeNoiseL, col: cliffCol },
+            { dist: -52,  dy: valleyDrop, col: groundCol },
+            { dist: -halfRoad - 1.5, dy: -0.4, col: groundCol },
+            { dist: halfRoad + 1.5,  dy: -0.4, col: groundCol },
+            { dist: 52,   dy: valleyDrop, col: groundCol },
+            { dist: 240,  dy: 82 + ridgeNoiseR, col: cliffCol }
+        ];
+
+        offsets.forEach((off, k) => {
+            const vPt = pt.clone().addScaledVector(right, off.dist);
+            vPt.y += off.dy;
+            valleyPositions.push(vPt.x, vPt.y, vPt.z);
+            valleyColors.push(off.col.r, off.col.g, off.col.b);
+            valleyUVs.push(k / 5, u);
+        });
+
+        if (i < COURSE_SAMPLES) {
+            const rowA = i * 6;
+            const rowB = (i + 1) * 6;
+            for (let k = 0; k < 5; k++) {
+                valleyIndices.push(rowA + k, rowA + k + 1, rowB + k);
+                valleyIndices.push(rowA + k + 1, rowB + k + 1, rowB + k);
+            }
+        }
+    }
+
+    const roadGeo = new THREE.BufferGeometry();
+    roadGeo.setAttribute('position', new THREE.Float32BufferAttribute(roadPositions, 3));
+    roadGeo.setAttribute('normal', new THREE.Float32BufferAttribute(roadNormals, 3));
+    roadGeo.setAttribute('uv', new THREE.Float32BufferAttribute(roadUVs, 2));
+    roadGeo.setIndex(roadIndices);
+
+    const roadMat = new THREE.MeshStandardMaterial({
+        color: worldCfg.roadTint,
+        map: roadTex.map,
+        bumpMap: roadTex.bumpMap,
+        bumpScale: 0.18,
+        roughness: 0.34,
+        metalness: 0.25
+    });
+    const roadMesh = new THREE.Mesh(roadGeo, roadMat);
+    roadMesh.receiveShadow = true;
+    worldGroup.add(roadMesh);
+
+    const valleyGeo = new THREE.BufferGeometry();
+    valleyGeo.setAttribute('position', new THREE.Float32BufferAttribute(valleyPositions, 3));
+    valleyGeo.setAttribute('color', new THREE.Float32BufferAttribute(valleyColors, 3));
+    valleyGeo.setAttribute('uv', new THREE.Float32BufferAttribute(valleyUVs, 2));
+    valleyGeo.setIndex(valleyIndices);
+    valleyGeo.computeVertexNormals();
+
+    const valleyMat = new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        map: terrainTex.map,
+        bumpMap: terrainTex.bumpMap,
+        bumpScale: 0.9,
+        roughness: 0.88,
+        metalness: 0.05
+    });
+    const valleyMesh = new THREE.Mesh(valleyGeo, valleyMat);
+    valleyMesh.receiveShadow = true;
+    worldGroup.add(valleyMesh);
+
+    // 2. River / Lava / Fjord Water Plane running through the gorge
+    const waterGeo = new THREE.PlaneGeometry(1400, 4400);
+    const waterMat = new THREE.MeshStandardMaterial({
+        color: worldCfg.waterColor,
+        emissive: worldCfg.waterEmissive,
+        emissiveIntensity: worldIdx === 1 ? 0.85 : 0.25,
+        roughness: 0.15,
+        metalness: 0.7,
+        transparent: true,
+        opacity: 0.88
+    });
+    const waterPlane = new THREE.Mesh(waterGeo, waterMat);
+    waterPlane.rotation.x = -Math.PI / 2;
+    waterPlane.position.set(0, -18, -1800);
+    worldGroup.add(waterPlane);
+
+    // 3. Populate Biome Landmarks, Trees, Waterfalls, Arches, Crystals, Ice Caves, Temples
+    populateBiomeScenery(worldCfg);
+
+    // 4. Start Gate & Finish Summit Portal
+    buildStartAndFinishGates(worldCfg);
+
+    // 5. Place Item Boxes & Plasma Boost Pads along the 0% -> 100% route
+    placeRoutePickups();
+
+    // 6. Initialize Dynamic Environmental Weather Particles
+    initEnvironmentParticles();
+
+    // Apply initial biome atmosphere
+    updateAtmosphereForProgress(0);
+}
+
+function populateBiomeScenery(worldCfg) {
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x3e2723, roughness: 0.9 });
+    const foliageMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.75 });
+    const glowCyanMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 1.4, roughness: 0.2 });
+    const glowPurpleMat = new THREE.MeshStandardMaterial({ color: 0xc084fc, emissive: 0x7e22ce, emissiveIntensity: 1.4, roughness: 0.2 });
+    const rockMat = new THREE.MeshStandardMaterial({ color: 0x57534e, roughness: 0.92 });
+    const snowMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 });
+    const iceMat = new THREE.MeshStandardMaterial({ color: 0x7dd3fc, emissive: 0x0369a1, emissiveIntensity: 0.35, roughness: 0.15, transparent: true, opacity: 0.82 });
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.85, roughness: 0.2 });
+
+    const count = 240;
+    for (let i = 4; i < count; i++) {
+        const u = i / count;
+        const pt = routeCurve.getPointAt(u);
+        const tangent = routeCurve.getTangentAt(u).normalize();
+        const right = new THREE.Vector3().crossVectors(tangent, new THREE.Vector3(0, 1, 0)).normalize();
+
+        const bIdx = Math.min(Math.floor(u * 4), 3);
+        const propType = worldCfg.biomes[bIdx].propType;
+        const side = (i % 2 === 0) ? 1 : -1;
+        const lateralDist = ROAD_WIDTH * 0.5 + 10 + (i * 17 % 48);
+        const pos = pt.clone().addScaledVector(right, side * lateralDist);
+
+        if (propType === 'forest' || propType === 'jungle') {
+            // Giant Ancient Trees
+            const tree = new THREE.Group();
+            const h = 16 + (i % 14);
+            const trunk = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 2.2, h, 7), trunkMat);
+            trunk.position.y = h / 2 - 2;
+            const canopy = new THREE.Mesh(new THREE.DodecahedronGeometry(6.5 + (i % 4), 1), foliageMat);
+            canopy.position.y = h - 1;
+            tree.add(trunk, canopy);
+            tree.position.copy(pos);
+            worldGroup.add(tree);
+        } else if (propType === 'waterfall') {
+            // Towering Canyon Cliffs & Cascading Waterfall Sheets
+            const cliff = new THREE.Mesh(new THREE.DodecahedronGeometry(16 + (i % 10), 1), rockMat);
+            cliff.scale.set(1, 2.8, 1);
+            cliff.position.copy(pos).add(new THREE.Vector3(0, 10, 0));
+            worldGroup.add(cliff);
+
+            if (i % 7 === 0) {
+                const fallMesh = new THREE.Mesh(
+                    new THREE.PlaneGeometry(14, 75),
+                    new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.72, side: THREE.DoubleSide })
+                );
+                fallMesh.position.copy(pt).addScaledVector(right, side * 34);
+                fallMesh.position.y += 14;
+                fallMesh.lookAt(pt.x, fallMesh.position.y, pt.z);
+                worldGroup.add(fallMesh);
+            }
+        } else if (propType === 'biolum') {
+            // Glowing Giant Flora & Floating Monolith Rocks
+            const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 1.2, 12, 8), glowCyanMat);
+            stalk.position.copy(pos).add(new THREE.Vector3(0, 4, 0));
+            const cap = new THREE.Mesh(new THREE.ConeGeometry(5.5, 4, 12), i % 2 === 0 ? glowCyanMat : glowPurpleMat);
+            cap.position.copy(pos).add(new THREE.Vector3(0, 10.5, 0));
+            worldGroup.add(stalk, cap);
+
+            if (i % 5 === 0) {
+                const floater = new THREE.Mesh(new THREE.OctahedronGeometry(5 + (i % 4), 0), rockMat);
+                floater.position.copy(pt).add(new THREE.Vector3((i % 3 - 1) * 26, 24 + (i % 12), 0));
+                worldGroup.add(floater);
+            }
+        } else if (propType === 'alpine' || propType === 'fjord' || propType === 'blizzard') {
+            // Sharp Snow-Capped Alpine Peaks
+            const peakH = 38 + (i % 25);
+            const peak = new THREE.Mesh(new THREE.ConeGeometry(16 + (i % 8), peakH, 6), snowMat);
+            peak.position.copy(pos).add(new THREE.Vector3(0, peakH * 0.35, 0));
+            worldGroup.add(peak);
+        } else if (propType === 'arches' || propType === 'icecave' || propType === 'aqueduct') {
+            // Overarching Natural Rock Arches / Ice Tunnel Ribs / Ancient Aqueduct Pillars
+            if (i % 4 === 0) {
+                const arch = new THREE.Mesh(
+                    new THREE.TorusGeometry(ROAD_WIDTH * 0.72, 2.8, 8, 20, Math.PI),
+                    propType === 'icecave' ? iceMat : (propType === 'aqueduct' ? goldMat : rockMat)
+                );
+                arch.position.copy(pt);
+                arch.rotation.y = Math.atan2(tangent.x, tangent.z);
+                worldGroup.add(arch);
+            }
+        } else if (propType === 'lava' || propType === 'caldera') {
+            // Jagged Obsidian Spires
+            const spire = new THREE.Mesh(new THREE.ConeGeometry(7, 28 + (i % 15), 5), rockMat);
+            spire.position.copy(pos).add(new THREE.Vector3(0, 8, 0));
+            worldGroup.add(spire);
+        } else if (propType === 'canyon' || propType === 'twilight') {
+            // Monument Valley Buttes
+            const butte = new THREE.Mesh(new THREE.CylinderGeometry(9, 15, 32, 7), rockMat);
+            butte.position.copy(pos).add(new THREE.Vector3(0, 10, 0));
+            worldGroup.add(butte);
+        } else if (propType === 'oasis' || propType === 'aurora') {
+            // Glowing Ancient Temple Obelisks
+            const obelisk = new THREE.Mesh(new THREE.BoxGeometry(3.2, 22, 3.2), goldMat);
+            obelisk.position.copy(pos).add(new THREE.Vector3(0, 9, 0));
+            const beacon = new THREE.Mesh(new THREE.OctahedronGeometry(2.2, 0), glowCyanMat);
+            beacon.position.copy(pos).add(new THREE.Vector3(0, 22, 0));
+            worldGroup.add(obelisk, beacon);
+        }
+    }
+}
+
+function buildStartAndFinishGates(worldCfg) {
+    // Start Portal (u = 0.01)
+    const sPt = routeCurve.getPointAt(0.01);
+    const sTan = routeCurve.getTangentAt(0.01).normalize();
+    const startGate = new THREE.Group();
+    startGate.position.copy(sPt);
+    startGate.rotation.y = Math.atan2(sTan.x, sTan.z);
+
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.8, roughness: 0.25 });
+    const neonMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+
+    const leftP = new THREE.Mesh(new THREE.BoxGeometry(2, 13, 2), frameMat);
+    leftP.position.set(-ROAD_WIDTH / 2 - 1, 6.5, 0);
+    const rightP = new THREE.Mesh(new THREE.BoxGeometry(2, 13, 2), frameMat);
+    rightP.position.set(ROAD_WIDTH / 2 + 1, 6.5, 0);
+    const topBar = new THREE.Mesh(new THREE.BoxGeometry(ROAD_WIDTH + 6, 2.2, 2.2), neonMat);
+    topBar.position.set(0, 12.5, 0);
+    startGate.add(leftP, rightP, topBar);
+    worldGroup.add(startGate);
+
+    // Summit Finish Portal (u = 0.985)
+    const fPt = routeCurve.getPointAt(0.985);
+    const fTan = routeCurve.getTangentAt(0.985).normalize();
+    const finishGate = new THREE.Group();
+    finishGate.position.copy(fPt);
+    finishGate.rotation.y = Math.atan2(fTan.x, fTan.z);
+
+    const ringOuter = new THREE.Mesh(
+        new THREE.TorusGeometry(ROAD_WIDTH * 0.65, 1.4, 12, 32, Math.PI),
+        new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.9, roughness: 0.15 })
+    );
+    const ringInner = new THREE.Mesh(
+        new THREE.TorusGeometry(ROAD_WIDTH * 0.56, 0.5, 10, 32, Math.PI),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+    );
+    finishGate.add(ringOuter, ringInner);
+    worldGroup.add(finishGate);
+}
+
+function placeRoutePickups() {
+    const boxGeo = new THREE.OctahedronGeometry(1.45, 0);
+    const boxMat = new THREE.MeshStandardMaterial({
+        color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.9,
+        roughness: 0.1, metalness: 0.3, transparent: true, opacity: 0.88
+    });
+
+    // Item Box rows every ~11% of the expedition
+    for (let s = 1; s <= 8; s++) {
+        const u = s * 0.108;
+        const pt = routeCurve.getPointAt(u);
+        const tan = routeCurve.getTangentAt(u).normalize();
+        const right = new THREE.Vector3().crossVectors(tan, new THREE.Vector3(0, 1, 0)).normalize();
+
+        [-7, 0, 7].forEach(offset => {
+            const pos = pt.clone().addScaledVector(right, offset);
+            pos.y += 1.6;
+            const mesh = new THREE.Mesh(boxGeo, boxMat);
+            mesh.position.copy(pos);
+            worldGroup.add(mesh);
+            itemBoxes.push({ mesh, position: pos, active: true, cooldown: 0 });
+        });
+    }
+
+    // Plasma Boost Strips along scenic straights
+    const padGeo = new THREE.PlaneGeometry(5, 11);
+    const padMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee, side: THREE.DoubleSide });
+    [0.08, 0.24, 0.42, 0.58, 0.74, 0.89].forEach((u, idx) => {
+        const pt = routeCurve.getPointAt(u);
+        const tan = routeCurve.getTangentAt(u).normalize();
+        const right = new THREE.Vector3().crossVectors(tan, new THREE.Vector3(0, 1, 0)).normalize();
+        const pos = pt.clone().addScaledVector(right, (idx % 2 === 0 ? -5 : 5));
+        pos.y += 0.16;
+
+        const mesh = new THREE.Mesh(padGeo, padMat);
+        mesh.position.copy(pos);
+        mesh.rotation.x = -Math.PI / 2;
+        mesh.rotation.z = -Math.atan2(tan.x, tan.z);
+        worldGroup.add(mesh);
+        boostPads.push({ position: pos, radius: 5.5 });
+    });
+}
+
+function initEnvironmentParticles() {
+    if (envParticles) worldGroup.remove(envParticles);
+    const count = 900;
+    const positions = new Float32Array(count * 3);
+    envParticleVel = [];
+    for (let i = 0; i < count; i++) {
+        positions[i * 3] = (Math.random() - 0.5) * 140;
+        positions[i * 3 + 1] = Math.random() * 45;
+        positions[i * 3 + 2] = (Math.random() - 0.5) * 140;
+        envParticleVel.push({
+            vx: (Math.random() - 0.5) * 3,
+            vy: -1.5 - Math.random() * 3.5,
+            vz: (Math.random() - 0.5) * 3
+        });
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const mat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.55, transparent: true, opacity: 0.78 });
+    envParticles = new THREE.Points(geo, mat);
+    worldGroup.add(envParticles);
+}
+
+// Smoothly interpolates Sky, Fog, Sunlight, and Weather Particles across 4 Biomes
+function updateAtmosphereForProgress(u) {
+    const worldCfg = WORLDS[selectedWorldIndex];
+    const clamped = THREE.MathUtils.clamp(u, 0, 0.999);
+    const scaled = clamped * 3.999;
+    const idx = Math.floor(scaled);
+    const frac = scaled - idx;
+
+    const b1 = worldCfg.biomes[Math.min(idx, 3)];
+    const b2 = worldCfg.biomes[Math.min(idx + 1, 3)];
+
+    const skyCol = new THREE.Color(b1.sky).lerp(new THREE.Color(b2.sky), frac);
+    const fogCol = new THREE.Color(b1.fog).lerp(new THREE.Color(b2.fog), frac);
+    const sunCol = new THREE.Color(b1.sun).lerp(new THREE.Color(b2.sun), frac);
+    const partCol = new THREE.Color(b1.particle).lerp(new THREE.Color(b2.particle), frac);
+
+    scene.background.copy(skyCol);
+    scene.fog.color.copy(fogCol);
+    scene.fog.density = THREE.MathUtils.lerp(b1.fogDensity, b2.fogDensity, frac);
+    dirLight.color.copy(sunCol);
+    dirLight.intensity = THREE.MathUtils.lerp(b1.sunIntensity, b2.sunIntensity, frac);
+    if (envParticles) envParticles.material.color.copy(partCol);
+
+    const biomeNameEl = document.getElementById('hud-biome-name');
+    if (biomeNameEl && biomeNameEl.textContent !== b1.name) {
+        biomeNameEl.textContent = b1.name;
+    }
+}
+
+// ============================================================================
+// 8. META QUEST 3 (WEBXR) 3D HOLOGRAPHIC COCKPIT HUD & ALIEN HANDS
+// ============================================================================
+function buildVRCockpitHUD() {
+    // 3D Holographic Dashboard Canvas
+    vrHudCanvas = document.createElement('canvas');
+    vrHudCanvas.width = 512;
+    vrHudCanvas.height = 256;
+    vrHudCtx = vrHudCanvas.getContext('2d');
+    vrHudTexture = new THREE.CanvasTexture(vrHudCanvas);
+
+    vrHudMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.85, 0.42),
+        new THREE.MeshBasicMaterial({ map: vrHudTexture, transparent: true, opacity: 0.92, side: THREE.DoubleSide })
+    );
+    vrHudMesh.position.set(0, 1.12, -1.05);
+    vrHudMesh.rotation.x = -0.25;
+    vrHudMesh.visible = false;
+    vrDolly.add(vrHudMesh);
+
+    // Steering Yoke + Animated Alien Hands
+    vrSteeringGroup = new THREE.Group();
+    vrSteeringGroup.position.set(0, 0.85, -0.78);
+    vrSteeringGroup.rotation.x = -0.35;
+
+    const yokeBar = new THREE.Mesh(
+        new THREE.TorusGeometry(0.22, 0.028, 10, 24, Math.PI * 1.35),
+        new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.85, roughness: 0.2 })
+    );
+    yokeBar.rotation.z = -Math.PI * 0.175;
+    vrSteeringGroup.add(yokeBar);
+
+    const handMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.4 });
+    vrLeftHand = new THREE.Group();
+    const lPalm = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 12), handMat);
+    const lArm = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.045, 0.42, 10), handMat);
+    lArm.position.set(-0.06, -0.18, 0.14);
+    lArm.rotation.x = 0.85;
+    vrLeftHand.add(lPalm, lArm);
+    vrLeftHand.position.set(-0.21, 0, 0);
+
+    vrRightHand = new THREE.Group();
+    const rPalm = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 12), handMat);
+    const rArm = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.045, 0.42, 10), handMat);
+    rArm.position.set(0.06, -0.18, 0.14);
+    rArm.rotation.x = 0.85;
+    vrRightHand.add(rPalm, rArm);
+    vrRightHand.position.set(0.21, 0, 0);
+
+    vrSteeringGroup.add(vrLeftHand, vrRightHand);
+    vrSteeringGroup.visible = false;
+    vrDolly.add(vrSteeringGroup);
+}
+
+function updateVRCockpitHUD(rank, progressPct, kmh, itemObj, steerVal) {
+    const showCockpit = renderer.xr.isPresenting || isCockpitView;
+    vrHudMesh.visible = showCockpit && (gameState === 'RACING' || gameState === 'COUNTDOWN');
+    vrSteeringGroup.visible = showCockpit && (gameState === 'RACING' || gameState === 'COUNTDOWN');
+
+    if (!showCockpit) return;
+
+    // Update alien hand color to match selected racer
+    const skinHex = RACERS[selectedRacerIndex].skinColor;
+    vrLeftHand.children.forEach(m => m.material.color.setHex(skinHex));
+    vrRightHand.children.forEach(m => m.material.color.setHex(skinHex));
+    vrSteeringGroup.rotation.z = -steerVal * 0.65;
+
+    // Redraw 3D Hologram Canvas
+    const ctx = vrHudCtx;
+    ctx.clearRect(0, 0, 512, 256);
+
+    ctx.fillStyle = 'rgba(6, 14, 28, 0.78)';
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.roundRect(8, 8, 496, 240, 26);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#38bdf8';
+    ctx.font = 'bold 26px Orbitron, sans-serif';
+    ctx.fillText(`POS ${rank}/7`, 32, 58);
+
+    ctx.fillStyle = '#a5f3fc';
+    ctx.fillText(`DIST ${progressPct}%`, 290, 58);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 74px Orbitron, sans-serif';
+    ctx.fillText(`${kmh}`, 32, 158);
+    ctx.font = 'bold 24px Orbitron, sans-serif';
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillText('KM/H', 210, 158);
+
+    ctx.fillStyle = '#fbbf24';
+    ctx.font = 'bold 22px Orbitron, sans-serif';
+    ctx.fillText(itemObj ? `ITEM: ${itemObj.label}` : 'ITEM: EMPTY', 32, 200);
+
+    // Live Meta Quest 3 Controller Telemetry Bar
+    const xr = lastXrInput;
+    ctx.font = 'bold 14px Orbitron, sans-serif';
+    ctx.fillStyle = xr.gas > 0.1 ? '#34d399' : '#475569';
+    ctx.fillText(`[R-TRIG/A: GAS ${Math.round(xr.gas * 100)}%]`, 32, 232);
+    ctx.fillStyle = Math.abs(xr.steer) > 0.1 ? '#38bdf8' : '#475569';
+    ctx.fillText(`[STICK/TILT: ${xr.steer.toFixed(1)}]`, 235, 232);
+    ctx.fillStyle = xr.useItem ? '#f43f5e' : '#475569';
+    ctx.fillText(`[L-TRIG/X: ITEM]`, 390, 232);
+
+    vrHudTexture.needsUpdate = true;
+}
+
+// ============================================================================
+// 9. LOBBY SHOWCASE & UI RENDERING
+// ============================================================================
+function buildLobbyUI() {
+    const worldGrid = document.getElementById('world-grid');
+    worldGrid.innerHTML = '';
+    WORLDS.forEach((w, idx) => {
+        const btn = document.createElement('button');
+        btn.className = `p-2.5 rounded-xl border text-left transition cursor-pointer ${idx === selectedWorldIndex ? 'card-active border-cyan-400' : 'border-slate-700/80 bg-slate-900/60 hover:border-slate-500'}`;
+        btn.innerHTML = `
+            <div class="font-display text-xs font-bold text-white truncate">${w.name}</div>
+            <div class="text-[11px] text-slate-400 truncate mt-0.5">${w.summary}</div>
+        `;
+        btn.onclick = () => selectWorld(idx);
+        worldGrid.appendChild(btn);
+    });
+
+    const racerGrid = document.getElementById('racer-grid');
+    racerGrid.innerHTML = '';
+    RACERS.forEach((r, idx) => {
+        const btn = document.createElement('button');
+        btn.className = `p-2 rounded-xl border text-center transition cursor-pointer ${idx === selectedRacerIndex ? 'card-active border-cyan-400' : 'border-slate-700/80 bg-slate-900/60 hover:border-slate-500'}`;
+        btn.innerHTML = `
+            <div class="font-display text-[10px] text-cyan-400 font-bold">${r.code}</div>
+            <div class="font-display text-[11px] font-bold text-white truncate">${r.name}</div>
+        `;
+        btn.onclick = () => selectRacer(idx);
+        racerGrid.appendChild(btn);
+    });
+
+    updateLobbyMetadata();
+}
+
+function selectWorld(idx) {
+    selectedWorldIndex = idx;
+    audio.playAlienChirp(280 + idx * 45);
+    buildWorld(idx);
+    buildLobbyUI();
+}
+
+function selectRacer(idx) {
+    selectedRacerIndex = idx;
+    audio.playAlienChirp(RACERS[idx].voiceFreq);
+    buildShowcaseCraft();
+    buildLobbyUI();
+}
+
+function updateLobbyMetadata() {
+    const r = RACERS[selectedRacerIndex];
+    const w = WORLDS[selectedWorldIndex];
+    document.getElementById('selected-racer-title').textContent = `${r.code} ${r.name}`;
+    document.getElementById('selected-craft-title').textContent = r.craft;
+    document.getElementById('world-biome-preview').textContent = w.summary;
+    document.getElementById('racer-stats-bar').innerHTML = `
+        <span>SPD <strong class="text-cyan-300">${r.speedStat}</strong></span>
+        <span>ACC <strong class="text-emerald-300">${r.accelStat}</strong></span>
+        <span>HND <strong class="text-amber-300">${r.handleStat}</strong></span>
+    `;
+}
+
+function buildShowcaseCraft() {
+    if (showcaseGroup) scene.remove(showcaseGroup);
+    showcaseVisual = createAlienRacerMesh(RACERS[selectedRacerIndex]);
+    showcaseGroup = showcaseVisual.root;
+    const startPt = routeCurve.getPointAt(0.015);
+    showcaseGroup.position.copy(startPt).add(new THREE.Vector3(0, 1.2, 0));
+    scene.add(showcaseGroup);
+}
+
+// ============================================================================
+// 10. RACE INITIALIZATION & PHYSICS SIMULATION (7 RACERS, 0% -> 100%)
+// ============================================================================
+function startRace() {
+    audio.init();
+    audio.playAlienChirp(RACERS[selectedRacerIndex].voiceFreq);
+
+    if (showcaseGroup) {
+        scene.remove(showcaseGroup);
+        showcaseGroup = null;
+    }
+
+    // Clear previous racers
+    racersState.forEach(r => scene.remove(r.mesh));
+    activeHazards.forEach(h => scene.remove(h.mesh));
+    racersState = [];
+    activeHazards = [];
+
+    // Re-enable all item boxes
+    itemBoxes.forEach(b => { b.active = true; b.mesh.visible = true; b.cooldown = 0; });
+
+    document.getElementById('lobby-screen').classList.add('hidden');
+    document.getElementById('finish-screen').classList.add('hidden');
+    document.getElementById('race-hud').classList.remove('hidden');
+
+    // Spawn all 7 Alien Racers on starting grid (u = 0.005 .. 0.014)
+    const startTan = routeCurve.getTangentAt(0.01).normalize();
+    const startHeading = Math.atan2(startTan.x, startTan.z);
+    const startRight = new THREE.Vector3().crossVectors(startTan, new THREE.Vector3(0, 1, 0)).normalize();
+
+    // Put player at index 0, followed by the other 6 alien species
+    const orderedConfigs = [
+        { cfg: RACERS[selectedRacerIndex], isPlayer: true },
+        ...RACERS.filter((_, idx) => idx !== selectedRacerIndex).map(cfg => ({ cfg, isPlayer: false }))
+    ];
+
+    orderedConfigs.forEach((entry, gridIdx) => {
+        const visual = createAlienRacerMesh(entry.cfg);
+        const uStart = 0.006 + (6 - gridIdx) * 0.0012;
+        const laneOffset = ((gridIdx % 3) - 1) * 6.5;
+        const basePos = routeCurve.getPointAt(uStart).addScaledVector(startRight, laneOffset);
+
+        visual.root.position.copy(basePos);
+        visual.root.rotation.y = startHeading;
+        scene.add(visual.root);
+
+        const stateObj = {
+            ...entry.cfg,
+            isPlayer: entry.isPlayer,
+            mesh: visual.root,
+            visual,
+            position: basePos.clone(),
+            heading: startHeading,
+            speed: 0,
+            steerInput: 0,
+            driftDir: 0,
+            driftCharge: 0,
+            boostTimer: 0,
+            shieldTimer: 0,
+            shieldMesh: null,
+            beamTimer: 0,
+            beamMesh: null,
+            spinTimer: 0,
+            item: null,
+            progressU: uStart,
+            finished: false,
+            finishTime: 0,
+            aiLane: laneOffset,
+            aiTimer: Math.random() * 2
+        };
+
+        racersState.push(stateObj);
+        if (entry.isPlayer) playerRacer = stateObj;
+    });
+
+    raceElapsed = 0;
+    gameState = 'COUNTDOWN';
+
+    // 3-2-1-GO Countdown
+    const cdEl = document.getElementById('hud-countdown');
+    ['3', '2', '1', 'GO!'].forEach((label, step) => {
+        setTimeout(() => {
+            cdEl.textContent = label;
+            if (label === 'GO!') {
+                audio.playCountdown(true);
+                gameState = 'RACING';
+                raceStartTimestamp = performance.now();
+                setTimeout(() => { cdEl.textContent = ''; }, 850);
+            } else {
+                audio.playCountdown(false);
+            }
+        }, step * 950);
+    });
+}
+
+function updateRaceSimulation(dt) {
+    const nowSec = performance.now() * 0.001;
+
+    // Rotate item boxes
+    itemBoxes.forEach(box => {
+        if (box.active) {
+            box.mesh.rotation.y += dt * 2.4;
+            box.mesh.rotation.x += dt * 1.3;
+        } else {
+            box.cooldown -= dt;
+            if (box.cooldown <= 0) {
+                box.active = true;
+                box.mesh.visible = true;
+            }
+        }
+    });
+
+    // Read Meta Quest 3 Touch Plus Controllers if in WebXR
+    const xrInputs = readMetaQuest3Controllers();
+
+    racersState.forEach(r => {
+        // Hover idle bobbing + Character-specific quirky animations
+        r.visual.craftGroup.position.y = Math.sin(nowSec * 6 + r.voiceFreq) * 0.08;
+        updateQuirkyAlienAnimations(r.visual, nowSec + r.voiceFreq * 0.01);
+
+        // Shield visual & timer update
+        if (r.shieldTimer > 0) {
+            r.shieldTimer -= dt;
+            if (r.shieldMesh) {
+                r.shieldMesh.rotation.y += dt * 3;
+                r.shieldMesh.rotation.z += dt * 1.5;
+            }
+            if (r.shieldTimer <= 0 && r.shieldMesh) {
+                r.mesh.remove(r.shieldMesh);
+                r.shieldMesh = null;
+            }
+        }
+
+        // UFO Tractor Beam visual & timer update
+        if (r.beamTimer > 0) {
+            r.beamTimer -= dt;
+            if (r.beamMesh) {
+                r.beamMesh.rotation.y += dt * 4;
+            }
+            if (r.beamTimer <= 0 && r.beamMesh) {
+                r.mesh.remove(r.beamMesh);
+                r.beamMesh = null;
+            }
+        }
+
+        if (r.spinTimer > 0) {
+            r.spinTimer -= dt;
+            r.speed *= 0.92;
+            r.mesh.rotation.y += dt * 13;
+            r.position.x += Math.sin(r.heading) * r.speed * dt;
+            r.position.z += Math.cos(r.heading) * r.speed * dt;
+            snapRacerToTerrain(r);
+            return;
+        }
+
+        let topSpeed = r.maxSpeed;
+        if (r.beamTimer > 0) {
+            topSpeed *= 0.62;
+        }
+        if (r.boostTimer > 0) {
+            r.boostTimer -= dt;
+            topSpeed *= 1.36;
+            if (Math.random() < 0.65) spawnSpark(r.position, 0x38bdf8);
+        }
+
+        if (gameState !== 'RACING') return;
+
+        let throttle = 0;
+        let steer = 0;
+        let wantDrift = false;
+
+        if (r.isPlayer && !r.finished) {
+            // Merge Keyboard/Touch + Meta Quest 3 Touch Plus Inputs
+            if (input.forward || xrInputs.gas > 0.1) throttle = Math.max(input.forward ? 1 : 0, xrInputs.gas);
+            if (input.backward || xrInputs.brake > 0.1) throttle -= Math.max(input.backward ? 0.75 : 0, xrInputs.brake * 0.75);
+
+            if (input.left) steer += 1;
+            if (input.right) steer -= 1;
+            if (Math.abs(xrInputs.steer) > 0.08) steer = -xrInputs.steer;
+
+            wantDrift = (input.drift || xrInputs.drift) && Math.abs(steer) > 0.12 && r.speed > 36;
+
+            if (xrInputs.useItem && r.item) triggerUseItem();
+            if (xrInputs.resetCamera && vrResetCooldown <= 0) {
+                vrResetCooldown = 0.6;
+                showToast('VR VIEW RECENTERED');
+            }
+        } else {
+            // Competitive AI with Rubber-Banding
+            const playerDistDiff = playerRacer ? (playerRacer.progressU - r.progressU) : 0;
+            const rubberBand = THREE.MathUtils.clamp(1.0 + playerDistDiff * 1.4, 0.92, 1.12);
+            topSpeed *= rubberBand;
+            throttle = 0.96;
+
+            r.aiTimer -= dt;
+            if (r.aiTimer <= 0) {
+                r.aiTimer = 1.4 + Math.random() * 2.2;
+                r.aiLane = (Math.random() - 0.5) * (ROAD_WIDTH * 0.62);
+            }
+
+            const targetU = Math.min(0.999, r.progressU + 0.014);
+            const targetPt = routeCurve.getPointAt(targetU);
+            const tan = routeCurve.getTangentAt(targetU).normalize();
+            const right = new THREE.Vector3().crossVectors(tan, new THREE.Vector3(0, 1, 0)).normalize();
+            targetPt.addScaledVector(right, r.aiLane);
+
+            const desiredAngle = Math.atan2(targetPt.x - r.position.x, targetPt.z - r.position.z);
+            let diff = desiredAngle - r.heading;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            steer = THREE.MathUtils.clamp(diff * 2.8, -1, 1);
+
+            if (r.item && Math.random() < 0.018) executeItem(r);
+        }
+
+        r.steerInput = steer;
+
+        // Acceleration & Braking
+        const accelPower = r.boostTimer > 0 ? r.accel * 1.9 : r.accel;
+        if (throttle > 0) r.speed += throttle * accelPower * dt;
+        else if (throttle < 0) r.speed += throttle * 52 * dt;
+        else r.speed *= (1 - 1.35 * dt);
+
+        r.speed = THREE.MathUtils.clamp(r.speed, -24, topSpeed);
+
+        // Drift & Mini-Turbo
+        if (wantDrift) {
+            if (r.driftDir === 0) r.driftDir = Math.sign(steer);
+            r.driftCharge += dt;
+            r.heading += r.handling * (r.driftDir * 0.78 + steer * 0.42) * dt;
+            if (r.driftCharge > 0.5 && Math.random() < 0.6) {
+                spawnSpark(r.position, r.driftCharge > 1.3 ? 0xf59e0b : 0x38bdf8);
+            }
+        } else {
+            if (r.driftCharge > 1.05) {
+                r.boostTimer = Math.max(r.boostTimer, 1.25);
+                if (r.isPlayer) {
+                    audio.playBoost();
+                    showToast('DRIFT MINI-TURBO!');
+                }
+            }
+            r.driftDir = 0;
+            r.driftCharge = 0;
+            const speedFactor = Math.min(Math.abs(r.speed) / 28, 1.0);
+            const revSign = r.speed >= -0.1 ? 1 : -1;
+            r.heading += steer * r.handling * speedFactor * revSign * dt;
+        }
+
+        // Advance position
+        r.position.x += Math.sin(r.heading) * r.speed * dt;
+        r.position.z += Math.cos(r.heading) * r.speed * dt;
+
+        snapRacerToTerrain(r);
+
+        // Item box pickup
+        itemBoxes.forEach(box => {
+            if (box.active && r.position.distanceTo(box.position) < 3.2) {
+                box.active = false;
+                box.mesh.visible = false;
+                box.cooldown = 5.0;
+                if (!r.item) {
+                    r.item = ITEMS[Math.floor(Math.random() * ITEMS.length)];
+                    if (r.isPlayer) {
+                        audio.playItemGet();
+                        document.getElementById('hud-item-icon').textContent = r.item.icon;
+                        document.getElementById('hud-item-label').textContent = r.item.label;
+                    }
+                }
+            }
+        });
+
+        // Boost pad pickup
+        boostPads.forEach(pad => {
+            if (r.position.distanceTo(pad.position) < pad.radius) {
+                if (r.isPlayer && r.boostTimer < 0.6) audio.playBoost();
+                r.boostTimer = Math.max(r.boostTimer, 1.5);
+            }
+        });
+    });
+
+    // Update Active Projectiles & Mines
+    for (let i = activeHazards.length - 1; i >= 0; i--) {
+        const h = activeHazards[i];
+        h.life -= dt;
+        if (h.grace > 0) h.grace -= dt;
+
+        if (h.type === 'HOMING_ORB') {
+            h.mesh.rotation.y += dt * 8;
+            if (h.target && !h.target.finished) {
+                const toT = new THREE.Vector3().subVectors(h.target.position, h.position);
+                const tAngle = Math.atan2(toT.x, toT.z);
+                let diff = tAngle - h.heading;
+                while (diff > Math.PI) diff -= Math.PI * 2;
+                while (diff < -Math.PI) diff += Math.PI * 2;
+                h.heading += THREE.MathUtils.clamp(diff, -3.6 * dt, 3.6 * dt);
+            }
+            h.position.x += Math.sin(h.heading) * h.speed * dt;
+            h.position.z += Math.cos(h.heading) * h.speed * dt;
+            const curvePt = routeCurve.getPointAt(THREE.MathUtils.clamp(h.owner.progressU + 0.01, 0, 0.999));
+            h.position.y = THREE.MathUtils.lerp(h.position.y, curvePt.y + 1.1, dt * 8);
+            h.mesh.position.copy(h.position);
+        } else {
+            h.mesh.rotation.y += dt * 3;
+        }
+
+        let hit = false;
+        for (const r of racersState) {
+            if (r === h.owner && (h.type === 'HOMING_ORB' || h.grace > 0)) continue;
+            if (r.position.distanceTo(h.position) < 2.8) {
+                if (r.shieldTimer > 0) {
+                    // Shield blocks and destroys hazard!
+                    hit = true;
+                    if (r.isPlayer) {
+                        audio.playBoost();
+                        showToast('SHIELD DEFLECTED ATTACK!');
+                    }
+                    break;
+                }
+                r.spinTimer = 1.25;
+                hit = true;
+                if (r.isPlayer) {
+                    audio.playSpin();
+                    const flash = document.getElementById('hit-flash');
+                    flash.style.opacity = '1';
+                    setTimeout(() => { flash.style.opacity = '0'; }, 240);
+                    showToast(h.type === 'COSMIC_BANANA' ? 'SLIPPED ON COSMIC BANANA!' : 'GRAVITY DISRUPTION!');
+                }
+                break;
+            }
+        }
+
+        if (hit || h.life <= 0) {
+            scene.remove(h.mesh);
+            activeHazards.splice(i, 1);
+        }
+    }
+
+    // Update Drift/Boost Sparks
+    for (let i = sparkParticles.length - 1; i >= 0; i--) {
+        const sp = sparkParticles[i];
+        sp.life -= dt;
+        sp.mesh.position.y += dt * 2.2;
+        sp.mesh.scale.multiplyScalar(0.92);
+        if (sp.life <= 0) {
+            scene.remove(sp.mesh);
+            sparkParticles.splice(i, 1);
+        }
+    }
+}
+
+function snapRacerToTerrain(r) {
+    // Local search along one-way routeCurve (0.0 -> 1.0)
+    let bestU = r.progressU;
+    let bestDistSq = Infinity;
+    for (let step = -25; step <= 25; step++) {
+        const testU = THREE.MathUtils.clamp(r.progressU + step * 0.0006, 0, 1);
+        const pt = routeCurve.getPointAt(testU);
+        const dSq = Math.pow(r.position.x - pt.x, 2) + Math.pow(r.position.z - pt.z, 2);
+        if (dSq < bestDistSq) {
+            bestDistSq = dSq;
+            bestU = testU;
+        }
+    }
+
+    r.progressU = bestU;
+    const roadPt = routeCurve.getPointAt(bestU);
+    const roadTan = routeCurve.getTangentAt(bestU).normalize();
+
+    // Smooth vertical elevation follow
+    r.position.y = roadPt.y;
+
+    // Keep within canyon road boundaries
+    const horizDist = Math.hypot(r.position.x - roadPt.x, r.position.z - roadPt.z);
+    const maxOffset = ROAD_WIDTH * 0.5 + 1.8;
+    if (horizDist > maxOffset) {
+        const pull = new THREE.Vector3(roadPt.x - r.position.x, 0, roadPt.z - r.position.z).normalize();
+        r.position.addScaledVector(pull, horizDist - maxOffset);
+        r.speed *= 0.95;
+    }
+
+    // Orient mesh with slope pitch & drift bank
+    const slopePitch = -Math.asin(THREE.MathUtils.clamp(roadTan.y, -0.5, 0.5));
+    r.mesh.position.copy(r.position);
+    r.mesh.rotation.order = 'YXZ';
+    r.mesh.rotation.y = r.heading + r.driftDir * 0.22;
+    r.mesh.rotation.x = slopePitch;
+    r.mesh.rotation.z = -r.steerInput * 0.16;
+
+    // Check Summit Finish (progressU >= 0.985)
+    if (bestU >= 0.985 && !r.finished && gameState === 'RACING') {
+        r.finished = true;
+        r.finishTime = raceElapsed;
+        if (r.isPlayer) completePlayerExpedition();
+    }
+}
+
+function triggerUseItem() {
+    if (gameState !== 'RACING' || !playerRacer || !playerRacer.item) return;
+    executeItem(playerRacer);
+}
+
+function executeItem(r) {
+    if (!r.item) return;
+    const type = r.item.id;
+    r.item = null;
+    if (r.isPlayer) {
+        document.getElementById('hud-item-icon').textContent = '';
+        document.getElementById('hud-item-label').textContent = '';
+    }
+
+    if (type === 'PLASMA_BOOST') {
+        r.boostTimer = 2.4;
+        if (r.isPlayer) {
+            audio.playBoost();
+            showToast('PLASMA SURGE ENGAGED!');
+        }
+    } else if (type === 'HOMING_ORB') {
+        if (r.isPlayer) {
+            audio.playShoot();
+            showToast('HOMING ORB LAUNCHED!');
+        }
+        const fwd = new THREE.Vector3(Math.sin(r.heading), 0, Math.cos(r.heading));
+        const pos = r.position.clone().addScaledVector(fwd, 3.8).add(new THREE.Vector3(0, 1.0, 0));
+
+        let target = null;
+        let minGap = Infinity;
+        racersState.forEach(other => {
+            if (other !== r && other.progressU > r.progressU && (other.progressU - r.progressU) < minGap) {
+                minGap = other.progressU - r.progressU;
+                target = other;
+            }
+        });
+
+        const orbMesh = new THREE.Mesh(
+            new THREE.OctahedronGeometry(0.9, 1),
+            new THREE.MeshBasicMaterial({ color: 0xc084fc })
+        );
+        orbMesh.position.copy(pos);
+        scene.add(orbMesh);
+
+        activeHazards.push({
+            type: 'HOMING_ORB', mesh: orbMesh, position: pos,
+            heading: r.heading, speed: 118, owner: r, target, life: 5.5
+        });
+    } else if (type === 'GRAVITY_MINE') {
+        if (r.isPlayer) {
+            audio.playShoot();
+            showToast('GRAVITY MINE DEPLOYED!');
+        }
+        const back = new THREE.Vector3(-Math.sin(r.heading), 0, -Math.cos(r.heading));
+        const pos = r.position.clone().addScaledVector(back, 3.6).add(new THREE.Vector3(0, 0.8, 0));
+        const mineMesh = new THREE.Mesh(
+            new THREE.IcosahedronGeometry(0.85, 0),
+            new THREE.MeshBasicMaterial({ color: 0x38bdf8, wireframe: true })
+        );
+        mineMesh.position.copy(pos);
+        scene.add(mineMesh);
+
+        activeHazards.push({
+            type: 'GRAVITY_MINE', mesh: mineMesh, position: pos,
+            owner: r, grace: 0.45, life: 40
+        });
+    } else if (type === 'QUANTUM_SHIELD') {
+        r.shieldTimer = 6.5;
+        if (!r.shieldMesh) {
+            const sGeo = new THREE.IcosahedronGeometry(2.7, 1);
+            const sMat = new THREE.MeshBasicMaterial({ color: 0x34d399, wireframe: true, transparent: true, opacity: 0.65 });
+            r.shieldMesh = new THREE.Mesh(sGeo, sMat);
+            r.shieldMesh.position.y = 1.3;
+            r.mesh.add(r.shieldMesh);
+        }
+        if (r.isPlayer) {
+            audio.playItemGet();
+            showToast('QUANTUM SHIELD ACTIVE!');
+        }
+    } else if (type === 'GRAVITY_MAGNET') {
+        // Siphon speed from the nearest rival ahead
+        let target = null;
+        let minGap = Infinity;
+        racersState.forEach(other => {
+            if (other !== r && other.progressU > r.progressU && (other.progressU - r.progressU) < minGap) {
+                minGap = other.progressU - r.progressU;
+                target = other;
+            }
+        });
+        r.boostTimer = Math.max(r.boostTimer, 2.0);
+        if (target && target.shieldTimer <= 0) {
+            target.speed *= 0.65;
+            spawnSpark(target.position, 0xf43f5e);
+        }
+        if (r.isPlayer) {
+            audio.playBoost();
+            showToast(target ? `SIPHONED SPEED FROM ${target.name}!` : 'MAGNETIC SURGE!');
+        }
+    } else if (type === 'TRACTOR_BEAM') {
+        // Summon UFO Tractor Beam on the current 1st place leader (or 2nd if user is 1st)
+        const sorted = [...racersState].sort((a, b) => b.progressU - a.progressU);
+        const leader = sorted[0] === r ? sorted[1] : sorted[0];
+        if (leader && leader.shieldTimer <= 0) {
+            leader.beamTimer = 3.2;
+            leader.speed *= 0.7;
+            if (!leader.beamMesh) {
+                const beamGrp = new THREE.Group();
+                const ufo = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 2.4, 0.6, 16), new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.8 }));
+                ufo.position.y = 8.5;
+                const ray = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 2.6, 8.2, 16, 1, true), new THREE.MeshBasicMaterial({ color: 0xa855f7, transparent: true, opacity: 0.35, side: THREE.DoubleSide }));
+                ray.position.y = 4.3;
+                beamGrp.add(ufo, ray);
+                leader.beamMesh = beamGrp;
+                leader.mesh.add(beamGrp);
+            }
+        }
+        if (r.isPlayer) {
+            audio.playShoot();
+            showToast(leader ? `UFO BEAM LOCKED ON ${leader.name}!` : 'UFO BEAM FIRED!');
+        }
+    } else if (type === 'COSMIC_BANANA') {
+        if (r.isPlayer) {
+            audio.playShoot();
+            showToast('COSMIC BANANAS DROPPED!');
+        }
+        const back = new THREE.Vector3(-Math.sin(r.heading), 0, -Math.cos(r.heading));
+        const right = new THREE.Vector3(Math.cos(r.heading), 0, -Math.sin(r.heading));
+        [-2.2, 0, 2.2].forEach((lat, idx) => {
+            const pos = r.position.clone()
+                .addScaledVector(back, 3.8 + idx * 1.4)
+                .addScaledVector(right, lat)
+                .add(new THREE.Vector3(0, 0.65, 0));
+            const bMesh = new THREE.Mesh(
+                new THREE.ConeGeometry(0.65, 1.3, 8),
+                new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xca8a04, emissiveIntensity: 0.4 })
+            );
+            bMesh.position.copy(pos);
+            scene.add(bMesh);
+            activeHazards.push({
+                type: 'COSMIC_BANANA', mesh: bMesh, position: pos,
+                owner: r, grace: 0.5, life: 45
+            });
+        });
+    } else if (type === 'WORMHOLE_WARP') {
+        const nextU = Math.min(0.96, r.progressU + 0.048);
+        const destPt = routeCurve.getPointAt(nextU);
+        const destTan = routeCurve.getTangentAt(nextU).normalize();
+        r.progressU = nextU;
+        r.position.copy(destPt);
+        r.heading = Math.atan2(destTan.x, destTan.z);
+        r.boostTimer = Math.max(r.boostTimer, 1.4);
+        for (let s = 0; s < 12; s++) spawnSpark(r.position, 0xc084fc);
+        if (r.isPlayer) {
+            audio.playBoost();
+            showToast('WORMHOLE SPACE JUMP!');
+        }
+    }
+}
+
+function spawnSpark(pos, hex) {
+    const m = new THREE.Mesh(
+        new THREE.SphereGeometry(0.24, 6, 6),
+        new THREE.MeshBasicMaterial({ color: hex })
+    );
+    m.position.set(pos.x + (Math.random() - 0.5) * 1.4, pos.y + 0.5, pos.z + (Math.random() - 0.5) * 1.4);
+    scene.add(m);
+    sparkParticles.push({ mesh: m, life: 0.35 });
+}
+
+// ============================================================================
+// 11. META QUEST 3 TOUCH PLUS CONTROLLER READER & WEBXR SESSION
+// ============================================================================
+let lastXrInput = { gas: 0, brake: 0, steer: 0, drift: false, useItem: false, resetCamera: false, anyTriggerPressed: false };
+let xrPrevAnyTrigger = false;
+
+function readMetaQuest3Controllers() {
+    const res = { gas: 0, brake: 0, steer: 0, drift: false, useItem: false, resetCamera: false, anyTriggerPressed: false };
+    const session = renderer.xr.getSession();
+    if (!session) {
+        lastXrInput = res;
+        return res;
+    }
+
+    const frame = renderer.xr.getFrame ? renderer.xr.getFrame() : null;
+    const refSpace = renderer.xr.getReferenceSpace ? renderer.xr.getReferenceSpace() : null;
+
+    for (let i = 0; i < session.inputSources.length; i++) {
+        const source = session.inputSources[i];
+        if (!source.gamepad) continue;
+        const gp = source.gamepad;
+
+        // Buttons: [0]=Trigger, [1]=Grip/Squeeze, [3]=ThumbstickClick, [4]=A/X, [5]=B/Y
+        const triggerVal = gp.buttons[0] ? gp.buttons[0].value : 0;
+        const gripVal = gp.buttons[1] ? gp.buttons[1].value : 0;
+        const gripPressed = (gp.buttons[1] && gp.buttons[1].pressed) || gripVal > 0.5;
+        const primaryPressed = gp.buttons[4] ? gp.buttons[4].pressed : false;
+        const secondaryPressed = gp.buttons[5] ? gp.buttons[5].pressed : false;
+
+        if (triggerVal > 0.5 || primaryPressed) {
+            res.anyTriggerPressed = true;
+        }
+
+        // Thumbstick X: check both axes[2] (standard xr-standard) and axes[0] (fallback)
+        let stickX = 0;
+        if (gp.axes.length >= 3 && Math.abs(gp.axes[2]) > 0.1) stickX = gp.axes[2];
+        else if (gp.axes.length >= 1 && Math.abs(gp.axes[0]) > 0.1) stickX = gp.axes[0];
+
+        // Also support physical controller tilt (roll) as intuitive steering wheel fallback
+        let tiltSteer = 0;
+        if (frame && refSpace && source.gripSpace) {
+            const pose = frame.getPose(source.gripSpace, refSpace);
+            if (pose) {
+                const q = pose.transform.orientation;
+                const euler = new THREE.Euler().setFromQuaternion(new THREE.Quaternion(q.x, q.y, q.z, q.w), 'YXZ');
+                if (Math.abs(euler.z) > 0.22) {
+                    tiltSteer = THREE.MathUtils.clamp(-euler.z * 1.1, -1, 1);
+                }
+            }
+        }
+
+        const combinedSteer = Math.abs(stickX) > 0.1 ? stickX : tiltSteer;
+
+        if (source.handedness === 'right') {
+            res.gas = Math.max(res.gas, triggerVal, primaryPressed ? 1.0 : 0);
+            if (gripPressed) res.drift = true;
+            if (secondaryPressed) res.resetCamera = true;
+            if (Math.abs(combinedSteer) > Math.abs(res.steer)) res.steer = combinedSteer;
+        } else if (source.handedness === 'left') {
+            res.brake = Math.max(res.brake, triggerVal);
+            if (gripPressed || primaryPressed) res.useItem = true;
+            if (secondaryPressed) res.resetCamera = true;
+            if (Math.abs(combinedSteer) > Math.abs(res.steer)) res.steer = combinedSteer;
+        } else {
+            // Single controller / unknown handedness fallback
+            res.gas = Math.max(res.gas, triggerVal, primaryPressed ? 1.0 : 0);
+            if (Math.abs(combinedSteer) > Math.abs(res.steer)) res.steer = combinedSteer;
+            if (gripPressed) res.useItem = true;
+        }
+    }
+
+    // In VR Lobby or VR Finish screen, pressing Trigger or A/X starts/restarts race immediately!
+    if (res.anyTriggerPressed && !xrPrevAnyTrigger) {
+        if (gameState === 'LOBBY' || gameState === 'FINISHED') {
+            startRace();
+        }
+    }
+    xrPrevAnyTrigger = res.anyTriggerPressed;
+
+    lastXrInput = res;
+    return res;
+}
+
+function enterVRSession() {
+    audio.init();
+    if (!navigator.xr) {
+        showToast('WebXR not detected — switched to Cockpit View');
+        isCockpitView = true;
+        updateCameraButtons();
+        return;
+    }
+    navigator.xr.requestSession('immersive-vr', {
+        optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking']
+    }).then(session => {
+        renderer.xr.setSession(session);
+        isCockpitView = true;
+        updateCameraButtons();
+        // Automatically launch race when entering VR from the Lobby so user isn't stuck on 2D UI
+        if (gameState === 'LOBBY') {
+            startRace();
+        }
+    }).catch(() => {
+        isCockpitView = true;
+        updateCameraButtons();
+        showToast('Meta Quest 3 not paired — Cockpit Mode active');
+    });
+}
+
+// ============================================================================
+// 12. CAMERA, ATMOSPHERE & HUD SYNCHRONIZATION
+// ============================================================================
+function updateCameraAndAtmosphere(dt) {
+    if (vrResetCooldown > 0) vrResetCooldown -= dt;
+
+    // Lobby Scenic Preview Camera orbiting the selected Alien Craft
+    if (gameState === 'LOBBY') {
+        if (showcaseGroup) {
+            showcaseGroup.rotation.y += dt * 0.55;
+            if (showcaseVisual) updateQuirkyAlienAnimations(showcaseVisual, performance.now() * 0.001);
+            const pt = showcaseGroup.position;
+            const ang = performance.now() * 0.00025;
+            vrDolly.position.set(0, 0, 0);
+            camera.position.set(pt.x + Math.sin(ang) * 7.2, pt.y + 2.6, pt.z + Math.cos(ang) * 7.2);
+            camera.lookAt(pt.x, pt.y + 1.1, pt.z);
+        }
+        updateAtmosphereForProgress(0);
+        return;
+    }
+
+    if (!playerRacer) return;
+
+    // Evolve Biome Atmosphere smoothly from 0% to 100%
+    updateAtmosphereForProgress(playerRacer.progressU);
+
+    // Move Directional Sunlight & Glow Sprite along with player
+    dirLight.position.set(playerRacer.position.x + 160, playerRacer.position.y + 280, playerRacer.position.z - 220);
+    dirLight.target.position.copy(playerRacer.position);
+    dirLight.target.updateMatrixWorld();
+    sunGlowSprite.position.set(playerRacer.position.x + 280, playerRacer.position.y + 340, playerRacer.position.z - 680);
+
+    // Move Weather Particles around player
+    if (envParticles) {
+        envParticles.position.set(playerRacer.position.x, playerRacer.position.y, playerRacer.position.z - 35);
+        const posAttr = envParticles.geometry.attributes.position;
+        for (let i = 0; i < envParticleVel.length; i++) {
+            let py = posAttr.getY(i) + envParticleVel[i].vy * dt * 3.5;
+            if (py < -5) py = 42;
+            posAttr.setY(i, py);
+        }
+        posAttr.needsUpdate = true;
+    }
+
+    // Dynamic Speed FOV Warp
+    const speedRatio = Math.max(0, playerRacer.speed) / playerRacer.maxSpeed;
+    const targetFov = (isCockpitView ? 78 : 68) + speedRatio * 18 + (playerRacer.boostTimer > 0 ? 12 : 0);
+    if (!renderer.xr.isPresenting) {
+        camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, dt * 6);
+        camera.updateProjectionMatrix();
+    }
+
+    if (playerRacer.boostTimer > 0 || speedRatio > 0.96) {
+        document.body.classList.add('boosting');
+    } else {
+        document.body.classList.remove('boosting');
+    }
+
+    const heading = playerRacer.mesh.rotation.y;
+    const fwd = new THREE.Vector3(Math.sin(heading), 0, Math.cos(heading));
+
+    if (renderer.xr.isPresenting) {
+        // Position VR Dolly right in the Alien Pilot's Cockpit Seat
+        playerRacer.visual.pilotGroup.visible = false;
+        vrDolly.position.copy(playerRacer.position).add(new THREE.Vector3(0, 0.35, 0)).addScaledVector(fwd, 0.15);
+        vrDolly.rotation.y = heading + Math.PI;
+    } else if (isCockpitView) {
+        playerRacer.visual.pilotGroup.visible = false;
+        vrDolly.position.copy(playerRacer.position).add(new THREE.Vector3(0, 0.35, 0)).addScaledVector(fwd, 0.15);
+        vrDolly.rotation.y = heading + Math.PI;
+        camera.position.set(0, 1.38, -0.35);
+        camera.rotation.set(-0.06, 0, 0);
+    } else {
+        playerRacer.visual.pilotGroup.visible = true;
+        vrDolly.position.set(0, 0, 0);
+        vrDolly.rotation.set(0, 0, 0);
+
+        const chaseDist = 8.4 + (playerRacer.boostTimer > 0 ? 1.2 : 0);
+        const desiredCam = playerRacer.position.clone()
+            .addScaledVector(fwd, -chaseDist)
+            .add(new THREE.Vector3(0, 3.6, 0));
+        camera.position.lerp(desiredCam, Math.min(1, dt * 11));
+        const lookPt = playerRacer.position.clone().addScaledVector(fwd, 8).add(new THREE.Vector3(0, 1.5, 0));
+        camera.lookAt(lookPt);
+    }
+}
+
+function updateHUD() {
+    if (gameState !== 'RACING' && gameState !== 'COUNTDOWN') return;
+
+    const sorted = [...racersState].sort((a, b) => b.progressU - a.progressU);
+    const rank = sorted.findIndex(r => r.isPlayer) + 1;
+    const ordinals = ['ST', 'ND', 'RD', 'TH', 'TH', 'TH', 'TH'];
+
+    document.getElementById('hud-rank').textContent = rank;
+    document.getElementById('hud-rank-ord').textContent = ordinals[rank - 1] || 'TH';
+
+    const pct = Math.min(100, Math.round((playerRacer.progressU / 0.985) * 100));
+    document.getElementById('hud-progress-pct').textContent = `${pct}%`;
+    document.getElementById('hud-progress-fill').style.width = `${pct}%`;
+
+    const kmh = Math.round(Math.abs(playerRacer.speed) * 3.1);
+    document.getElementById('hud-speed').textContent = kmh;
+    document.getElementById('hud-speed-bar').style.width = `${Math.min(100, (kmh / 320) * 100)}%`;
+
+    if (gameState === 'RACING') {
+        raceElapsed = (performance.now() - raceStartTimestamp) / 1000;
+    }
+    document.getElementById('hud-timer').textContent = formatTime(raceElapsed);
+
+    audio.updateEngine(playerRacer.speed / playerRacer.maxSpeed, playerRacer.boostTimer > 0, playerRacer.driftDir !== 0, gameState === 'RACING');
+    updateVRCockpitHUD(rank, pct, kmh, playerRacer.item, playerRacer.steerInput);
+}
+
+function completePlayerExpedition() {
+    audio.playFinish();
+    showToast('EXPEDITION COMPLETE!');
+
+    setTimeout(() => {
+        gameState = 'FINISHED';
+        audio.updateEngine(0, false, false, false);
+        document.body.classList.remove('boosting');
+        document.getElementById('race-hud').classList.add('hidden');
+        document.getElementById('finish-screen').classList.remove('hidden');
+
+        const sorted = [...racersState].sort((a, b) => b.progressU - a.progressU);
+        const rank = sorted.findIndex(r => r.isPlayer) + 1;
+        const ordinals = ['ST', 'ND', 'RD', 'TH', 'TH', 'TH', 'TH'];
+
+        document.getElementById('finish-world-name').textContent = WORLDS[selectedWorldIndex].shortName;
+        document.getElementById('finish-rank').textContent = `${rank}${ordinals[rank - 1]}`;
+        document.getElementById('finish-time').textContent = formatTime(playerRacer.finishTime);
+
+        const listEl = document.getElementById('finish-standings');
+        listEl.innerHTML = '';
+        sorted.forEach((r, idx) => {
+            const row = document.createElement('div');
+            row.className = `flex justify-between items-center px-3.5 py-2 rounded-xl text-xs sm:text-sm ${r.isPlayer ? 'bg-cyan-500/25 border border-cyan-400 font-bold text-white' : 'bg-slate-900/70 text-slate-300'}`;
+            row.innerHTML = `
+                <div><span class="font-display text-cyan-400 mr-2">#${idx + 1}</span>${r.name} <span class="text-slate-400 text-xs">(${r.craft})</span></div>
+                <div class="font-display text-xs">${r.finished ? formatTime(r.finishTime) : Math.round(r.progressU * 100) + '%'}</div>
+            `;
+            listEl.appendChild(row);
+        });
+    }, 1200);
+}
+
+function returnToLobby() {
+    gameState = 'LOBBY';
+    racersState.forEach(r => scene.remove(r.mesh));
+    activeHazards.forEach(h => scene.remove(h.mesh));
+    racersState = [];
+    activeHazards = [];
+    document.getElementById('finish-screen').classList.add('hidden');
+    document.getElementById('race-hud').classList.add('hidden');
+    document.getElementById('lobby-screen').classList.remove('hidden');
+    buildShowcaseCraft();
+}
+
+// ============================================================================
+// 13. CONTROLS & UTILITY HELPERS
+// ============================================================================
+function toggleCameraView() {
+    isCockpitView = !isCockpitView;
+    updateCameraButtons();
+}
+
+function toggleItemGuideModal() {
+    const modal = document.getElementById('item-guide-modal');
+    if (modal) modal.classList.toggle('hidden');
+}
+
+function updateCameraButtons() {
+    const lobbyLbl = document.getElementById('lobby-view-label');
+    const hudBtn = document.getElementById('hud-cam-btn');
+    if (lobbyLbl) lobbyLbl.textContent = isCockpitView ? 'VR Cockpit' : 'Cinematic Chase';
+    if (hudBtn) hudBtn.textContent = isCockpitView ? 'CHASE' : 'COCKPIT';
+}
+
+function setupControls() {
+    window.addEventListener('keydown', e => {
+        if (e.code === 'ArrowUp' || e.code === 'KeyW') input.forward = true;
+        if (e.code === 'ArrowDown' || e.code === 'KeyS') input.backward = true;
+        if (e.code === 'ArrowLeft' || e.code === 'KeyA') input.left = true;
+        if (e.code === 'ArrowRight' || e.code === 'KeyD') input.right = true;
+        if (e.code === 'Space') { e.preventDefault(); input.drift = true; }
+        if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyE') triggerUseItem();
+        if (e.code === 'KeyC') toggleCameraView();
+    });
+
+    window.addEventListener('keyup', e => {
+        if (e.code === 'ArrowUp' || e.code === 'KeyW') input.forward = false;
+        if (e.code === 'ArrowDown' || e.code === 'KeyS') input.backward = false;
+        if (e.code === 'ArrowLeft' || e.code === 'KeyA') input.left = false;
+        if (e.code === 'ArrowRight' || e.code === 'KeyD') input.right = false;
+        if (e.code === 'Space') input.drift = false;
+    });
+
+    // Touch bindings
+    const bindTouch = (id, key) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const on = e => { e.preventDefault(); input[key] = true; };
+        const off = e => { e.preventDefault(); input[key] = false; };
+        el.addEventListener('touchstart', on, { passive: false });
+        el.addEventListener('touchend', off, { passive: false });
+        el.addEventListener('mousedown', on);
+        el.addEventListener('mouseup', off);
+    };
+    bindTouch('m-left', 'left');
+    bindTouch('m-right', 'right');
+    bindTouch('m-gas', 'forward');
+    bindTouch('m-brake', 'backward');
+    bindTouch('m-drift', 'drift');
+    const mItem = document.getElementById('m-item');
+    if (mItem) mItem.addEventListener('click', triggerUseItem);
+}
+
+let toastTimer = null;
+function showToast(msg) {
+    const el = document.getElementById('hud-toast');
+    if (!el) return;
+    el.textContent = msg;
+    el.style.opacity = '1';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.style.opacity = '0'; }, 1700);
+}
+
+function formatTime(sec) {
+    const m = Math.floor(sec / 60);
+    const s = Math.floor(sec % 60);
+    const cs = Math.floor((sec % 1) * 100);
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
+}
+
+function onResize() {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+}
+
+function animate() {
+    renderer.setAnimationLoop(() => {
+        const now = performance.now();
+        const dt = Math.min((now - lastTime) / 1000, 0.05);
+        lastTime = now;
+
+        updateRaceSimulation(dt);
+        updateCameraAndAtmosphere(dt);
+        updateHUD();
+
+        renderer.render(scene, camera);
+    });
+}
+
+window.onload = function () {
+    initEngine();
+    animate();
+};
+</script>
+</body>
+</html>
