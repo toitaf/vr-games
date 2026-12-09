@@ -1,0 +1,2664 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>NEBULA ZERO | 3D SF VR Exploration Adventure (Balanced Exploration Edition)</title>
+  <style>
+    :root {
+      --cyan: #00f3ff;
+      --purple: #b829ff;
+      --red: #ff2a55;
+      --green: #00ff88;
+      --amber: #ffaa00;
+      --bg-dark: rgba(6, 10, 22, 0.9);
+      --border-glow: 0 0 12px rgba(0, 243, 255, 0.5);
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      margin: 0;
+      padding: 0;
+    }
+
+    body, html {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #02040a;
+      font-family: 'Segoe UI', 'Hiragino Kaku Gothic ProN', 'Meiryo', sans-serif;
+      color: #e6f7ff;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+    }
+
+    .crt-overlay {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 2;
+      background:
+        radial-gradient(circle at center, transparent 58%, rgba(0, 0, 0, 0.78) 100%),
+        repeating-linear-gradient(0deg, rgba(0, 243, 255, 0.02) 0px, rgba(0, 243, 255, 0.02) 1px, transparent 1px, transparent 3px);
+    }
+
+    .screen {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at center, rgba(12, 20, 45, 0.95), rgba(2, 4, 12, 0.99));
+      padding: 20px;
+      text-align: center;
+      overflow-y: auto;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    .title-logo {
+      font-size: clamp(2.4rem, 6vw, 5rem);
+      font-weight: 900;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      background: linear-gradient(90deg, var(--cyan), #ffffff, var(--purple));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      filter: drop-shadow(0 0 22px rgba(0, 243, 255, 0.6));
+      margin-bottom: 8px;
+    }
+
+    .subtitle {
+      font-size: clamp(0.85rem, 1.8vw, 1.1rem);
+      letter-spacing: 0.3em;
+      color: var(--cyan);
+      margin-bottom: 24px;
+      text-transform: uppercase;
+    }
+
+    .story-box {
+      max-width: 720px;
+      background: rgba(0, 243, 255, 0.06);
+      border: 1px solid rgba(0, 243, 255, 0.35);
+      border-left: 4px solid var(--cyan);
+      padding: 18px 22px;
+      border-radius: 6px;
+      margin-bottom: 24px;
+      line-height: 1.75;
+      font-size: 0.94rem;
+      text-align: left;
+      box-shadow: var(--border-glow);
+    }
+
+    .briefing-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      gap: 16px;
+      max-width: 820px;
+      width: 100%;
+      margin-bottom: 24px;
+      text-align: left;
+    }
+
+    .briefing-card {
+      background: rgba(8, 16, 36, 0.9);
+      border: 1px solid rgba(0, 243, 255, 0.4);
+      border-radius: 6px;
+      padding: 16px 18px;
+    }
+
+    .briefing-card h3 {
+      color: var(--cyan);
+      font-size: 1rem;
+      margin-bottom: 10px;
+      border-bottom: 1px solid rgba(0, 243, 255, 0.25);
+      padding-bottom: 6px;
+    }
+
+    .briefing-card ul {
+      list-style: none;
+      font-size: 0.88rem;
+      line-height: 1.7;
+      color: #d6eef8;
+    }
+
+    .briefing-card li {
+      margin-bottom: 6px;
+    }
+
+    .btn-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      justify-content: center;
+    }
+
+    .sf-btn {
+      background: rgba(0, 243, 255, 0.12);
+      color: var(--cyan);
+      border: 1px solid var(--cyan);
+      padding: 13px 28px;
+      font-size: 1rem;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      cursor: pointer;
+      border-radius: 4px;
+      transition: all 0.2s ease;
+      text-transform: uppercase;
+      box-shadow: 0 0 12px rgba(0, 243, 255, 0.25);
+    }
+
+    .sf-btn:hover:not(:disabled) {
+      background: var(--cyan);
+      color: #020612;
+      box-shadow: 0 0 24px rgba(0, 243, 255, 0.8);
+      transform: translateY(-2px);
+    }
+
+    .sf-btn.purple {
+      border-color: var(--purple);
+      color: #e5a8ff;
+      background: rgba(184, 41, 255, 0.12);
+    }
+
+    .sf-btn.purple:hover:not(:disabled) {
+      background: var(--purple);
+      color: #fff;
+    }
+
+    .sf-btn.danger {
+      border-color: var(--red);
+      color: #ff8fa3;
+      background: rgba(255, 42, 85, 0.12);
+    }
+
+    .sf-btn.danger:hover:not(:disabled) {
+      background: var(--red);
+      color: #fff;
+    }
+
+    .sf-btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .key-badge {
+      display: inline-block;
+      background: rgba(0, 243, 255, 0.2);
+      border: 1px solid var(--cyan);
+      color: #fff;
+      padding: 1px 6px;
+      border-radius: 3px;
+      font-weight: bold;
+      margin-right: 6px;
+      font-size: 0.82rem;
+    }
+
+    /* ゲーム中HUD */
+    #hud {
+      position: fixed;
+      inset: 0;
+      z-index: 10;
+      pointer-events: none;
+    }
+
+    .hud-top-left {
+      position: absolute;
+      top: 16px;
+      left: 16px;
+      background: var(--bg-dark);
+      border: 1px solid rgba(0, 243, 255, 0.45);
+      border-left: 4px solid var(--cyan);
+      padding: 12px 16px;
+      border-radius: 4px;
+      max-width: 350px;
+      box-shadow: var(--border-glow);
+    }
+
+    .hud-label {
+      font-size: 0.7rem;
+      letter-spacing: 0.18em;
+      color: var(--cyan);
+      margin-bottom: 4px;
+      text-transform: uppercase;
+    }
+
+    #mission-title {
+      font-size: 0.98rem;
+      font-weight: 700;
+      margin-bottom: 4px;
+      color: #fff;
+    }
+
+    #mission-desc {
+      font-size: 0.82rem;
+      color: #b4d8e7;
+      line-height: 1.4;
+    }
+
+    .target-room-badge {
+      display: inline-block;
+      margin-top: 6px;
+      background: rgba(255, 170, 0, 0.15);
+      border: 1px solid var(--amber);
+      color: var(--amber);
+      padding: 2px 8px;
+      border-radius: 3px;
+      font-size: 0.78rem;
+      font-weight: bold;
+    }
+
+    .progress-bar-wrap {
+      margin-top: 8px;
+      height: 6px;
+      background: rgba(255, 255, 255, 0.12);
+      border-radius: 3px;
+      overflow: hidden;
+    }
+
+    #mission-progress-bar {
+      height: 100%;
+      width: 12%;
+      background: linear-gradient(90deg, var(--cyan), var(--purple));
+      transition: width 0.5s ease;
+    }
+
+    .hud-top-right {
+      position: absolute;
+      top: 16px;
+      right: 16px;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 8px;
+    }
+
+    .minimap-box {
+      background: rgba(4, 10, 24, 0.92);
+      border: 1px solid var(--cyan);
+      border-radius: 6px;
+      padding: 6px;
+      box-shadow: var(--border-glow);
+      pointer-events: auto;
+      cursor: pointer;
+    }
+
+    #minimap-canvas {
+      display: block;
+      width: 190px;
+      height: 145px;
+      background: #030712;
+      border-radius: 4px;
+    }
+
+    .status-panel {
+      background: var(--bg-dark);
+      border: 1px solid rgba(184, 41, 255, 0.5);
+      padding: 8px 14px;
+      border-radius: 4px;
+      text-align: right;
+      width: 204px;
+    }
+
+    .o2-meter {
+      font-size: 1.1rem;
+      font-weight: 800;
+      color: var(--green);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .o2-meter.warning {
+      color: var(--red);
+      animation: blink 0.8s infinite;
+    }
+
+    .hud-buttons {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 6px;
+      pointer-events: auto;
+      max-width: 215px;
+    }
+
+    .mini-btn {
+      background: var(--bg-dark);
+      border: 1px solid var(--cyan);
+      color: var(--cyan);
+      padding: 5px 9px;
+      font-size: 0.76rem;
+      cursor: pointer;
+      border-radius: 4px;
+      transition: 0.2s;
+    }
+
+    .mini-btn:hover {
+      background: var(--cyan);
+      color: #000;
+    }
+
+    .mini-btn.hint-btn {
+      border-color: var(--red);
+      color: #ff8fa3;
+    }
+
+    .mini-btn.hint-btn:hover,
+    .mini-btn.hint-btn.active {
+      background: var(--red);
+      color: #fff;
+      box-shadow: 0 0 12px rgba(255, 42, 85, 0.7);
+    }
+
+    #crosshair {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 16px;
+      height: 16px;
+      transform: translate(-50%, -50%);
+      border: 2px solid rgba(0, 243, 255, 0.75);
+      border-radius: 50%;
+      transition: transform 0.15s ease, border-color 0.15s ease;
+    }
+
+    #crosshair.active {
+      transform: translate(-50%, -50%) scale(1.6);
+      border-color: var(--green);
+      box-shadow: 0 0 12px var(--green);
+    }
+
+    #interact-prompt {
+      position: absolute;
+      top: 56%;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(0, 15, 30, 0.94);
+      border: 1px solid var(--green);
+      color: var(--green);
+      padding: 8px 18px;
+      border-radius: 20px;
+      font-size: 0.92rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      box-shadow: 0 0 15px rgba(0, 255, 136, 0.4);
+      white-space: nowrap;
+    }
+
+    #notification-area {
+      position: absolute;
+      top: 120px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      align-items: center;
+      width: 90%;
+      max-width: 520px;
+    }
+
+    .toast {
+      background: rgba(8, 18, 38, 0.95);
+      border: 1px solid var(--cyan);
+      border-left: 4px solid var(--purple);
+      padding: 10px 20px;
+      border-radius: 4px;
+      color: #fff;
+      font-size: 0.9rem;
+      box-shadow: 0 0 20px rgba(0, 243, 255, 0.35);
+      animation: slideDown 0.3s ease;
+    }
+
+    .hud-bottom {
+      position: absolute;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 8px;
+      background: var(--bg-dark);
+      border: 1px solid rgba(0, 243, 255, 0.35);
+      padding: 8px 12px;
+      border-radius: 6px;
+      pointer-events: auto;
+    }
+
+    .inv-slot {
+      width: 64px;
+      height: 54px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 4px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.68rem;
+      color: #7799aa;
+      background: rgba(0, 0, 0, 0.4);
+      cursor: pointer;
+      transition: 0.2s;
+    }
+
+    .inv-slot.filled {
+      border-color: var(--cyan);
+      color: #fff;
+      background: rgba(0, 243, 255, 0.14);
+      box-shadow: inset 0 0 10px rgba(0, 243, 255, 0.25);
+    }
+
+    .inv-icon {
+      font-size: 1.25rem;
+      margin-bottom: 2px;
+    }
+
+    /* モーダル共通 */
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 30;
+      background: rgba(2, 6, 16, 0.86);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .modal-box {
+      background: #070d1f;
+      border: 2px solid var(--cyan);
+      box-shadow: 0 0 35px rgba(0, 243, 255, 0.45);
+      border-radius: 8px;
+      max-width: 620px;
+      width: 100%;
+      padding: 24px;
+      position: relative;
+      max-height: 90vh;
+      overflow-y: auto;
+    }
+
+    .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid rgba(0, 243, 255, 0.3);
+      padding-bottom: 12px;
+      margin-bottom: 16px;
+    }
+
+    .modal-title {
+      font-size: 1.12rem;
+      font-weight: 800;
+      color: var(--cyan);
+      letter-spacing: 0.1em;
+    }
+
+    .close-modal {
+      background: none;
+      border: 1px solid var(--red);
+      color: var(--red);
+      padding: 4px 10px;
+      cursor: pointer;
+      border-radius: 4px;
+      font-weight: bold;
+    }
+
+    .circuit-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 86px);
+      gap: 10px;
+      justify-content: center;
+      margin: 18px 0;
+    }
+
+    .circuit-tile {
+      width: 86px;
+      height: 86px;
+      background: #0d1836;
+      border: 2px solid #2b4570;
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    .circuit-tile.powered {
+      border-color: var(--cyan);
+      box-shadow: 0 0 14px rgba(0, 243, 255, 0.5);
+    }
+
+    .keypad-display {
+      background: #02050c;
+      border: 1px solid var(--cyan);
+      color: var(--green);
+      font-family: monospace;
+      font-size: 2rem;
+      letter-spacing: 0.35em;
+      text-align: center;
+      padding: 12px;
+      margin-bottom: 16px;
+      border-radius: 4px;
+    }
+
+    .keypad-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      max-width: 280px;
+      margin: 0 auto;
+    }
+
+    .key-btn {
+      background: rgba(0, 243, 255, 0.1);
+      border: 1px solid var(--cyan);
+      color: #fff;
+      font-size: 1.3rem;
+      font-weight: bold;
+      padding: 14px;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+
+    .key-btn:hover {
+      background: var(--cyan);
+      color: #000;
+    }
+
+    .tuner-row {
+      margin: 14px 0;
+      background: rgba(0, 0, 0, 0.45);
+      padding: 12px;
+      border-radius: 6px;
+      border: 1px solid rgba(0, 243, 255, 0.25);
+    }
+
+    .tuner-row input[type="range"] {
+      width: 100%;
+      margin-top: 8px;
+      accent-color: var(--cyan);
+      cursor: pointer;
+    }
+
+    .valve-grid {
+      display: flex;
+      gap: 14px;
+      justify-content: center;
+      margin: 18px 0;
+    }
+
+    .valve-btn {
+      width: 110px;
+      height: 110px;
+      border-radius: 50%;
+      font-weight: 800;
+      font-size: 1rem;
+      cursor: pointer;
+      border: 3px solid #fff;
+      color: #fff;
+    }
+
+    .log-content {
+      background: rgba(0, 0, 0, 0.5);
+      border: 1px solid rgba(184, 41, 255, 0.4);
+      padding: 16px;
+      border-radius: 4px;
+      line-height: 1.75;
+      font-size: 0.93rem;
+      color: #dceeff;
+      white-space: pre-line;
+    }
+
+    /* モバイル仮想コントローラー */
+    #mobile-controls {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 15;
+    }
+
+    .touch-pad {
+      position: absolute;
+      bottom: 85px;
+      width: 120px;
+      height: 120px;
+      border-radius: 50%;
+      background: rgba(0, 243, 255, 0.1);
+      border: 2px solid rgba(0, 243, 255, 0.4);
+      pointer-events: auto;
+      touch-action: none;
+    }
+
+    #move-pad {
+      left: 24px;
+    }
+
+    .stick-knob {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 44px;
+      height: 44px;
+      transform: translate(-50%, -50%);
+      border-radius: 50%;
+      background: rgba(0, 243, 255, 0.65);
+    }
+
+    .mobile-actions {
+      position: absolute;
+      bottom: 90px;
+      right: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      pointer-events: auto;
+    }
+
+    .mob-btn {
+      width: 64px;
+      height: 64px;
+      border-radius: 50%;
+      background: rgba(184, 41, 255, 0.3);
+      border: 2px solid var(--purple);
+      color: #fff;
+      font-weight: bold;
+      font-size: 0.85rem;
+    }
+
+    #wake-flash {
+      position: fixed;
+      inset: 0;
+      background: #000;
+      z-index: 25;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 2.2s ease;
+    }
+
+    @keyframes blink {
+      50% { opacity: 0.35; }
+    }
+
+    @keyframes slideDown {
+      from { opacity: 0; transform: translateY(-12px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body>
+
+  <div id="canvas-container"></div>
+  <div class="crt-overlay"></div>
+  <div id="wake-flash"></div>
+
+  <!-- 1. タイトル画面 -->
+  <div id="start-screen" class="screen">
+    <div class="subtitle">ORBITAL RESEARCH STATION // SECTOR-09</div>
+    <h1 class="title-logo">NEBULA ZERO</h1>
+    <div class="story-box">
+      西暦2148年、深宇宙観測ステーション「ネビュラ・ゼロ」で未知の結晶体「ゼロ・コア」が臨界暴走を起こした。<br>
+      冷凍睡眠ポッドから緊急覚醒したあなたは、酸素残量が尽きる前に全8区画のロックを解除し、事故の真相と脱出ポッド起動キーを手に入れて生還しなければならない。
+    </div>
+    <div class="btn-group">
+      <button id="btn-to-briefing-pc" class="sf-btn">ミッション開始（ルール・操作説明へ）</button>
+      <button id="btn-to-briefing-vr" class="sf-btn purple" disabled>VRモード確認中...</button>
+    </div>
+  </div>
+
+  <!-- 1.5 操作方法＆ルール説明ブリーフィング画面 -->
+  <div id="briefing-screen" class="screen hidden">
+    <div class="subtitle">MISSION BRIEFING // 操作マニュアル & ルール</div>
+    <h2 class="title-logo" style="font-size: 2.3rem; margin-bottom: 16px;">HOW TO PLAY</h2>
+
+    <div class="briefing-grid">
+      <div class="briefing-card">
+        <h3>🎮 基本操作方法（PC / VR / スマホ）</h3>
+        <ul>
+          <li><span class="key-badge">画面クリック</span>マウス視点をロック（マウス移動で見回す）</li>
+          <li><span class="key-badge">W A S D</span>前後左右へ移動（矢印キーでも可）</li>
+          <li><span class="key-badge">SPACE</span>ジャンプ</li>
+          <li><span class="key-badge">E / クリック</span>端末・メモ・酸素ボンベを調査</li>
+          <li><span class="key-badge">M</span>全体マップ拡大表示（<span class="key-badge">I</span>で所持品）</li>
+          <li><span class="key-badge">N</span>迷った時の「ナビヒント（15秒間ピンポイント表示）」</li>
+        </ul>
+      </div>
+
+      <div class="briefing-card">
+        <h3>🧭 探索ルールとヒント機能</h3>
+        <ul>
+          <li><strong>1. 目標の部屋を探そう：</strong><br>
+          左上に<strong>「次に行くべき部屋」</strong>が表示され、右上レーダーマップでその部屋が淡く光ります。天井の案内看板を頼りに部屋へ向かい、中を探索してください。</li>
+          <li><strong>2. 困ったときの「ナビヒント [N]」：</strong><br>
+          部屋の中でどうしても対象が見つからない時は、<strong>[N]キー（またはナビヒントボタン）</strong>を押すと<strong>15秒間だけ赤い目的地マーカーと光の柱</strong>が出現します。</li>
+          <li><strong>3. 酸素（O2）管理：</strong><br>
+          時間経過で酸素が減ります。各部屋にある<strong>緑色の酸素ボンベ（+25%回復）</strong>を回収しながら進みましょう。</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="btn-group">
+      <button id="btn-launch-mission" class="sf-btn">理解した・ミッションを開始する</button>
+      <button id="btn-back-title" class="sf-btn danger">タイトルへ戻る</button>
+    </div>
+  </div>
+
+  <!-- 2. ゲーム中HUD -->
+  <div id="hud" class="hidden">
+    <div class="hud-top-left">
+      <div class="hud-label">CURRENT OBJECTIVE</div>
+      <div id="mission-title">PHASE 1: 緊急電力の復旧</div>
+      <div id="mission-desc">医療ベイ内の「主電源配電盤」を探し出し、電力回路を接続せよ。</div>
+      <div id="target-room-badge" class="target-room-badge">目標エリア：医療・冷凍睡眠区画</div>
+      <div class="progress-bar-wrap">
+        <div id="mission-progress-bar"></div>
+      </div>
+    </div>
+
+    <div class="hud-top-right">
+      <div class="minimap-box" id="minimap-container" title="クリックまたは[M]キーで拡大マップ表示">
+        <div style="display:flex; justify-content:space-between; font-size:0.65rem; color:var(--cyan); margin-bottom:3px; padding:0 2px;">
+          <span>RADAR MAP [M]</span>
+          <span id="radar-status-label" style="color:#ffaa00;">■ 目標エリア表示</span>
+        </div>
+        <canvas id="minimap-canvas" width="380" height="290"></canvas>
+      </div>
+
+      <div class="status-panel">
+        <div class="hud-label">LIFE SUPPORT / O2</div>
+        <div id="o2-display" class="o2-meter">100.0%</div>
+        <div style="font-size: 0.72rem; color: #8ab4c9; margin-top: 2px;" id="room-name">AREA: 医療・冷凍睡眠区画</div>
+      </div>
+      <div class="hud-buttons">
+        <button id="btn-hud-hint" class="mini-btn hint-btn">ナビヒント [N]</button>
+        <button id="btn-hud-map" class="mini-btn">拡大マップ [M]</button>
+        <button id="btn-hud-inv" class="mini-btn">所持品 [I]</button>
+        <button id="btn-hud-help" class="mini-btn">操作説明 [H]</button>
+        <button id="btn-hud-vr" class="mini-btn hidden">VR切替</button>
+        <button id="btn-hud-pause" class="mini-btn">停止 [ESC]</button>
+      </div>
+    </div>
+
+    <div id="notification-area"></div>
+    <div id="crosshair"></div>
+    <div id="interact-prompt" class="hidden">[E] またはクリックで調査</div>
+
+    <div class="hud-bottom" id="inventory-bar">
+      <div class="inv-slot" data-slot="0"><span class="inv-icon">?</span><span>EMPTY</span></div>
+      <div class="inv-slot" data-slot="1"><span class="inv-icon">?</span><span>EMPTY</span></div>
+      <div class="inv-slot" data-slot="2"><span class="inv-icon">?</span><span>EMPTY</span></div>
+      <div class="inv-slot" data-slot="3"><span class="inv-icon">?</span><span>EMPTY</span></div>
+      <div class="inv-slot" data-slot="4"><span class="inv-icon">?</span><span>EMPTY</span></div>
+      <div class="inv-slot" data-slot="5"><span class="inv-icon">?</span><span>EMPTY</span></div>
+    </div>
+  </div>
+
+  <!-- モバイル用タッチ操作 -->
+  <div id="mobile-controls" class="hidden">
+    <div id="move-pad" class="touch-pad"><div id="move-knob" class="stick-knob"></div></div>
+    <div class="mobile-actions">
+      <button id="mob-interact" class="mob-btn">調査</button>
+      <button id="mob-jump" class="mob-btn">JUMP</button>
+    </div>
+  </div>
+
+  <!-- 3. インタラクティブ・モーダル -->
+  <div id="puzzle-modal" class="modal-overlay hidden">
+    <div class="modal-box">
+      <div class="modal-header">
+        <div id="modal-title" class="modal-title">SYSTEM TERMINAL</div>
+        <button id="btn-close-modal" class="close-modal">閉じる [ESC]</button>
+      </div>
+      <div id="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- 4. 一時停止メニュー -->
+  <div id="pause-screen" class="screen hidden">
+    <h2 class="title-logo" style="font-size: 2.6rem;">SYSTEM PAUSED</h2>
+    <p style="margin-bottom: 24px; color: #9ecce0;">シミュレーション一時停止中</p>
+    <div class="btn-group">
+      <button id="btn-resume" class="sf-btn">ゲームに戻る</button>
+      <button id="btn-toggle-audio" class="sf-btn purple">BGM / 効果音: ON</button>
+      <button id="btn-restart-pause" class="sf-btn danger">最初からやり直す</button>
+    </div>
+  </div>
+
+  <!-- 5. ゲームオーバー画面 -->
+  <div id="gameover-screen" class="screen hidden">
+    <div class="subtitle" style="color: var(--red);">CRITICAL FAILURE // OXYGEN DEPLETED</div>
+    <h2 class="title-logo" style="font-size: 3rem;">SIGNAL LOST</h2>
+    <div class="story-box" style="border-color: var(--red);">
+      生命維持装置の酸素が完全に枯渇した。<br>
+      ステーション「ネビュラ・ゼロ」は暗黒の宇宙空間を静かに漂い続ける……。
+    </div>
+    <button id="btn-restart-over" class="sf-btn danger">システム再起動（リトライ）</button>
+  </div>
+
+  <!-- 6. エンディング（クリア）画面 -->
+  <div id="clear-screen" class="screen hidden">
+    <div class="subtitle" style="color: var(--green);">ESCAPE POD LAUNCHED // MISSION COMPLETE</div>
+    <h2 class="title-logo" style="font-size: 3.2rem;">NEBULA ZERO</h2>
+    <div class="story-box" id="ending-story" style="border-color: var(--green);">
+      脱出ポッドは臨界爆発を起こすステーションを背に、無事地球帰還軌道へ乗った。<br><br>
+      <strong>【判明した事故の全貌】</strong><br>
+      深宇宙セクター09から回収された未知の結晶体「ゼロ・コア」は、周囲の空間エネルギーを無限に増幅する危険な物質だった。暴走を察知した所長は全研究員を冷凍睡眠装置へ避難させ、自らリアクター冷却系を遮断して封印を試みたが、力尽きる直前にあなたへ観測データと脱出権限を託していたのだった。<br><br>
+      あなたが持ち帰った「ゼロ・コア」の解析記録は、人類の宇宙開拓史を永遠に塗り替えることになる――。
+    </div>
+    <div id="clear-stats" style="margin-bottom: 24px; color: var(--cyan); font-weight: bold;"></div>
+    <button id="btn-restart-clear" class="sf-btn">タイトルへ戻る（再プレイ）</button>
+  </div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+
+    /* =========================================================================
+       1. プロシージャル音響エンジン (Web Audio API)
+       ========================================================================= */
+    class SoundEngine {
+      constructor() {
+        this.ctx = null;
+        this.enabled = true;
+        this.bgmInterval = null;
+        this.bgmStep = 0;
+      }
+
+      init() {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) this.ctx = new AudioCtx();
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume();
+        }
+      }
+
+      playTone(freq, type = 'sine', duration = 0.2, gainVal = 0.15, slideTo = null) {
+        if (!this.enabled || !this.ctx) return;
+        try {
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, now);
+          if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, now + duration);
+          gain.gain.setValueAtTime(gainVal, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + duration);
+        } catch (e) {}
+      }
+
+      playClick() { this.playTone(880, 'sine', 0.08, 0.12, 1320); }
+      playHintSonar() {
+        this.playTone(587.33, 'sine', 0.18, 0.16);
+        setTimeout(() => this.playTone(880, 'sine', 0.35, 0.16), 140);
+      }
+      playItem() {
+        this.playTone(523.25, 'triangle', 0.12, 0.18);
+        setTimeout(() => this.playTone(659.25, 'triangle', 0.12, 0.18), 90);
+        setTimeout(() => this.playTone(1046.5, 'sine', 0.28, 0.2), 180);
+      }
+      playDoor() {
+        this.playTone(110, 'sawtooth', 0.65, 0.14, 55);
+        setTimeout(() => this.playTone(220, 'sine', 0.4, 0.1, 160), 150);
+      }
+      playAlarm() { this.playTone(640, 'sawtooth', 0.25, 0.14, 420); }
+      playMissionClear() {
+        [440, 554.37, 659.25, 880].forEach((n, idx) => {
+          setTimeout(() => this.playTone(n, 'sine', 0.35, 0.18), idx * 120);
+        });
+      }
+
+      startBGM() {
+        if (this.bgmInterval) clearInterval(this.bgmInterval);
+        const bassNotes = [65.41, 65.41, 77.78, 58.27, 65.41, 65.41, 98.00, 87.31];
+        this.bgmInterval = setInterval(() => {
+          if (!this.enabled || !this.ctx || gameState.paused || gameState.screen !== 'playing') return;
+          const note = bassNotes[this.bgmStep % bassNotes.length];
+          this.playTone(note, 'sine', 0.85, 0.07);
+          if (this.bgmStep % 4 === 2) this.playTone(note * 3, 'triangle', 0.45, 0.035);
+          this.bgmStep++;
+        }, 700);
+      }
+    }
+
+    const sound = new SoundEngine();
+
+    /* =========================================================================
+       2. プロシージャル・テクスチャ＆案内看板生成
+       ========================================================================= */
+    function createMetalWallTexture() {
+      const c = document.createElement('canvas');
+      c.width = 512; c.height = 512;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#182234';
+      ctx.fillRect(0, 0, 512, 512);
+
+      ctx.strokeStyle = '#0b101b';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(8, 8, 496, 496);
+      ctx.beginPath();
+      ctx.moveTo(0, 256); ctx.lineTo(512, 256);
+      ctx.moveTo(256, 0); ctx.lineTo(256, 512);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#2c3e5e';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(14, 14, 234, 234);
+      ctx.strokeRect(264, 14, 234, 234);
+      ctx.strokeRect(14, 264, 234, 234);
+      ctx.strokeRect(264, 264, 234, 234);
+
+      ctx.fillStyle = '#00f3ff';
+      ctx.fillRect(24, 246, 214, 4);
+      ctx.fillRect(274, 246, 214, 4);
+
+      ctx.fillStyle = '#4a628a';
+      for (let x = 24; x < 512; x += 64) {
+        ctx.fillRect(x, 20, 4, 4);
+        ctx.fillRect(x, 488, 4, 4);
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      return tex;
+    }
+
+    function createFloorTexture() {
+      const c = document.createElement('canvas');
+      c.width = 512; c.height = 512;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#101724';
+      ctx.fillRect(0, 0, 512, 512);
+
+      ctx.strokeStyle = '#1e2c44';
+      ctx.lineWidth = 3;
+      for (let i = 0; i <= 512; i += 64) {
+        ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 512); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(512, i); ctx.stroke();
+      }
+      ctx.fillStyle = '#253654';
+      for (let y = 16; y < 512; y += 64) {
+        for (let x = 16; x < 512; x += 64) {
+          ctx.fillRect(x, y, 32, 8);
+          ctx.fillRect(x, y + 16, 32, 8);
+        }
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(16, 16);
+      return tex;
+    }
+
+    function createScreenTexture(title, lines, color = '#00f3ff') {
+      const c = document.createElement('canvas');
+      c.width = 512; c.height = 256;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#040b18';
+      ctx.fillRect(0, 0, 512, 256);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 6;
+      ctx.strokeRect(8, 8, 496, 240);
+
+      ctx.fillStyle = color;
+      ctx.font = 'bold 26px monospace';
+      ctx.fillText(title, 24, 50);
+
+      ctx.fillStyle = '#d4f3ff';
+      ctx.font = '19px monospace';
+      lines.forEach((line, i) => {
+        ctx.fillText(line, 24, 96 + i * 34);
+      });
+      return new THREE.CanvasTexture(c);
+    }
+
+    function createDirectionSign(x, y, z, rotY, text, color = '#00f3ff') {
+      const c = document.createElement('canvas');
+      c.width = 512; c.height = 128;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#030917';
+      ctx.fillRect(0, 0, 512, 128);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 6;
+      ctx.strokeRect(6, 6, 500, 116);
+
+      ctx.fillStyle = color;
+      ctx.font = 'bold 30px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, 256, 64);
+
+      const tex = new THREE.CanvasTexture(c);
+      const mesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(2.6, 0.65),
+        new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide })
+      );
+      mesh.position.set(x, y, z);
+      mesh.rotation.y = rotY;
+      scene.add(mesh);
+      return mesh;
+    }
+
+    /* =========================================================================
+       3. ゲーム状態管理
+       ========================================================================= */
+    const gameState = {
+      screen: 'start',
+      paused: false,
+      modalOpen: false,
+      pendingVR: false,
+      o2: 100.0,
+      startTime: 0,
+      missionStep: 1,
+      hintEndTime: 0, // ナビヒント有効期限（timestamp）
+      powerRestored: false,
+      vaultUnlocked: false,
+      signalRestored: false,
+      bridgeUnlocked: false,
+      reactorGateOpen: false,
+      reactorOnline: false,
+      inventory: [],
+      keypadInput: '',
+      activeKeypadTarget: null,
+      circuitRotations: [1, 2, 0, 3, 1, 2, 0, 1, 0],
+      tunerValues: { freq: 20, phase: 80, gain: 35 },
+      valveSequence: [],
+      vrSupported: false
+    };
+
+    const ITEMS = {
+      VAULT_MEMO: { id: 'VAULT_MEMO', name: '保管庫アクセスメモ', icon: '📄', desc: '研究員のメモ：「西翼奥の暗号保管庫コードは【4816】。中に通信増幅器と予備燃料セルがある」' },
+      STAR_DATA: { id: 'STAR_DATA', name: '復元された星図データ', icon: '💿', desc: '通信増幅器で復元した観測記録：「司令室ゲート暗証番号は【7394】」' },
+      REACTOR_CELL: { id: 'REACTOR_CELL', name: '高出力燃料セル', icon: '🔋', desc: '主リアクター炉心を再起動するためのプラズマ燃料セル。' },
+      VALVE_MANUAL: { id: 'VALVE_MANUAL', name: '冷却系緊急マニュアル', icon: '📘', desc: '技術主任の記録：「炉心隔離扉を開くには冷却バルブを【青 → 黄 → 赤】の順に開放せよ」' },
+      ESCAPE_KEY: { id: 'ESCAPE_KEY', name: '脱出ポッド起動キー', icon: '💳', desc: '司令室金庫から回収した最上位セキュリティカード。' }
+    };
+
+    /* =========================================================================
+       4. Three.js シーン・レンダラー・ライティング構築
+       ========================================================================= */
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x02040c);
+    scene.fog = new THREE.FogExp2(0x040918, 0.02);
+
+    const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.1, 240);
+    const playerRig = new THREE.Group();
+    playerRig.position.set(0, 0, 14.5);
+    camera.position.set(0, 1.65, 0);
+    playerRig.add(camera);
+    scene.add(playerRig);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.25;
+    renderer.xr.enabled = true;
+    container.appendChild(renderer.domElement);
+
+    if ('xr' in navigator) {
+      navigator.xr.isSessionSupported('immersive-vr').then((supported) => {
+        gameState.vrSupported = supported;
+        const vrBtn = document.getElementById('btn-to-briefing-vr');
+        if (supported) {
+          vrBtn.disabled = false;
+          vrBtn.textContent = 'VRモードで開始 (WebXR)';
+          document.getElementById('btn-hud-vr').classList.remove('hidden');
+        } else {
+          vrBtn.textContent = 'VRゴーグル未検出 (PCモード対応)';
+        }
+      }).catch(() => {
+        document.getElementById('btn-to-briefing-vr').textContent = 'VR非対応環境 (PCモード対応)';
+      });
+    } else {
+      document.getElementById('btn-to-briefing-vr').textContent = 'VR非対応環境 (PCモード対応)';
+    }
+
+    scene.add(new THREE.AmbientLight(0x28406e, 0.95));
+    scene.add(new THREE.HemisphereLight(0x00f3ff, 0x1a0b2e, 0.7));
+
+    function addNeonLight(x, y, z, color, intensity = 14, distance = 20) {
+      const light = new THREE.PointLight(color, intensity, distance);
+      light.position.set(x, y, z);
+      scene.add(light);
+      return light;
+    }
+
+    addNeonLight(0, 3.6, 12, 0x00f3ff, 16, 20);
+    addNeonLight(0, 4.2, 0, 0xb829ff, 18, 22);
+    addNeonLight(-13, 3.6, 0, 0x00f3ff, 14, 18);
+    addNeonLight(-24, 3.6, 0, 0xffaa00, 14, 18);
+    addNeonLight(13, 3.6, 0, 0x00f3ff, 14, 18);
+    const reactorLight = addNeonLight(24, 3.8, 0, 0xff2a55, 18, 20);
+    addNeonLight(0, 4.0, -15, 0x00ff88, 16, 22);
+    addNeonLight(11, 3.8, -14, 0xb829ff, 14, 18);
+
+    /* =========================================================================
+       5. 宇宙空間・ステーション全8区画・案内看板・ナビヒント用ビーコン
+       ========================================================================= */
+    const starGeo = new THREE.BufferGeometry();
+    const starCount = 2800;
+    const starPos = new Float32Array(starCount * 3);
+    const starColors = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i++) {
+      const r = 75 + Math.random() * 100;
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.acos(2 * Math.random() - 1);
+      starPos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+      starPos[i * 3 + 1] = r * Math.cos(phi);
+      starPos[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+
+      const c = new THREE.Color().setHSL(0.55 + Math.random() * 0.25, 0.8, 0.75);
+      starColors[i * 3] = c.r;
+      starColors[i * 3 + 1] = c.g;
+      starColors[i * 3 + 2] = c.b;
+    }
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+    starGeo.setAttribute('color', new THREE.BufferAttribute(starColors, 3));
+    const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ size: 0.6, vertexColors: true }));
+    scene.add(stars);
+
+    const planetGroup = new THREE.Group();
+    planetGroup.position.set(6, 7, -62);
+    const planetMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(18, 32, 32),
+      new THREE.MeshStandardMaterial({ color: 0x3b1d7a, emissive: 0x160a38, roughness: 0.6, metalness: 0.2 })
+    );
+    planetGroup.add(planetMesh);
+
+    const ringMesh = new THREE.Mesh(
+      new THREE.RingGeometry(22, 32, 48),
+      new THREE.MeshBasicMaterial({ color: 0x00f3ff, side: THREE.DoubleSide, transparent: true, opacity: 0.35 })
+    );
+    ringMesh.rotation.x = Math.PI * 0.38;
+    ringMesh.rotation.y = 0.2;
+    planetGroup.add(ringMesh);
+    scene.add(planetGroup);
+
+    const dustGeo = new THREE.BufferGeometry();
+    const dustCount = 450;
+    const dustPos = new Float32Array(dustCount * 3);
+    for (let i = 0; i < dustCount; i++) {
+      dustPos[i * 3] = (Math.random() - 0.5) * 58;
+      dustPos[i * 3 + 1] = 0.3 + Math.random() * 3.8;
+      dustPos[i * 3 + 2] = (Math.random() - 0.5) * 40;
+    }
+    dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
+    const dustParticles = new THREE.Points(
+      dustGeo,
+      new THREE.PointsMaterial({ color: 0x00f3ff, size: 0.06, transparent: true, opacity: 0.55 })
+    );
+    scene.add(dustParticles);
+
+    const wallTex = createMetalWallTexture();
+    const floorTex = createFloorTexture();
+
+    const wallMat = new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.38, metalness: 0.72 });
+    const floorMat = new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.45, metalness: 0.65 });
+    const ceilingMat = new THREE.MeshStandardMaterial({ color: 0x0c1322, roughness: 0.5, metalness: 0.8 });
+    const neonCyanMat = new THREE.MeshStandardMaterial({ color: 0x00f3ff, emissive: 0x00f3ff, emissiveIntensity: 1.8 });
+    const neonPurpleMat = new THREE.MeshStandardMaterial({ color: 0xb829ff, emissive: 0xb829ff, emissiveIntensity: 1.8 });
+    const glassMat = new THREE.MeshPhysicalMaterial({ color: 0x88eeff, transparent: true, opacity: 0.22, roughness: 0.1, metalness: 0.1 });
+
+    const colliders = [];
+    function addCollider(minX, maxX, minZ, maxZ, id = null) {
+      colliders.push({ minX, maxX, minZ, maxZ, id, active: true });
+    }
+
+    function createWallBox(x, y, z, w, h, d, mat = wallMat, solid = true, id = null) {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      mesh.position.set(x, y, z);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      scene.add(mesh);
+      if (solid) addCollider(x - w / 2, x + w / 2, z - d / 2, z + d / 2, id);
+      return mesh;
+    }
+
+    const floorMesh = new THREE.Mesh(new THREE.PlaneGeometry(66, 48), floorMat);
+    floorMesh.rotation.x = -Math.PI / 2;
+    floorMesh.receiveShadow = true;
+    scene.add(floorMesh);
+
+    const ceilingMesh = new THREE.Mesh(new THREE.PlaneGeometry(66, 48), ceilingMat);
+    ceilingMesh.rotation.x = Math.PI / 2;
+    ceilingMesh.position.y = 4.5;
+    scene.add(ceilingMesh);
+
+    // [1] 医療・冷凍睡眠区画
+    createWallBox(0, 2.25, 18, 12, 4.5, 0.6);
+    createWallBox(-6, 2.25, 12.5, 0.6, 4.5, 11);
+    createWallBox(6, 2.25, 12.5, 0.6, 4.5, 11);
+    createWallBox(-3.8, 2.25, 7, 4.4, 4.5, 0.6);
+    createWallBox(3.8, 2.25, 7, 4.4, 4.5, 0.6);
+    createWallBox(0, 3.85, 7, 3.2, 1.3, 0.6, wallMat, false);
+
+    function createCryoPod(x, z) {
+      const g = new THREE.Group();
+      const base = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.6, 2.4), wallMat);
+      base.position.y = 0.3;
+      const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 2.1, 16), glassMat);
+      tube.rotation.x = Math.PI / 2;
+      tube.position.y = 1.05;
+      const glow = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.08, 1.8), neonCyanMat);
+      glow.position.y = 0.62;
+      g.add(base, tube, glow);
+      g.position.set(x, 0, z);
+      scene.add(g);
+      addCollider(x - 0.75, x + 0.75, z - 1.25, z + 1.25);
+    }
+    createCryoPod(-3.8, 15.2);
+    createCryoPod(3.8, 15.2);
+
+    // [2] 中央ハブホール
+    createWallBox(-7, 2.25, 4.4, 0.6, 4.5, 5.2);
+    createWallBox(-7, 2.25, -4.4, 0.6, 4.5, 5.2);
+    createWallBox(-7, 3.85, 0, 0.6, 1.3, 3.6, wallMat, false);
+
+    createWallBox(7, 2.25, 4.4, 0.6, 4.5, 5.2);
+    createWallBox(7, 2.25, -4.4, 0.6, 4.5, 5.2);
+    createWallBox(7, 3.85, 0, 0.6, 1.3, 3.6, wallMat, false);
+
+    createWallBox(-4.4, 2.25, -7, 5.2, 4.5, 0.6);
+    createWallBox(4.4, 2.25, -7, 5.2, 4.5, 0.6);
+    createWallBox(0, 3.85, -7, 3.6, 1.3, 0.6, wallMat, false);
+
+    const holoBase = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.6, 0.7, 24), wallMat);
+    holoBase.position.set(0, 0.35, 0);
+    scene.add(holoBase);
+    addCollider(-1.4, 1.4, -1.4, 1.4);
+
+    const holoRing = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.05, 12, 32), neonPurpleMat);
+    holoRing.position.set(0, 1.8, 0);
+    scene.add(holoRing);
+
+    const holoCore = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.45, 0),
+      new THREE.MeshStandardMaterial({ color: 0x00f3ff, emissive: 0x00f3ff, emissiveIntensity: 2, wireframe: true })
+    );
+    holoCore.position.set(0, 1.8, 0);
+    scene.add(holoCore);
+
+    // [3] 西翼1: データ解析ラボ
+    createWallBox(-12.5, 2.25, 5, 11, 4.5, 0.6);
+    createWallBox(-12.5, 2.25, -5, 11, 4.5, 0.6);
+    createWallBox(-18, 2.25, 3.3, 0.6, 4.5, 3.4);
+    createWallBox(-18, 2.25, -3.3, 0.6, 4.5, 3.4);
+    createWallBox(-18, 3.85, 0, 0.6, 1.3, 3.2, wallMat, false);
+
+    // [4] 西翼2: 暗号保管庫
+    createWallBox(-23.5, 2.25, 5, 11, 4.5, 0.6);
+    createWallBox(-23.5, 2.25, -5, 11, 4.5, 0.6);
+    createWallBox(-29, 2.25, 0, 0.6, 4.5, 10);
+
+    for (let z = -3.2; z <= 3.2; z += 3.2) {
+      createWallBox(-27.2, 1.6, z, 1.2, 3.2, 1.6, wallMat, true);
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.6, 0.12), neonPurpleMat);
+      strip.position.set(-26.58, 1.6, z);
+      scene.add(strip);
+    }
+
+    // [5] 東翼1: 冷却・バルブ制御室
+    createWallBox(12.5, 2.25, 5, 11, 4.5, 0.6);
+    createWallBox(12.5, 2.25, -5, 11, 4.5, 0.6);
+    createWallBox(18, 2.25, 3.3, 0.6, 4.5, 3.4);
+    createWallBox(18, 2.25, -3.3, 0.6, 4.5, 3.4);
+    createWallBox(18, 3.85, 0, 0.6, 1.3, 3.2, wallMat, false);
+
+    // [6] 東翼2: 主リアクター炉心室
+    createWallBox(23.5, 2.25, 5, 11, 4.5, 0.6);
+    createWallBox(23.5, 2.25, -5, 11, 4.5, 0.6);
+    createWallBox(29, 2.25, 0, 0.6, 4.5, 10);
+
+    const reactorPillar = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.2, 1.2, 4.4, 24),
+      new THREE.MeshStandardMaterial({
+        color: 0xff2a55,
+        emissive: 0xff2a55,
+        emissiveIntensity: 1.8,
+        transparent: true,
+        opacity: 0.85
+      })
+    );
+    reactorPillar.position.set(25.2, 2.2, 0);
+    scene.add(reactorPillar);
+    addCollider(23.8, 26.6, -1.4, 1.4);
+
+    // [7] 北翼1: 司令ブリッジ＆脱出ポッドベイ
+    createWallBox(-7, 2.25, -13.5, 0.6, 4.5, 13);
+    createWallBox(7, 2.25, -9.7, 0.6, 4.5, 5.4);
+    createWallBox(7, 2.25, -17.8, 0.6, 4.5, 4.4);
+    createWallBox(7, 3.85, -14.0, 0.6, 1.3, 3.2, wallMat, false);
+
+    createWallBox(0, 0.5, -20, 14, 1.0, 0.6);
+    createWallBox(0, 4.0, -20, 14, 1.0, 0.6, wallMat, false);
+    createWallBox(-5.5, 2.25, -20, 3, 2.5, 0.6);
+    createWallBox(5.5, 2.25, -20, 3, 2.5, 0.6);
+    const viewWindow = new THREE.Mesh(new THREE.BoxGeometry(8, 2.5, 0.12), glassMat);
+    viewWindow.position.set(0, 2.25, -20);
+    scene.add(viewWindow);
+    addCollider(-7, 7, -20.4, -19.6);
+
+    const escapePod = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.6, 1.8, 3.2, 20),
+      new THREE.MeshStandardMaterial({ color: 0xd0e4f5, metalness: 0.85, roughness: 0.25 })
+    );
+    escapePod.position.set(-4.2, 1.6, -15.5);
+    scene.add(escapePod);
+    addCollider(-5.8, -2.6, -17.1, -13.9);
+
+    // [8] 北東翼: 通信・星図観測デッキ
+    createWallBox(11.5, 2.25, -9, 9, 4.5, 0.6);
+    createWallBox(11.5, 2.25, -19, 9, 4.5, 0.6);
+    createWallBox(16, 2.25, -14, 0.6, 4.5, 10);
+
+    [-12, 0, 12].forEach((x) => {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.08, 34), neonCyanMat);
+      bar.position.set(x, 4.44, -1);
+      scene.add(bar);
+    });
+
+    // 空間内発光案内サイン
+    createDirectionSign(0, 3.7, 7.35, 0, '↑ 中央ハブホール', '#00f3ff');
+    createDirectionSign(0, 3.7, -6.65, 0, '↑ 司令ブリッジ（要暗号）', '#00ff88');
+    createDirectionSign(-6.65, 3.7, 0, Math.PI / 2, '↑ 西翼：データ解析ラボ', '#00f3ff');
+    createDirectionSign(6.65, 3.7, 0, -Math.PI / 2, '↑ 東翼：リアクター区画', '#ffaa00');
+    createDirectionSign(-17.65, 3.7, 0, Math.PI / 2, '↑ 暗号保管庫（要コード）', '#b829ff');
+    createDirectionSign(17.65, 3.7, 0, -Math.PI / 2, '↑ 主リアクター炉心室', '#ff2a55');
+    createDirectionSign(6.65, 3.7, -14.0, -Math.PI / 2, '↑ 通信・星図観測デッキ', '#b829ff');
+
+    // ナビヒント使用時のみ表示される3D光の柱（初期は非表示）
+    const objectiveBeacon = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.45, 0.45, 4.2, 20, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0xff2a55, transparent: true, opacity: 0.35, side: THREE.DoubleSide })
+    );
+    objectiveBeacon.visible = false;
+    scene.add(objectiveBeacon);
+
+    /* =========================================================================
+       6. 4つのセキュリティドア＆全端末・アイテム配置
+       ========================================================================= */
+    const doorMat = new THREE.MeshStandardMaterial({ color: 0x24344d, metalness: 0.8, roughness: 0.3 });
+    function createSlidingDoor(x, z, w, d, id) {
+      const mesh = createWallBox(x, 1.6, z, w, 3.2, d, doorMat, true, id);
+      const stripe = new THREE.Mesh(
+        new THREE.BoxGeometry(w > d ? w * 0.85 : d + 0.08, 0.14, w > d ? d + 0.08 : d * 0.85),
+        new THREE.MeshStandardMaterial({ color: 0xff2a55, emissive: 0xff2a55, emissiveIntensity: 2 })
+      );
+      stripe.position.set(x, 1.6, z);
+      scene.add(stripe);
+      return { mesh, stripe };
+    }
+
+    const door1 = createSlidingDoor(0, 7, 3.1, 0.35, 'door1');
+    const door2 = createSlidingDoor(-18, 0, 0.35, 3.1, 'door2');
+    const door3 = createSlidingDoor(0, -7, 3.5, 0.35, 'door3');
+    const door4 = createSlidingDoor(18, 0, 0.35, 3.1, 'door4');
+
+    const interactables = [];
+
+    function createTerminal(x, z, rotY, title, colorHex, actionId, screenTitle, screenLines) {
+      const group = new THREE.Group();
+      const stand = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.15, 0.65), wallMat);
+      stand.position.y = 0.575;
+      stand.castShadow = true;
+
+      const screenTex = createScreenTexture(screenTitle, screenLines, colorHex);
+      const monitor = new THREE.Mesh(
+        new THREE.BoxGeometry(0.98, 0.56, 0.08),
+        new THREE.MeshStandardMaterial({ map: screenTex, emissiveMap: screenTex, emissive: 0xffffff, emissiveIntensity: 0.9 })
+      );
+      monitor.position.set(0, 1.32, 0.08);
+      monitor.rotation.x = -0.32;
+
+      group.add(stand, monitor);
+      group.position.set(x, 0, z);
+      group.rotation.y = rotY;
+      scene.add(group);
+      addCollider(x - 0.65, x + 0.65, z - 0.55, z + 0.55);
+
+      interactables.push({
+        mesh: monitor,
+        worldPos: new THREE.Vector3(x, 1.3, z),
+        label: title,
+        actionId
+      });
+      return group;
+    }
+
+    createTerminal(4.5, 9.2, -Math.PI / 4, '主電源配電盤を操作する', '#00f3ff', 'POWER_PUZZLE', 'POWER GRID // OFFLINE', ['STATUS: CRITICAL', 'CIRCUIT: DISCONNECTED', '>> REROUTE POWER']);
+    createTerminal(-12.5, 3.6, Math.PI, '研究データ端末を閲覧する', '#b829ff', 'LAB_LOG', 'RESEARCH LOG #042', ['SUBJECT: ZERO-CORE', 'VAULT LOCKED', '>> READ REPORT']);
+    createTerminal(-17.1, -2.2, Math.PI / 2, '暗号保管庫のロックを解除する', '#ffaa00', 'VAULT_KEYPAD', 'VAULT SECURITY', ['4-DIGIT CODE REQUIRED', '>> ENTER PASSCODE']);
+    createTerminal(-24.5, 0, Math.PI / 2, '通信周波数チューナーを操作する', '#00f3ff', 'SIGNAL_TUNER', 'SIGNAL DECODER', ['DATA CORRUPTED', 'ALIGN WAVEFORMS', '>> TUNE FREQUENCY']);
+    createTerminal(-2.6, -6.2, 0, '司令室セキュリティロックを解除する', '#ffaa00', 'BRIDGE_KEYPAD', 'BRIDGE GATE LOCKED', ['SECURITY LEVEL 5', '>> ENTER PASSCODE']);
+    createTerminal(13.8, -14.0, -Math.PI / 2, '星図観測アーカイブを閲覧する', '#b829ff', 'STAR_TERMINAL', 'STARMAP ARCHIVE', ['SECTOR-09 TELEMETRY', '>> ANALYZE DATA']);
+    createTerminal(16.8, -2.2, -Math.PI / 2, '冷却バルブ制御盤を操作する', '#00f3ff', 'VALVE_PUZZLE', 'COOLANT VALVES', ['REACTOR ISOLATED', 'OPEN VALVES IN ORDER', '>> VALVE CONTROL']);
+    createTerminal(22.2, 0, -Math.PI / 2, 'リアクター炉心制御盤を操作する', '#ff2a55', 'REACTOR_CONTROL', 'CORE TEMP: UNSTABLE', ['FUEL CELL: MISSING', '>> INSERT FUEL CELL']);
+    createTerminal(-2.0, -15.5, Math.PI / 2, '脱出ポッド起動コンソールを操作する', '#00ff88', 'ESCAPE_CONSOLE', 'ESCAPE POD BAY-01', ['KEYCARD & POWER', '>> LAUNCH SEQUENCE']);
+
+    const pickupList = [];
+    function createPickupItem(x, y, z, itemKey, colorHex) {
+      const group = new THREE.Group();
+      const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.5, 0.85, 16), wallMat);
+      ped.position.y = 0.425;
+
+      const itemMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(0.45, 0.1, 0.34),
+        new THREE.MeshStandardMaterial({ color: colorHex, emissive: colorHex, emissiveIntensity: 2.0 })
+      );
+      itemMesh.position.y = 1.15;
+
+      group.add(ped, itemMesh);
+      group.position.set(x, y, z);
+      scene.add(group);
+      addCollider(x - 0.5, x + 0.5, z - 0.5, z + 0.5);
+
+      const entry = {
+        mesh: itemMesh,
+        group,
+        worldPos: new THREE.Vector3(x, 1.15, z),
+        label: `${ITEMS[itemKey].name} を回収する`,
+        actionId: `PICKUP_${itemKey}`,
+        collected: false
+      };
+      interactables.push(entry);
+      pickupList.push(entry);
+      return entry;
+    }
+
+    const o2Tanks = [];
+    function createOxygenTank(x, z) {
+      const group = new THREE.Group();
+      const tank = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.22, 0.22, 0.85, 16),
+        new THREE.MeshStandardMaterial({ color: 0x00ff88, emissive: 0x00ff88, emissiveIntensity: 1.5 })
+      );
+      tank.position.y = 0.9;
+      group.add(tank);
+      group.position.set(x, 0, z);
+      scene.add(group);
+
+      const entry = {
+        mesh: tank,
+        group,
+        worldPos: new THREE.Vector3(x, 0.9, z),
+        label: '予備酸素ボンベを使用する (O2 +25%)',
+        actionId: 'USE_O2',
+        collected: false
+      };
+      interactables.push(entry);
+      o2Tanks.push(entry);
+      return entry;
+    }
+
+    createPickupItem(-14.5, 0, -3.4, 'VAULT_MEMO', 0xffaa00);
+    createPickupItem(-24.5, 0, -3.4, 'REACTOR_CELL', 0x00f3ff);
+    createPickupItem(13.5, 0, -10.8, 'VALVE_MANUAL', 0x00f3ff);
+    createPickupItem(4.8, 0, -17.5, 'ESCAPE_KEY', 0x00ff88);
+
+    createOxygenTank(-5.2, 5.2);
+    createOxygenTank(-24.5, 3.4);
+    createOxygenTank(13.5, 3.4);
+    createOxygenTank(13.5, -17.2);
+
+    /* =========================================================================
+       7. リアルタイム・レーダーミニマップ＆拡大マップ（部屋エリア表示＋任意ヒント）
+       ========================================================================= */
+    // 現在の目標部屋名（通常表示）と、ヒント起動時のみ使うピンポイント座標
+    function getCurrentObjectiveInfo() {
+      if (!gameState.powerRestored) return { roomName: '医療・冷凍睡眠区画', x: 4.5, z: 9.2, hintLabel: '医療ベイ右奥の「主電源配電盤」' };
+      if (!gameState.inventory.includes('VAULT_MEMO')) return { roomName: '西翼・データ解析ラボ', x: -14.5, z: -3.4, hintLabel: '西ラボ南奥の「保管庫アクセスメモ」' };
+      if (!gameState.vaultUnlocked) return { roomName: '西翼・データ解析ラボ', x: -17.1, z: -2.2, hintLabel: '西ラボ西奥ドア横の「暗号テンキー」' };
+      if (!gameState.signalRestored) return { roomName: '西翼・暗号保管庫', x: -24.5, z: 0.0, hintLabel: '暗号保管庫中央の「通信周波数チューナー」' };
+      if (!gameState.inventory.includes('REACTOR_CELL')) return { roomName: '西翼・暗号保管庫', x: -24.5, z: -3.4, hintLabel: '暗号保管庫南側の「高出力燃料セル」' };
+      if (!gameState.bridgeUnlocked) return { roomName: '中央ハブホール', x: -2.6, z: -6.2, hintLabel: '中央ハブ北側ゲート左の「司令室テンキー」' };
+      if (!gameState.inventory.includes('VALVE_MANUAL')) return { roomName: '北東・星図観測デッキ', x: 13.5, z: -10.8, hintLabel: '星図観測デッキ南東の「冷却系緊急マニュアル」' };
+      if (!gameState.reactorGateOpen) return { roomName: '東翼・冷却バルブ制御室', x: 16.8, z: -2.2, hintLabel: '東冷却室奥ドア横の「冷却バルブ制御盤」' };
+      if (!gameState.reactorOnline) return { roomName: '東翼・主リアクター炉心室', x: 22.2, z: 0.0, hintLabel: '主リアクター炉心手前の「炉心制御盤」' };
+      if (!gameState.inventory.includes('ESCAPE_KEY')) return { roomName: '司令ブリッジ＆脱出ベイ', x: 4.8, z: -17.5, hintLabel: '司令ブリッジ北東隅の「脱出ポッド起動キー」' };
+      return { roomName: '司令ブリッジ＆脱出ベイ', x: -2.0, z: -15.5, hintLabel: '司令ブリッジ北西脱出ポッド横の「起動コンソール」' };
+    }
+
+    function isHintActive() {
+      return performance.now() < gameState.hintEndTime;
+    }
+
+    function triggerNavigationHint() {
+      sound.init();
+      sound.playHintSonar();
+      gameState.hintEndTime = performance.now() + 15000; // 15秒間有効
+      const info = getCurrentObjectiveInfo();
+      showToast(`📡 ナビヒント起動（15秒間）：${info.hintLabel}`);
+    }
+
+    function drawStationRadar(canvasEl, elapsed = 0, showLabels = false) {
+      if (!canvasEl) return;
+      const ctx = canvasEl.getContext('2d');
+      const W = canvasEl.width;
+      const H = canvasEl.height;
+      ctx.clearRect(0, 0, W, H);
+
+      ctx.fillStyle = '#030814';
+      ctx.fillRect(0, 0, W, H);
+      ctx.strokeStyle = 'rgba(0, 243, 255, 0.08)';
+      ctx.lineWidth = 1;
+      for (let gx = 0; gx < W; gx += 20) { ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, H); ctx.stroke(); }
+      for (let gy = 0; gy < H; gy += 20) { ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(W, gy); ctx.stroke(); }
+
+      const toCX = (wx) => ((wx + 31) / 62) * (W - 24) + 12;
+      const toCY = (wz) => ((wz + 22) / 42) * (H - 24) + 12;
+
+      const objInfo = getCurrentObjectiveInfo();
+
+      const rooms = [
+        { x1: -6, z1: 7, x2: 6, z2: 18, name: '医療区画', fullName: '医療・冷凍睡眠区画' },
+        { x1: -7, z1: -7, x2: 7, z2: 7, name: '中央ハブ', fullName: '中央ハブホール' },
+        { x1: -18, z1: -5, x2: -7, z2: 5, name: '西ラボ', fullName: '西翼・データ解析ラボ' },
+        { x1: -29, z1: -5, x2: -18, z2: 5, name: '暗号保管庫', fullName: '西翼・暗号保管庫' },
+        { x1: 7, z1: -5, x2: 18, z2: 5, name: '東冷却室', fullName: '東翼・冷却バルブ制御室' },
+        { x1: 18, z1: -5, x2: 29, z2: 5, name: 'リアクター', fullName: '東翼・主リアクター炉心室' },
+        { x1: -7, z1: -20, x2: 7, z2: -7, name: '司令ブリッジ', fullName: '司令ブリッジ＆脱出ベイ' },
+        { x1: 7, z1: -19, x2: 16, z2: -9, name: '観測デッキ', fullName: '北東・星図観測デッキ' }
+      ];
+
+      rooms.forEach(r => {
+        const rx = toCX(r.x1);
+        const ry = toCY(r.z1);
+        const rw = toCX(r.x2) - rx;
+        const rh = toCY(r.z2) - ry;
+        const isTargetRoom = (r.fullName === objInfo.roomName);
+
+        if (isTargetRoom) {
+          const alpha = 0.16 + Math.sin(elapsed * 4) * 0.08;
+          ctx.fillStyle = `rgba(255, 170, 0, ${alpha})`;
+          ctx.strokeStyle = '#ffaa00';
+          ctx.lineWidth = 2.5;
+        } else {
+          ctx.fillStyle = 'rgba(0, 243, 255, 0.08)';
+          ctx.strokeStyle = 'rgba(0, 243, 255, 0.45)';
+          ctx.lineWidth = 1.5;
+        }
+        ctx.fillRect(rx, ry, rw, rh);
+        ctx.strokeRect(rx, ry, rw, rh);
+
+        if (showLabels) {
+          ctx.fillStyle = isTargetRoom ? '#ffaa00' : '#9ee8ff';
+          ctx.font = 'bold 13px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(r.name, rx + rw / 2, ry + rh / 2 + 4);
+        }
+      });
+
+      // 通路開口部
+      ctx.fillStyle = '#0a1930';
+      ctx.fillRect(toCX(-1.5), toCY(6.6), toCX(1.5) - toCX(-1.5), toCY(7.4) - toCY(6.6));
+      ctx.fillRect(toCX(-1.5), toCY(-7.4), toCX(1.5) - toCX(-1.5), toCY(-6.6) - toCY(-7.4));
+      ctx.fillRect(toCX(-7.4), toCY(-1.5), toCX(-6.6) - toCX(-7.4), toCY(1.5) - toCY(-1.5));
+      ctx.fillRect(toCX(6.6), toCY(-1.5), toCX(7.4) - toCX(6.6), toCY(1.5) - toCY(-1.5));
+      ctx.fillRect(toCX(-18.4), toCY(-1.5), toCX(-17.6) - toCX(-18.4), toCY(1.5) - toCY(-1.5));
+      ctx.fillRect(toCX(17.6), toCY(-1.5), toCX(18.4) - toCX(17.6), toCY(1.5) - toCY(-1.5));
+      ctx.fillRect(toCX(6.6), toCY(-15.5), toCX(7.4) - toCX(6.6), toCY(-12.5) - toCY(-15.5));
+
+      // ドア状態
+      const doorsStatus = [
+        { x: 0, z: 7, open: gameState.powerRestored, horiz: true },
+        { x: -18, z: 0, open: gameState.vaultUnlocked, horiz: false },
+        { x: 0, z: -7, open: gameState.bridgeUnlocked, horiz: true },
+        { x: 18, z: 0, open: gameState.reactorGateOpen, horiz: false }
+      ];
+      doorsStatus.forEach(d => {
+        ctx.strokeStyle = d.open ? '#00ff88' : '#ff2a55';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        if (d.horiz) {
+          ctx.moveTo(toCX(d.x - 1.5), toCY(d.z));
+          ctx.lineTo(toCX(d.x + 1.5), toCY(d.z));
+        } else {
+          ctx.moveTo(toCX(d.x), toCY(d.z - 1.5));
+          ctx.lineTo(toCX(d.x), toCY(d.z + 1.5));
+        }
+        ctx.stroke();
+      });
+
+      // ナビヒント有効時のみ、ピンポイントの赤い目的地マーカーを描画！
+      if (isHintActive()) {
+        const ox = toCX(objInfo.x);
+        const oy = toCY(objInfo.z);
+        const pulse = 5 + Math.sin(elapsed * 7) * 2.8;
+        ctx.strokeStyle = '#ff2a55';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(ox, oy, pulse, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#ff2a55';
+        ctx.beginPath();
+        ctx.arc(ox, oy, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // プレイヤー現在地矢印
+      const px = toCX(playerRig.position.x);
+      const py = toCY(playerRig.position.z);
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(-yaw);
+      ctx.fillStyle = '#00ff88';
+      ctx.beginPath();
+      ctx.moveTo(0, -8);
+      ctx.lineTo(6, 6);
+      ctx.lineTo(0, 3);
+      ctx.lineTo(-6, 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    /* =========================================================================
+       8. UI・通知・インベントリ・ミッション管理
+       ========================================================================= */
+    function showToast(msg) {
+      const area = document.getElementById('notification-area');
+      const div = document.createElement('div');
+      div.className = 'toast';
+      div.textContent = msg;
+      area.appendChild(div);
+      setTimeout(() => {
+        div.style.opacity = '0';
+        setTimeout(() => div.remove(), 400);
+      }, 3800);
+    }
+
+    function addItemToInventory(itemKey) {
+      if (gameState.inventory.includes(itemKey)) return;
+      gameState.inventory.push(itemKey);
+      sound.playItem();
+      updateInventoryUI();
+      showToast(`アイテム取得: ${ITEMS[itemKey].icon} ${ITEMS[itemKey].name}`);
+      // アイテム取得時にもミッション表示を更新
+      updateMission(gameState.missionStep);
+    }
+
+    function updateInventoryUI() {
+      const slots = document.querySelectorAll('.inv-slot');
+      slots.forEach((slot, idx) => {
+        const key = gameState.inventory[idx];
+        if (key) {
+          const item = ITEMS[key];
+          slot.classList.add('filled');
+          slot.innerHTML = `<span class="inv-icon">${item.icon}</span><span>${item.name.slice(0, 5)}</span>`;
+          slot.onclick = () => {
+            openModal(item.name, `<div class="log-content">${item.icon} <strong>${item.name}</strong>\n\n${item.desc}</div>`);
+          };
+        } else {
+          slot.classList.remove('filled');
+          slot.innerHTML = `<span class="inv-icon">?</span><span>EMPTY</span>`;
+          slot.onclick = null;
+        }
+      });
+    }
+
+    function updateMission(step) {
+      gameState.missionStep = step;
+      const titleEl = document.getElementById('mission-title');
+      const descEl = document.getElementById('mission-desc');
+      const badgeEl = document.getElementById('target-room-badge');
+      const barEl = document.getElementById('mission-progress-bar');
+
+      const missions = {
+        1: ['PHASE 1: 緊急電力の復旧', 'この部屋にある主電源配電盤を操作し、電力回路を縦一直線に接続せよ。', '12%'],
+        2: ['PHASE 2: 暗号保管庫の開放', '西ラボの端末とメモを調べ、奥の暗号保管庫ロックを解除せよ。', '28%'],
+        3: ['PHASE 3: 星図通信データの復元', '暗号保管庫の通信チューナーを同期し、燃料セルを回収せよ。', '46%'],
+        4: ['PHASE 4: 司令ブリッジへの突入', '復元したコードで司令室セキュリティゲートを開放せよ。', '64%'],
+        5: ['PHASE 5: 冷却バルブ開放＆炉心再起動', '観測デッキでマニュアルを入手し、東翼リアクターを再起動せよ。', '82%'],
+        6: ['PHASE 6: 脱出ポッド発射シーケンス', '司令室で脱出ポッド起動キーを回収し、脱出ポッドを起動せよ！', '96%']
+      };
+      if (missions[step]) {
+        titleEl.textContent = missions[step][0];
+        descEl.textContent = missions[step][1];
+        barEl.style.width = missions[step][2];
+      }
+      const info = getCurrentObjectiveInfo();
+      badgeEl.textContent = `目標の部屋：${info.roomName}`;
+    }
+
+    /* =========================================================================
+       9. 全謎解きモーダル＆拡大マップ・操作ガイドモーダル
+       ========================================================================= */
+    const modalOverlay = document.getElementById('puzzle-modal');
+    const modalTitle = document.getElementById('modal-title');
+    const modalBody = document.getElementById('modal-body');
+
+    function openModal(title, htmlContent) {
+      gameState.modalOpen = true;
+      if (document.pointerLockElement) document.exitPointerLock();
+      modalTitle.textContent = title;
+      modalBody.innerHTML = htmlContent;
+      modalOverlay.classList.remove('hidden');
+      sound.playClick();
+    }
+
+    function closeModal() {
+      gameState.modalOpen = false;
+      modalOverlay.classList.add('hidden');
+      if (gameState.screen === 'playing' && !gameState.paused && !renderer.xr.isPresenting) {
+        renderer.domElement.requestPointerLock?.();
+      }
+    }
+
+    document.getElementById('btn-close-modal').addEventListener('click', closeModal);
+
+    function openStationMap() {
+      const info = getCurrentObjectiveInfo();
+      const hintLine = isHintActive()
+        ? `<br><span style="color:#ff4d6d;">📡 ナビヒント作動中：● ${info.hintLabel}</span>`
+        : `<br><span style="font-size:0.78rem; color:#8ab4c9;">（オレンジ枠＝次の目標エリア ／ ピンポイント位置が分からない時は[N]キーでナビヒント）</span>`;
+
+      const html = `
+        <div style="text-align:center;">
+          <p style="font-size:0.88rem; color:#b4d8e7; margin-bottom:10px;">
+            次に行くべき部屋：<strong style="color:#ffaa00;">■ ${info.roomName}</strong>
+            ${hintLine}
+          </p>
+          <canvas id="large-map-canvas" width="540" height="390" style="width:100%; border:1px solid var(--cyan); border-radius:6px; background:#030814;"></canvas>
+        </div>
+      `;
+      openModal('STATION TACTICAL MAP // 施設全体マップ', html);
+      const largeCanvas = document.getElementById('large-map-canvas');
+      drawStationRadar(largeCanvas, performance.now() * 0.001, true);
+    }
+
+    function openHelpModal() {
+      const html = `
+        <div class="log-content">
+          <strong>【基本操作】</strong><br>
+          ・<strong>画面左クリック</strong>：マウス視点ロック（マウス移動で見回す）<br>
+          ・<strong>W / A / S / D（または矢印キー）</strong>：前後左右へ移動<br>
+          ・<strong>SPACE</strong>：ジャンプ<br>
+          ・<strong>E キー または 左クリック</strong>：目の前の端末・アイテム・酸素ボンベを調査<br>
+          ・<strong>M キー</strong>：施設全体マップの拡大表示<br>
+          ・<strong>I キー</strong>：所持品（入手したメモや鍵）の確認<br>
+          ・<strong>N キー</strong>：迷った時に15秒間だけ赤い目的地マーカーを表示するナビヒント<br><br>
+          <strong>【探索の進め方】</strong><br>
+          まずは左上の<strong>「目標の部屋」</strong>と天井の案内看板を頼りにその部屋へ入り、室内を歩いて端末やアイテムを探してみてください。
+        </div>
+      `;
+      openModal('OPERATION MANUAL // 操作・ルール説明', html);
+    }
+
+    function openPowerPuzzle() {
+      if (gameState.powerRestored) {
+        openModal('主電源配電盤', '<div class="log-content" style="color:var(--green);">✅ 主電源はすでにオンラインです。</div>');
+        return;
+      }
+
+      const renderGrid = () => {
+        let html = `
+          <p style="margin-bottom:10px; font-size:0.9rem; color:#b4d8e7;">
+            パネルをクリックして回転させ、9枚すべての導線を<strong>「縦一直線（｜）」</strong>に揃えてください。
+          </p>
+          <div class="circuit-grid">
+        `;
+        gameState.circuitRotations.forEach((rot, idx) => {
+          const isAligned = (rot % 2 === 0);
+          html += `
+            <div class="circuit-tile ${isAligned ? 'powered' : ''}" data-idx="${idx}">
+              <div style="width:14px; height:64px; background:${isAligned ? '#00f3ff' : '#4a6080'}; transform:rotate(${rot * 90}deg); transition:0.2s; border-radius:4px;"></div>
+            </div>
+          `;
+        });
+        html += `</div><div style="text-align:center; font-size:0.85rem; color:var(--cyan);">接続完了率: ${gameState.circuitRotations.filter(r => r % 2 === 0).length} / 9</div>`;
+        openModal('POWER ROUTING PUZZLE', html);
+
+        document.querySelectorAll('.circuit-tile').forEach(tile => {
+          tile.addEventListener('click', () => {
+            const i = Number(tile.dataset.idx);
+            gameState.circuitRotations[i] = (gameState.circuitRotations[i] + 1) % 4;
+            sound.playClick();
+            if (gameState.circuitRotations.every(r => r % 2 === 0)) {
+              gameState.powerRestored = true;
+              gameState.hintEndTime = 0;
+              sound.playMissionClear();
+              sound.playDoor();
+              door1.stripe.material.color.setHex(0x00ff88);
+              door1.stripe.material.emissive.setHex(0x00ff88);
+              const col = colliders.find(c => c.id === 'door1');
+              if (col) col.active = false;
+              updateMission(2);
+              showToast('⚡ 主電力復旧！正面のドアが開きました！');
+              openModal('POWER ONLINE', '<div class="log-content" style="color:var(--green);">✅ 電力回路の同期が完了しました！\n中央ハブホールを抜けて「西翼・データ解析ラボ」へ向かってください。</div>');
+            } else {
+              renderGrid();
+            }
+          });
+        });
+      };
+      renderGrid();
+    }
+
+    function openKeypadPuzzle(targetType) {
+      if (targetType === 'VAULT' && gameState.vaultUnlocked) {
+        openModal('暗号保管庫ゲート', '<div class="log-content" style="color:var(--green);">✅ 暗号保管庫は解錠済みです。</div>');
+        return;
+      }
+      if (targetType === 'BRIDGE' && gameState.bridgeUnlocked) {
+        openModal('司令室ゲート', '<div class="log-content" style="color:var(--green);">✅ 司令室セキュリティゲートは解錠済みです。</div>');
+        return;
+      }
+
+      gameState.activeKeypadTarget = targetType;
+      gameState.keypadInput = '';
+
+      const titleText = targetType === 'VAULT' ? 'VAULT SECURITY KEYPAD' : 'BRIDGE SECURITY KEYPAD';
+      const hintText = targetType === 'VAULT'
+        ? '暗号保管庫へ入るには4桁のコードが必要です。（ヒント：西ラボ内の「保管庫アクセスメモ」を調査せよ）'
+        : '司令ブリッジへ入るには4桁のコードが必要です。（ヒント：暗号保管庫の「通信周波数チューナー」で星図データを復元せよ）';
+      const correctCode = targetType === 'VAULT' ? '4816' : '7394';
+
+      const renderKeypad = () => {
+        const disp = gameState.keypadInput.padEnd(4, '_');
+        let html = `
+          <p style="margin-bottom:12px; font-size:0.9rem; color:#b4d8e7;">${hintText}</p>
+          <div class="keypad-display">${disp}</div>
+          <div class="keypad-grid">
+            ${[1,2,3,4,5,6,7,8,9,'C',0,'OK'].map(k => `<button class="key-btn" data-key="${k}">${k}</button>`).join('')}
+          </div>
+        `;
+        openModal(titleText, html);
+
+        document.querySelectorAll('.key-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const val = btn.dataset.key;
+            sound.playClick();
+            if (val === 'C') {
+              gameState.keypadInput = '';
+              renderKeypad();
+            } else if (val === 'OK') {
+              if (gameState.keypadInput === correctCode) {
+                gameState.hintEndTime = 0;
+                sound.playMissionClear();
+                sound.playDoor();
+                if (targetType === 'VAULT') {
+                  gameState.vaultUnlocked = true;
+                  door2.stripe.material.color.setHex(0x00ff88);
+                  door2.stripe.material.emissive.setHex(0x00ff88);
+                  const col = colliders.find(c => c.id === 'door2');
+                  if (col) col.active = false;
+                  updateMission(3);
+                  showToast('🔓 暗号保管庫の隔壁が開放されました！');
+                  openModal('VAULT UNLOCKED', '<div class="log-content" style="color:var(--green);">✅ パスコード [4816] 認証完了。\n奥の暗号保管庫へ進入できます。</div>');
+                } else {
+                  gameState.bridgeUnlocked = true;
+                  door3.stripe.material.color.setHex(0x00ff88);
+                  door3.stripe.material.emissive.setHex(0x00ff88);
+                  const col = colliders.find(c => c.id === 'door3');
+                  if (col) col.active = false;
+                  updateMission(5);
+                  showToast('🔓 司令ブリッジへのメインゲートが開放されました！');
+                  openModal('BRIDGE UNLOCKED', '<div class="log-content" style="color:var(--green);">✅ パスコード [7394] 認証完了。\n司令ブリッジおよび北東観測デッキへ進入できます。</div>');
+                }
+              } else {
+                sound.playAlarm();
+                gameState.keypadInput = '';
+                showToast('❌ パスコードが一致しません！');
+                renderKeypad();
+              }
+            } else if (gameState.keypadInput.length < 4) {
+              gameState.keypadInput += val;
+              renderKeypad();
+            }
+          });
+        });
+      };
+      renderKeypad();
+    }
+
+    function openSignalTuner() {
+      if (gameState.signalRestored) {
+        openModal('通信周波数チューナー', '<div class="log-content" style="color:var(--green);">✅ 通信波形は同期済みです。復元された星図データ（コード: 7394）は所持品に保存されています。</div>');
+        return;
+      }
+
+      const html = `
+        <p style="font-size:0.9rem; color:#b4d8e7; margin-bottom:10px;">
+          3つのパラメータを目標値に揃えて、破損した星図通信データを復元してください。<br>
+          <strong>目標値：周波数 = 70 Hz ／ 位相 = 40 deg ／ 出力ゲイン = 85 %</strong>
+        </p>
+        <div class="tuner-row">
+          <div>周波数 (TARGET: 70 Hz) : <strong id="val-freq" style="color:var(--cyan);">${gameState.tunerValues.freq} Hz</strong></div>
+          <input type="range" id="rng-freq" min="0" max="100" step="5" value="${gameState.tunerValues.freq}">
+        </div>
+        <div class="tuner-row">
+          <div>位相シフト (TARGET: 40 deg) : <strong id="val-phase" style="color:var(--cyan);">${gameState.tunerValues.phase} deg</strong></div>
+          <input type="range" id="rng-phase" min="0" max="100" step="5" value="${gameState.tunerValues.phase}">
+        </div>
+        <div class="tuner-row">
+          <div>出力ゲイン (TARGET: 85 %) : <strong id="val-gain" style="color:var(--cyan);">${gameState.tunerValues.gain} %</strong></div>
+          <input type="range" id="rng-gain" min="0" max="100" step="5" value="${gameState.tunerValues.gain}">
+        </div>
+        <div style="text-align:center; margin-top:16px;">
+          <button id="btn-sync-signal" class="sf-btn">波形同期を実行</button>
+        </div>
+      `;
+      openModal('SIGNAL FREQUENCY DECODER', html);
+
+      const rf = document.getElementById('rng-freq');
+      const rp = document.getElementById('rng-phase');
+      const rg = document.getElementById('rng-gain');
+
+      rf.oninput = () => { gameState.tunerValues.freq = Number(rf.value); document.getElementById('val-freq').textContent = `${rf.value} Hz`; };
+      rp.oninput = () => { gameState.tunerValues.phase = Number(rp.value); document.getElementById('val-phase').textContent = `${rp.value} deg`; };
+      rg.oninput = () => { gameState.tunerValues.gain = Number(rg.value); document.getElementById('val-gain').textContent = `${rg.value} %`; };
+
+      document.getElementById('btn-sync-signal').addEventListener('click', () => {
+        if (gameState.tunerValues.freq === 70 && gameState.tunerValues.phase === 40 && gameState.tunerValues.gain === 85) {
+          gameState.signalRestored = true;
+          gameState.hintEndTime = 0;
+          addItemToInventory('STAR_DATA');
+          sound.playMissionClear();
+          updateMission(4);
+          openModal('DATA RESTORED', `<div class="log-content" style="color:var(--green);">✅ 通信データの復元に成功しました！\n\n${ITEMS.STAR_DATA.desc}</div>`);
+        } else {
+          sound.playAlarm();
+          showToast('⚠️ 波形が一致しません。3つの数値すべてを目標値に合わせてください。');
+        }
+      });
+    }
+
+    function openValvePuzzle() {
+      if (gameState.reactorGateOpen) {
+        openModal('冷却バルブ制御盤', '<div class="log-content" style="color:var(--green);">✅ 冷却ライン圧力が正常化し、奥の「主リアクター炉心室」への隔離扉が開放されています。</div>');
+        return;
+      }
+
+      gameState.valveSequence = [];
+      const renderValves = () => {
+        const seqText = gameState.valveSequence.length === 0 ? '未入力' : gameState.valveSequence.join(' → ');
+        const html = `
+          <p style="font-size:0.9rem; color:#b4d8e7; margin-bottom:10px;">
+            炉心隔離扉の圧力を抜くため、3つの冷却バルブを<strong>正しい順番</strong>で開放してください。<br>
+            （ヒント：北東観測デッキにある「冷却系緊急マニュアル」を参照せよ）
+          </p>
+          <div style="text-align:center; margin:10px 0; font-weight:bold; color:var(--cyan);">現在の開放順: ${seqText}</div>
+          <div class="valve-grid">
+            <button class="valve-btn" data-color="RED" style="background:rgba(255,42,85,0.35); border-color:var(--red);">赤バルブ</button>
+            <button class="valve-btn" data-color="BLUE" style="background:rgba(0,243,255,0.35); border-color:var(--cyan);">青バルブ</button>
+            <button class="valve-btn" data-color="YELLOW" style="background:rgba(255,170,0,0.35); border-color:var(--amber);">黄バルブ</button>
+          </div>
+        `;
+        openModal('COOLANT PRESSURE VALVES', html);
+
+        document.querySelectorAll('.valve-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const col = btn.dataset.color;
+            if (gameState.valveSequence.includes(col)) return;
+            sound.playClick();
+            gameState.valveSequence.push(col);
+
+            if (gameState.valveSequence.length === 3) {
+              if (gameState.valveSequence[0] === 'BLUE' && gameState.valveSequence[1] === 'YELLOW' && gameState.valveSequence[2] === 'RED') {
+                gameState.reactorGateOpen = true;
+                gameState.hintEndTime = 0;
+                sound.playMissionClear();
+                sound.playDoor();
+                door4.stripe.material.color.setHex(0x00ff88);
+                door4.stripe.material.emissive.setHex(0x00ff88);
+                const c = colliders.find(item => item.id === 'door4');
+                if (c) c.active = false;
+                updateMission(5);
+                showToast('❄️ 冷却圧力正常化！主リアクター炉心室の隔離扉が開きました！');
+                openModal('REACTOR GATE OPEN', '<div class="log-content" style="color:var(--green);">✅ バルブ開放順序 [青 → 黄 → 赤] 確認。\n奥の主リアクター炉心室へ進入できます。</div>');
+              } else {
+                sound.playAlarm();
+                showToast('❌ 開放順序が誤っているため安全弁がリセットされました！');
+                gameState.valveSequence = [];
+                renderValves();
+              }
+            } else {
+              renderValves();
+            }
+          });
+        });
+      };
+      renderValves();
+    }
+
+    function handleReactorControl() {
+      if (gameState.reactorOnline) {
+        openModal('リアクター炉心制御盤', '<div class="log-content" style="color:var(--green);">✅ 主リアクター出力 100% 安定稼働中。脱出ポッドへの電力供給が完了しています。</div>');
+        return;
+      }
+
+      if (gameState.inventory.includes('REACTOR_CELL')) {
+        openModal('REACTOR CORE CONTROL', `
+          <div class="log-content">
+            ⚠️ 主リアクター出力低下中（現在 12%）<br>
+            所持している <strong>[🔋 高出力燃料セル]</strong> を装填してリアクターを再起動しますか？
+          </div>
+          <div style="margin-top:16px; text-align:center;">
+            <button id="btn-insert-cell" class="sf-btn">燃料セルを装填して再起動</button>
+          </div>
+        `);
+        document.getElementById('btn-insert-cell').addEventListener('click', () => {
+          gameState.reactorOnline = true;
+          gameState.hintEndTime = 0;
+          reactorPillar.material.color.setHex(0x00f3ff);
+          reactorPillar.material.emissive.setHex(0x00f3ff);
+          reactorLight.color.setHex(0x00f3ff);
+          sound.playMissionClear();
+          updateMission(6);
+          showToast('🔥 リアクター再起動完了！脱出ポッドに主電力が供給されました！');
+          closeModal();
+        });
+      } else {
+        sound.playAlarm();
+        openModal('REACTOR CORE WARNING', `
+          <div class="log-content" style="border-color:var(--red);">
+            ⚠️ <strong>エラー：高出力燃料セルが未装填です</strong><br><br>
+            西翼奥の「暗号保管庫」から高出力燃料セルを回収してください。
+          </div>
+        `);
+      }
+    }
+
+    function handleEscapeConsole() {
+      const hasReactor = gameState.reactorOnline;
+      const hasKey = gameState.inventory.includes('ESCAPE_KEY');
+
+      if (hasReactor && hasKey) {
+        openModal('ESCAPE POD LAUNCH SYSTEM', `
+          <div class="log-content" style="border-color:var(--green);">
+            ✅ 主リアクター電力供給：正常 (100%)<br>
+            ✅ 脱出ポッド起動キー：認証済み<br><br>
+            すべての脱出シークエンスが完了しました。地球帰還軌道へ発射しますか？
+          </div>
+          <div style="margin-top:18px; text-align:center;">
+            <button id="btn-launch-pod" class="sf-btn">脱出ポッドを発射する</button>
+          </div>
+        `);
+        document.getElementById('btn-launch-pod').addEventListener('click', () => {
+          closeModal();
+          triggerEnding();
+        });
+      } else {
+        sound.playAlarm();
+        openModal('ESCAPE POD SYSTEM LOCKED', `
+          <div class="log-content" style="border-color:var(--amber);">
+            ⚠️ <strong>発射シークエンス未完了</strong><br><br>
+            ・主リアクター電力供給：${hasReactor ? '<span style="color:var(--green)">完了</span>' : '<span style="color:var(--red)">未完了（東翼最奥リアクター炉心へ）</span>'}<br>
+            ・脱出ポッド起動キー：${hasKey ? '<span style="color:var(--green)">認証済み</span>' : '<span style="color:var(--red)">未所持（司令ブリッジ内を探索せよ）</span>'}
+          </div>
+        `);
+      }
+    }
+
+    function executeInteraction(obj) {
+      if (!obj) return;
+      const id = obj.actionId;
+
+      if (id === 'POWER_PUZZLE') openPowerPuzzle();
+      else if (id === 'LAB_LOG') {
+        openModal('RESEARCH LOG #042 // 事故報告書', `
+          <div class="log-content">
+            <strong>【記録日時：2148.11.04 - 観測主任ログ】</strong>\n
+            未知の結晶体「ゼロ・コア」が臨界反応を開始し、ステーション全区画が封鎖された。\n
+            予備の燃料セルと通信デコーダーは西翼奥の<strong>「暗号保管庫」</strong>に保管してある。\n
+            保管庫の暗証番号メモはこのラボのどこかに置いておいた。
+          </div>
+        `);
+      }
+      else if (id === 'VAULT_KEYPAD') openKeypadPuzzle('VAULT');
+      else if (id === 'SIGNAL_TUNER') openSignalTuner();
+      else if (id === 'BRIDGE_KEYPAD') openKeypadPuzzle('BRIDGE');
+      else if (id === 'STAR_TERMINAL') {
+        openModal('STARMAP ARCHIVE // 観測記録', `
+          <div class="log-content">
+            <strong>【深宇宙観測デッキ記録】</strong>\n
+            セクター09の重力異常値：99.4%（臨界突破寸前）\n
+            東翼の主リアクター炉心室は安全のため隔離ロックされている。\n
+            解除するには冷却室のバルブ制御盤を操作する必要がある。手順書はこのデッキのどこかに保管されている。
+          </div>
+        `);
+      }
+      else if (id === 'VALVE_PUZZLE') openValvePuzzle();
+      else if (id === 'REACTOR_CONTROL') handleReactorControl();
+      else if (id === 'ESCAPE_CONSOLE') handleEscapeConsole();
+      else if (id === 'USE_O2' && !obj.collected) {
+        obj.collected = true;
+        obj.group.visible = false;
+        gameState.o2 = Math.min(100.0, gameState.o2 + 25.0);
+        sound.playItem();
+        showToast('🫧 予備酸素ボンベを使用！酸素残量が +25% 回復しました！');
+      }
+      else if (id.startsWith('PICKUP_') && !obj.collected) {
+        const itemKey = id.replace('PICKUP_', '');
+        obj.collected = true;
+        obj.group.visible = false;
+        gameState.hintEndTime = 0;
+        addItemToInventory(itemKey);
+        openModal(`${ITEMS[itemKey].name} 取得`, `<div class="log-content">${ITEMS[itemKey].icon} <strong>${ITEMS[itemKey].name}</strong>\n\n${ITEMS[itemKey].desc}</div>`);
+      }
+    }
+
+    /* =========================================================================
+       10. プレイヤー移動・当たり判定・カメラ操作・VRコントローラー
+       ========================================================================= */
+    const keys = {};
+    let yaw = 0;
+    let pitch = 0;
+    let velocityY = 0;
+    let isGrounded = true;
+    const PLAYER_RADIUS = 0.45;
+    const GRAVITY = -18.0;
+    const JUMP_SPEED = 6.6;
+    const MOVE_SPEED = 5.5;
+
+    window.addEventListener('keydown', (e) => {
+      keys[e.code] = true;
+
+      if (e.code === 'Escape') {
+        if (gameState.modalOpen) closeModal();
+        else if (gameState.screen === 'playing') togglePause();
+      }
+      if (e.code === 'KeyN' && gameState.screen === 'playing' && !gameState.paused) {
+        triggerNavigationHint();
+      }
+      if (e.code === 'KeyM' && gameState.screen === 'playing' && !gameState.paused) {
+        if (gameState.modalOpen) closeModal();
+        else openStationMap();
+      }
+      if (e.code === 'KeyH' && gameState.screen === 'playing' && !gameState.paused) {
+        if (gameState.modalOpen) closeModal();
+        else openHelpModal();
+      }
+      if ((e.code === 'KeyI' || e.code === 'Tab') && gameState.screen === 'playing' && !gameState.paused) {
+        e.preventDefault();
+        if (gameState.modalOpen) closeModal();
+        else {
+          const listHtml = gameState.inventory.length === 0
+            ? '<div class="log-content">現在アイテムを所持していません。</div>'
+            : gameState.inventory.map(k => `<div class="log-content" style="margin-bottom:10px;">${ITEMS[k].icon} <strong>${ITEMS[k].name}</strong><br>${ITEMS[k].desc}</div>`).join('');
+          openModal('INVENTORY // 所持品一覧', listHtml);
+        }
+      }
+      if (e.code === 'KeyE' && gameState.screen === 'playing' && !gameState.paused && !gameState.modalOpen) {
+        if (currentTargetInteractable) executeInteraction(currentTargetInteractable);
+      }
+      if (e.code === 'Space' && isGrounded && gameState.screen === 'playing' && !gameState.paused && !gameState.modalOpen) {
+        velocityY = JUMP_SPEED;
+        isGrounded = false;
+      }
+    });
+
+    window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+    renderer.domElement.addEventListener('click', () => {
+      if (gameState.screen === 'playing' && !gameState.paused && !gameState.modalOpen && !renderer.xr.isPresenting) {
+        if (document.pointerLockElement !== renderer.domElement) {
+          renderer.domElement.requestPointerLock?.();
+        } else if (currentTargetInteractable) {
+          executeInteraction(currentTargetInteractable);
+        }
+      }
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (document.pointerLockElement === renderer.domElement && gameState.screen === 'playing' && !gameState.paused && !gameState.modalOpen) {
+        yaw -= e.movementX * 0.0022;
+        pitch -= e.movementY * 0.0022;
+        pitch = Math.max(-Math.PI * 0.44, Math.min(Math.PI * 0.44, pitch));
+      }
+    });
+
+    const isTouchDevice = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+    let joyX = 0, joyY = 0;
+    const movePad = document.getElementById('move-pad');
+    const moveKnob = document.getElementById('move-knob');
+
+    movePad.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      const rect = movePad.getBoundingClientRect();
+      const t = e.touches[0];
+      const dx = t.clientX - (rect.left + rect.width / 2);
+      const dy = t.clientY - (rect.top + rect.height / 2);
+      const maxR = 42;
+      const dist = Math.min(Math.hypot(dx, dy), maxR);
+      const angle = Math.atan2(dy, dx);
+      joyX = (Math.cos(angle) * dist) / maxR;
+      joyY = (Math.sin(angle) * dist) / maxR;
+      moveKnob.style.transform = `translate(calc(-50% + ${joyX * maxR}px), calc(-50% + ${joyY * maxR}px))`;
+    }, { passive: false });
+
+    movePad.addEventListener('touchend', () => {
+      joyX = 0; joyY = 0;
+      moveKnob.style.transform = 'translate(-50%, -50%)';
+    });
+
+    let lastTouchX = null, lastTouchY = null;
+    renderer.domElement.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 1) {
+        lastTouchX = e.touches[0].clientX;
+        lastTouchY = e.touches[0].clientY;
+      }
+    });
+    renderer.domElement.addEventListener('touchmove', (e) => {
+      if (e.touches.length === 1 && lastTouchX !== null && gameState.screen === 'playing' && !gameState.modalOpen) {
+        const dx = e.touches[0].clientX - lastTouchX;
+        const dy = e.touches[0].clientY - lastTouchY;
+        yaw -= dx * 0.005;
+        pitch = Math.max(-1.2, Math.min(1.2, pitch - dy * 0.005));
+        lastTouchX = e.touches[0].clientX;
+        lastTouchY = e.touches[0].clientY;
+      }
+    });
+
+    document.getElementById('mob-jump').addEventListener('click', () => {
+      if (isGrounded) { velocityY = JUMP_SPEED; isGrounded = false; }
+    });
+    document.getElementById('mob-interact').addEventListener('click', () => {
+      if (currentTargetInteractable) executeInteraction(currentTargetInteractable);
+    });
+
+    const controller1 = renderer.xr.getController(0);
+    const controller2 = renderer.xr.getController(1);
+    playerRig.add(controller1);
+    playerRig.add(controller2);
+
+    const laserGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -4)]);
+    const laserMat = new THREE.LineBasicMaterial({ color: 0x00f3ff });
+    controller1.add(new THREE.Line(laserGeo, laserMat));
+    controller2.add(new THREE.Line(laserGeo, laserMat));
+
+    function handleVRSelect() { if (currentTargetInteractable) executeInteraction(currentTargetInteractable); }
+    controller1.addEventListener('selectstart', handleVRSelect);
+    controller2.addEventListener('selectstart', handleVRSelect);
+
+    function resolveCollisions(pos) {
+      for (const box of colliders) {
+        if (!box.active) continue;
+        const closestX = Math.max(box.minX, Math.min(pos.x, box.maxX));
+        const closestZ = Math.max(box.minZ, Math.min(pos.z, box.maxZ));
+        const dx = pos.x - closestX;
+        const dz = pos.z - closestZ;
+        const distSq = dx * dx + dz * dz;
+
+        if (distSq < PLAYER_RADIUS * PLAYER_RADIUS) {
+          const dist = Math.sqrt(distSq) || 0.001;
+          const overlap = PLAYER_RADIUS - dist;
+          pos.x += (dx / dist) * overlap;
+          pos.z += (dz / dist) * overlap;
+        }
+      }
+    }
+
+    let currentTargetInteractable = null;
+
+    function updateInteractionTarget() {
+      if (gameState.screen !== 'playing' || gameState.paused || gameState.modalOpen) {
+        currentTargetInteractable = null;
+        document.getElementById('interact-prompt').classList.add('hidden');
+        document.getElementById('crosshair').classList.remove('active');
+        return;
+      }
+
+      const camWorldPos = new THREE.Vector3();
+      camera.getWorldPosition(camWorldPos);
+      const camDir = new THREE.Vector3();
+      camera.getWorldDirection(camDir);
+
+      let best = null;
+      let bestScore = Infinity;
+
+      for (const item of interactables) {
+        if (item.collected) continue;
+        const toItem = item.worldPos.clone().sub(camWorldPos);
+        const dist = toItem.length();
+        if (dist < 3.4) {
+          const angle = camDir.angleTo(toItem.normalize());
+          if (angle < 0.42 && dist < bestScore) {
+            bestScore = dist;
+            best = item;
+          }
+        }
+      }
+
+      currentTargetInteractable = best;
+      const promptEl = document.getElementById('interact-prompt');
+      const chEl = document.getElementById('crosshair');
+
+      if (best) {
+        promptEl.textContent = `[E / クリック] ${best.label}`;
+        promptEl.classList.remove('hidden');
+        chEl.classList.add('active');
+      } else {
+        promptEl.classList.add('hidden');
+        chEl.classList.remove('active');
+      }
+    }
+
+    function updateAreaDisplay(pos) {
+      const roomEl = document.getElementById('room-name');
+      if (pos.z > 7) roomEl.textContent = 'AREA: 医療・冷凍睡眠区画';
+      else if (pos.x < -18) roomEl.textContent = 'AREA: 西翼・暗号保管庫';
+      else if (pos.x < -7) roomEl.textContent = 'AREA: 西翼・データ解析ラボ';
+      else if (pos.x > 18) roomEl.textContent = 'AREA: 東翼・主リアクター炉心室';
+      else if (pos.x > 7 && pos.z > -7) roomEl.textContent = 'AREA: 東翼・冷却バルブ制御室';
+      else if (pos.x > 7 && pos.z <= -7) roomEl.textContent = 'AREA: 北東・星図観測デッキ';
+      else if (pos.z < -7) roomEl.textContent = 'AREA: 司令ブリッジ＆脱出ベイ';
+      else roomEl.textContent = 'AREA: 中央ホログラムハブ';
+    }
+
+    /* =========================================================================
+       11. 画面遷移・ゲーム開始・一時停止・クリア・リスタート
+       ========================================================================= */
+    function openBriefing(useVR = false) {
+      sound.init();
+      sound.playClick();
+      gameState.pendingVR = useVR;
+      document.getElementById('start-screen').classList.add('hidden');
+      document.getElementById('briefing-screen').classList.remove('hidden');
+    }
+
+    function startGame(useVR = false) {
+      sound.init();
+      sound.playClick();
+      sound.startBGM();
+
+      gameState.screen = 'playing';
+      gameState.paused = false;
+      gameState.modalOpen = false;
+      gameState.o2 = 100.0;
+      gameState.startTime = performance.now();
+      gameState.hintEndTime = 0;
+      gameState.powerRestored = false;
+      gameState.vaultUnlocked = false;
+      gameState.signalRestored = false;
+      gameState.bridgeUnlocked = false;
+      gameState.reactorGateOpen = false;
+      gameState.reactorOnline = false;
+      gameState.inventory = [];
+      gameState.circuitRotations = [1, 2, 0, 3, 1, 2, 0, 1, 0];
+      gameState.tunerValues = { freq: 20, phase: 80, gain: 35 };
+      gameState.valveSequence = [];
+
+      [door1, door2, door3, door4].forEach(d => {
+        d.mesh.position.y = 1.6;
+        d.stripe.position.y = 1.6;
+        d.stripe.material.color.setHex(0xff2a55);
+        d.stripe.material.emissive.setHex(0xff2a55);
+      });
+
+      colliders.forEach(c => { c.active = true; });
+      pickupList.forEach(p => { p.collected = false; p.group.visible = true; });
+      o2Tanks.forEach(t => { t.collected = false; t.group.visible = true; });
+
+      reactorPillar.material.color.setHex(0xff2a55);
+      reactorPillar.material.emissive.setHex(0xff2a55);
+      reactorLight.color.setHex(0xff2a55);
+
+      playerRig.position.set(0, 0, 14.5);
+      yaw = 0;
+      pitch = 0;
+      velocityY = 0;
+
+      updateInventoryUI();
+      updateMission(1);
+
+      document.getElementById('start-screen').classList.add('hidden');
+      document.getElementById('briefing-screen').classList.add('hidden');
+      document.getElementById('pause-screen').classList.add('hidden');
+      document.getElementById('gameover-screen').classList.add('hidden');
+      document.getElementById('clear-screen').classList.add('hidden');
+      document.getElementById('hud').classList.remove('hidden');
+
+      if (isTouchDevice) document.getElementById('mobile-controls').classList.remove('hidden');
+
+      const flash = document.getElementById('wake-flash');
+      flash.style.opacity = '1';
+      setTimeout(() => { flash.style.opacity = '0'; }, 100);
+      showToast('🧭 左上の「目標の部屋」へ向かい探索を開始せよ！（迷ったら[N]キーでヒント）');
+
+      if (useVR && gameState.vrSupported) {
+        navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor'] })
+          .then(session => renderer.xr.setSession(session))
+          .catch(() => showToast('VRセッションの開始に失敗しました。PCモードで続行します。'));
+      } else {
+        renderer.domElement.requestPointerLock?.();
+      }
+    }
+
+    function togglePause() {
+      if (gameState.screen !== 'playing') return;
+      gameState.paused = !gameState.paused;
+      const pauseScreen = document.getElementById('pause-screen');
+      if (gameState.paused) {
+        if (document.pointerLockElement) document.exitPointerLock();
+        pauseScreen.classList.remove('hidden');
+      } else {
+        pauseScreen.classList.add('hidden');
+        if (!renderer.xr.isPresenting) renderer.domElement.requestPointerLock?.();
+      }
+    }
+
+    function triggerGameOver() {
+      gameState.screen = 'gameover';
+      if (document.pointerLockElement) document.exitPointerLock();
+      sound.playAlarm();
+      document.getElementById('hud').classList.add('hidden');
+      document.getElementById('mobile-controls').classList.add('hidden');
+      document.getElementById('gameover-screen').classList.remove('hidden');
+    }
+
+    function triggerEnding() {
+      gameState.screen = 'clear';
+      if (document.pointerLockElement) document.exitPointerLock();
+      sound.playMissionClear();
+      const elapsedSec = Math.floor((performance.now() - gameState.startTime) / 1000);
+      const mins = Math.floor(elapsedSec / 60);
+      const secs = elapsedSec % 60;
+      document.getElementById('clear-stats').textContent =
+        `クリアタイム: ${mins}分${secs}秒 ｜ 残存酸素: ${gameState.o2.toFixed(1)}%`;
+
+      document.getElementById('hud').classList.add('hidden');
+      document.getElementById('mobile-controls').classList.add('hidden');
+      document.getElementById('clear-screen').classList.remove('hidden');
+    }
+
+    document.getElementById('btn-to-briefing-pc').addEventListener('click', () => openBriefing(false));
+    document.getElementById('btn-to-briefing-vr').addEventListener('click', () => openBriefing(true));
+    document.getElementById('btn-launch-mission').addEventListener('click', () => startGame(gameState.pendingVR));
+    document.getElementById('btn-back-title').addEventListener('click', () => {
+      document.getElementById('briefing-screen').classList.add('hidden');
+      document.getElementById('start-screen').classList.remove('hidden');
+    });
+
+    document.getElementById('btn-hud-hint').addEventListener('click', triggerNavigationHint);
+    document.getElementById('minimap-container').addEventListener('click', openStationMap);
+    document.getElementById('btn-hud-map').addEventListener('click', openStationMap);
+    document.getElementById('btn-hud-help').addEventListener('click', openHelpModal);
+    document.getElementById('btn-hud-vr').addEventListener('click', () => {
+      if (gameState.vrSupported && !renderer.xr.isPresenting) {
+        navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] })
+          .then(s => renderer.xr.setSession(s));
+      }
+    });
+    document.getElementById('btn-hud-pause').addEventListener('click', togglePause);
+    document.getElementById('btn-hud-inv').addEventListener('click', () => {
+      const listHtml = gameState.inventory.length === 0
+        ? '<div class="log-content">現在アイテムを所持していません。</div>'
+        : gameState.inventory.map(k => `<div class="log-content" style="margin-bottom:10px;">${ITEMS[k].icon} <strong>${ITEMS[k].name}</strong><br>${ITEMS[k].desc}</div>`).join('');
+      openModal('INVENTORY // 所持品一覧', listHtml);
+    });
+    document.getElementById('btn-resume').addEventListener('click', togglePause);
+    document.getElementById('btn-toggle-audio').addEventListener('click', (e) => {
+      sound.enabled = !sound.enabled;
+      e.target.textContent = `BGM / 効果音: ${sound.enabled ? 'ON' : 'OFF'}`;
+    });
+    document.getElementById('btn-restart-pause').addEventListener('click', () => startGame(false));
+    document.getElementById('btn-restart-over').addEventListener('click', () => startGame(false));
+    document.getElementById('btn-restart-clear').addEventListener('click', () => startGame(false));
+
+    /* =========================================================================
+       12. メインアニメーション＆ゲームループ
+       ========================================================================= */
+    const clock = new THREE.Clock();
+    const minimapCanvas = document.getElementById('minimap-canvas');
+    const hintBtnEl = document.getElementById('btn-hud-hint');
+    const radarStatusEl = document.getElementById('radar-status-label');
+
+    renderer.setAnimationLoop(() => {
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const elapsed = clock.getElapsedTime();
+
+      stars.rotation.y = elapsed * 0.008;
+      planetGroup.rotation.y = elapsed * 0.03;
+      holoRing.rotation.x = elapsed * 1.1;
+      holoRing.rotation.y = elapsed * 0.7;
+      holoCore.rotation.y = -elapsed * 1.6;
+      dustParticles.rotation.y = elapsed * 0.02;
+
+      // ナビヒント有効時のみ3D光の柱を表示＆アニメーション
+      const hintActive = isHintActive();
+      if (hintActive) {
+        const curObj = getCurrentObjectiveInfo();
+        const remainSec = Math.ceil((gameState.hintEndTime - performance.now()) / 1000);
+        objectiveBeacon.visible = true;
+        objectiveBeacon.position.set(curObj.x, 2.1, curObj.z);
+        objectiveBeacon.rotation.y = elapsed * 1.5;
+        objectiveBeacon.material.opacity = 0.24 + Math.sin(elapsed * 5) * 0.12;
+        hintBtnEl.classList.add('active');
+        hintBtnEl.textContent = `ヒント中 (${remainSec}s)`;
+        radarStatusEl.style.color = '#ff4d6d';
+        radarStatusEl.textContent = '● 目的地表示中';
+      } else {
+        objectiveBeacon.visible = false;
+        hintBtnEl.classList.remove('active');
+        hintBtnEl.textContent = 'ナビヒント [N]';
+        radarStatusEl.style.color = '#ffaa00';
+        radarStatusEl.textContent = '■ 目標エリア表示';
+      }
+
+      pickupList.forEach((p, idx) => {
+        if (!p.collected) {
+          p.mesh.rotation.y = elapsed * 2.2 + idx;
+          p.mesh.position.y = 1.15 + Math.sin(elapsed * 3 + idx) * 0.08;
+        }
+      });
+
+      o2Tanks.forEach((t, idx) => {
+        if (!t.collected) {
+          t.mesh.rotation.y = elapsed * 1.8 + idx;
+          t.mesh.position.y = 0.9 + Math.sin(elapsed * 2.5 + idx) * 0.06;
+        }
+      });
+
+      if (gameState.powerRestored && door1.mesh.position.y < 4.4) { door1.mesh.position.y += dt * 2.5; door1.stripe.position.y += dt * 2.5; }
+      if (gameState.vaultUnlocked && door2.mesh.position.y < 4.4) { door2.mesh.position.y += dt * 2.5; door2.stripe.position.y += dt * 2.5; }
+      if (gameState.bridgeUnlocked && door3.mesh.position.y < 4.4) { door3.mesh.position.y += dt * 2.5; door3.stripe.position.y += dt * 2.5; }
+      if (gameState.reactorGateOpen && door4.mesh.position.y < 4.4) { door4.mesh.position.y += dt * 2.5; door4.stripe.position.y += dt * 2.5; }
+
+      if (gameState.screen === 'playing' && !gameState.paused) {
+        gameState.o2 = Math.max(0, gameState.o2 - dt * 0.14);
+        const o2El = document.getElementById('o2-display');
+        o2El.textContent = `${gameState.o2.toFixed(1)}%`;
+        if (gameState.o2 < 25) o2El.classList.add('warning');
+        else o2El.classList.remove('warning');
+
+        if (gameState.o2 <= 0) triggerGameOver();
+
+        if (!gameState.modalOpen) {
+          let forwardInput = 0;
+          let rightInput = 0;
+
+          if (keys['KeyW'] || keys['ArrowUp']) forwardInput += 1;
+          if (keys['KeyS'] || keys['ArrowDown']) forwardInput -= 1;
+          if (keys['KeyD'] || keys['ArrowRight']) rightInput += 1;
+          if (keys['KeyA'] || keys['ArrowLeft']) rightInput -= 1;
+
+          forwardInput -= joyY;
+          rightInput += joyX;
+
+          if (renderer.xr.isPresenting) {
+            const session = renderer.xr.getSession();
+            if (session) {
+              for (const src of session.inputSources) {
+                if (src.gamepad && src.gamepad.axes.length >= 4) {
+                  rightInput += src.gamepad.axes[2];
+                  forwardInput -= src.gamepad.axes[3];
+                }
+              }
+            }
+          }
+
+          const moveDir = new THREE.Vector3();
+          if (renderer.xr.isPresenting) {
+            camera.getWorldDirection(moveDir);
+            moveDir.y = 0;
+            moveDir.normalize();
+          } else {
+            camera.rotation.order = 'YXZ';
+            camera.rotation.y = yaw;
+            camera.rotation.x = pitch;
+            moveDir.set(-Math.sin(yaw), 0, -Math.cos(yaw));
+          }
+
+          const rightDir = new THREE.Vector3().crossVectors(moveDir, new THREE.Vector3(0, 1, 0)).normalize();
+          const wishVel = new THREE.Vector3()
+            .addScaledVector(moveDir, forwardInput)
+            .addScaledVector(rightDir, rightInput);
+
+          if (wishVel.lengthSq() > 0.001) {
+            wishVel.normalize().multiplyScalar(MOVE_SPEED * dt);
+            playerRig.position.add(wishVel);
+          }
+
+          if (!isGrounded || velocityY !== 0) {
+            velocityY += GRAVITY * dt;
+            playerRig.position.y += velocityY * dt;
+            if (playerRig.position.y <= 0) {
+              playerRig.position.y = 0;
+              velocityY = 0;
+              isGrounded = true;
+            }
+          }
+
+          resolveCollisions(playerRig.position);
+          updateAreaDisplay(playerRig.position);
+        }
+
+        updateInteractionTarget();
+        drawStationRadar(minimapCanvas, elapsed, false);
+      }
+
+      renderer.render(scene, camera);
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>
