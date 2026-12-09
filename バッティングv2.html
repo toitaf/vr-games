@@ -1,0 +1,125 @@
+<!-- ... existing code ... -->
+    // Pivot container that aligns the bat's grip center (y = 0.14m) directly to the Quest 3 controller grip origin (0,0,0)
+    const batHolder = new THREE.Group();
+    batHolder.visible = false; // Hidden until "▶ スタート" is pressed!
+    const batMesh = createRealisticBat();
+    // Place the exact center of the rubber grip (y = 0.14m) at (0,0,0) so the hand holds the grip directly
+    batMesh.position.set(0, -0.14, 0);
+    batHolder.add(batMesh);
+    scene.add(batHolder);
+
+    // Visual grip ring & virtual controller body so the user can see exact 1:1 grip alignment in VR
+    function createGripVisualMesh(isRight) {
+      const group = new THREE.Group();
+      const gripBody = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.018, 0.022, 0.11, 16),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.3 })
+      );
+      gripBody.rotation.x = Math.PI / 4;
+      group.add(gripBody);
+
+      const palmRing = new THREE.Mesh(
+        new THREE.TorusGeometry(0.026, 0.004, 12, 24),
+        new THREE.MeshBasicMaterial({ color: isRight ? 0x38bdf8 : 0x94a3b8, transparent: true, opacity: 0.65 })
+      );
+      palmRing.rotation.x = Math.PI / 2;
+      group.add(palmRing);
+      return group;
+    }
+
+    // Raycaster & Laser pointer for VR UI selection
+    const vrRaycaster = new THREE.Raycaster();
+    const tempMatrix = new THREE.Matrix4();
+    const rayLineGeo = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(0, 0, -3.5)
+    ]);
+    const rayLine = new THREE.Line(
+      rayLineGeo,
+      new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.75 })
+    );
+
+    // WebXR Target Ray Controllers (for UI laser) & Grip Spaces (for exact Quest 3 controller grip alignment)
+    const controller0 = renderer.xr.getController(0);
+    const controller1 = renderer.xr.getController(1);
+    const controllerGrip0 = renderer.xr.getControllerGrip(0);
+    const controllerGrip1 = renderer.xr.getControllerGrip(1);
+
+    const gripVisual0 = createGripVisualMesh(false);
+    const gripVisual1 = createGripVisualMesh(true);
+    controllerGrip0.add(gripVisual0);
+    controllerGrip1.add(gripVisual1);
+
+    controller0.add(ctrl0TouchDot);
+    controller1.add(ctrl1TouchDot);
+    userRig.add(controller0);
+    userRig.add(controller1);
+    userRig.add(controllerGrip0);
+    userRig.add(controllerGrip1);
+
+    const xrInputSources = [null, null];
+
+    function getRightControllerIndex() {
+      const session = renderer.xr.getSession();
+      if (session && session.inputSources) {
+        for (let i = 0; i < session.inputSources.length; i++) {
+          const src = session.inputSources[i];
+          if (src) xrInputSources[i] = src;
+          if (src && src.handedness === 'right') {
+            return i;
+          }
+        }
+      }
+      for (let i = 0; i < 2; i++) {
+        if (xrInputSources[i] && xrInputSources[i].handedness === 'right') {
+          return i;
+        }
+      }
+      return 1;
+    }
+
+    function attachBatToRightController() {
+      if (!renderer.xr.isPresenting) return;
+      const rightIdx = getRightControllerIndex();
+      const leftIdx = rightIdx === 0 ? 1 : 0;
+      const rightGripSpace = rightIdx === 0 ? controllerGrip0 : controllerGrip1;
+      const leftRayCtrl = leftIdx === 0 ? controller0 : controller1;
+
+      // Exact 1:1 grip alignment: bat grip center sits directly at Quest 3 right controller grip origin (0,0,0)
+      batHolder.position.set(0, 0, 0);
+      // Match Quest 3 natural handle tilt (~42 deg forward) so barrel extends cleanly from the held grip
+      batHolder.rotation.set(-Math.PI * 0.24, 0, 0);
+      if (batHolder.parent !== rightGripSpace) {
+        rightGripSpace.add(batHolder);
+      }
+
+      // Attach UI pointer ray to the left controller
+      if (rayLine.parent !== leftRayCtrl) {
+        leftRayCtrl.add(rayLine);
+      }
+    }
+<!-- ... existing code ... -->
+    function triggerQuestHaptics(intensity = 0.85, durationMs = 110) {
+      // Vibrate the right controller holding the bat
+      const rightIdx = getRightControllerIndex();
+      const source = xrInputSources[rightIdx] || xrInputSources[1] || xrInputSources[0];
+      if (source && source.gamepad && source.gamepad.hapticActuators && source.gamepad.hapticActuators.length > 0) {
+        try {
+          source.gamepad.hapticActuators[0].pulse(intensity, durationMs);
+        } catch (e) {
+          // Ignore if unsupported
+        }
+      }
+    }
+<!-- ... existing code ... -->
+      // Update 3D floating banner & scoreboard
+      updateFloatingBanner(dt);
+
+      // Keep bat grip locked to right Quest 3 controller grip if presenting
+      if (renderer.xr.isPresenting && batHolder.visible) {
+        attachBatToRightController();
+      }
+
+      // Update Desktop Mouse Bat or VR Bat Velocity
+      updateDesktopBat(dt);
+<!-- ... existing code ... -->
