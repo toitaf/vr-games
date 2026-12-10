@@ -1,0 +1,1991 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>KAWAII VR ボーリング</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js (r128) & Cannon.js (0.6.2) 安定版CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/cannon.js/0.6.2/cannon.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800&display=swap');
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #f3dfe6;
+            font-family: 'M PLUS Rounded 1c', sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+            color: #4a3b42;
+        }
+
+        /* 3Dキャンバスコンテナ：確実に画面全体に表示 */
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+            display: block;
+        }
+
+        #canvas-container canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* パステルガラスUIパネル */
+        .kawaii-panel {
+            background: rgba(255, 250, 252, 0.88);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 2px solid #f4b8c8;
+            box-shadow: 0 6px 20px rgba(180, 110, 135, 0.18);
+        }
+
+        /* カスタムスライダー */
+        input[type=range] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: transparent;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            height: 22px;
+            width: 22px;
+            border-radius: 50%;
+            background: #f472b6;
+            cursor: pointer;
+            margin-top: -8px;
+            box-shadow: 0 2px 6px rgba(244, 114, 182, 0.5);
+            border: 2px solid #ffffff;
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 7px;
+            cursor: pointer;
+            background: #fce7f3;
+            border-radius: 999px;
+            border: 1px solid #fbcfe8;
+        }
+
+        /* ポップアップ演出アニメーション */
+        @keyframes popBanner {
+            0% { transform: translate(-50%, -50%) scale(0.4); opacity: 0; }
+            18% { transform: translate(-50%, -50%) scale(1.1); opacity: 1; }
+            28% { transform: translate(-50%, -50%) scale(1.0); opacity: 1; }
+            82% { transform: translate(-50%, -50%) scale(1.0); opacity: 1; }
+            100% { transform: translate(-50%, -50%) scale(0.85); opacity: 0; }
+        }
+        .animate-banner {
+            animation: popBanner 2.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 3Dキャンバス描画領域 -->
+    <div id="canvas-container"></div>
+
+    <!-- エラーフォールバック表示（万が一ライブラリ読み込み失敗時） -->
+    <div id="error-box" class="fixed inset-0 z-50 bg-pink-50 hidden flex-col items-center justify-center p-6 text-center">
+        <div class="kawaii-panel p-6 rounded-3xl max-w-md">
+            <div class="text-4xl mb-2">😢</div>
+            <h2 class="text-lg font-extrabold text-pink-600 mb-2">3Dエンジンの読み込みに失敗しました</h2>
+            <p id="error-detail" class="text-sm text-stone-600 mb-4">ネットワーク接続を確認して再読み込みしてください。</p>
+            <button onclick="location.reload()" class="bg-pink-400 text-white font-bold px-5 py-2.5 rounded-2xl shadow">再読み込み</button>
+        </div>
+    </div>
+
+    <!-- 上部ヘッダー (z-index: 10, pointer-events: none) -->
+    <header class="fixed top-0 left-0 right-0 z-10 p-2.5 sm:p-3.5 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+        <div class="kawaii-panel px-3.5 py-1.5 rounded-2xl flex items-center gap-2 pointer-events-auto">
+            <span class="text-xl sm:text-2xl">🎀</span>
+            <div>
+                <h1 class="text-sm sm:text-lg font-extrabold text-pink-500 leading-tight">KAWAII VR ボーリング</h1>
+                <p class="text-[10px] text-rose-400 font-bold">PASTEL BOWLING LOUNGE</p>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-1.5 sm:gap-2 pointer-events-auto">
+            <!-- 音声切替 -->
+            <button id="btn-mute" class="kawaii-panel hover:bg-pink-50 active:scale-95 transition-all px-2.5 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1 text-rose-600">
+                <span id="mute-icon">🔊</span>
+                <span class="hidden sm:inline" id="mute-label">音声ON</span>
+            </button>
+
+            <!-- カメラ視点切替 -->
+            <button id="btn-camera" class="kawaii-panel hover:bg-pink-50 active:scale-95 transition-all px-2.5 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1 text-purple-600">
+                <span>📷</span>
+                <span class="hidden sm:inline">視点切替</span>
+            </button>
+
+            <!-- リセット -->
+            <button id="btn-reset" class="kawaii-panel hover:bg-rose-50 active:scale-95 transition-all px-2.5 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1 text-rose-500">
+                <span>🔄</span>
+                <span>リセット</span>
+            </button>
+
+            <!-- VRモード -->
+            <button id="btn-vr" class="bg-gradient-to-r from-pink-400 to-purple-400 hover:from-pink-500 hover:to-purple-500 active:scale-95 transition-all px-3 py-2 rounded-xl text-xs sm:text-sm font-extrabold shadow-md text-white flex items-center gap-1">
+                <span>🥽</span>
+                <span id="vr-btn-text">VRモード</span>
+            </button>
+
+            <!-- VR強制終了ボタン（常時クリック可能・セッション中やフリーズ時にも即座に解除） -->
+            <button id="btn-vr-force-exit" title="VRモードを強制終了して通常画面に戻ります (Escキー)" class="bg-gradient-to-r from-rose-500 to-red-500 hover:from-rose-600 hover:to-red-600 active:scale-95 transition-all px-3 py-2 rounded-xl text-xs sm:text-sm font-extrabold shadow-md text-white border-2 border-white flex items-center gap-1">
+                <span>🛑</span>
+                <span>VR強制終了</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- スコア表 HUD -->
+    <section class="fixed top-14 sm:top-16 left-1/2 -translate-x-1/2 z-10 w-[96%] max-w-4xl pointer-events-none">
+        <div class="kawaii-panel rounded-2xl p-2 sm:p-2.5 pointer-events-auto">
+            <div class="flex items-center justify-between mb-1 px-1">
+                <span class="text-xs font-extrabold text-pink-500 flex items-center gap-1">
+                    <span>🍓</span> スコアボード
+                </span>
+                <span id="frame-status" class="text-xs font-extrabold text-purple-600 bg-purple-100 px-2.5 py-0.5 rounded-full">
+                    第 1 フレーム - 1 投目
+                </span>
+            </div>
+            <div class="overflow-x-auto">
+                <div id="scoreboard-grid" class="grid grid-cols-10 min-w-[580px] border-2 border-pink-200 rounded-xl overflow-hidden bg-white text-center">
+                    <!-- JSで10フレーム生成 -->
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ストライク・スペア演出バナー -->
+    <div id="event-banner" class="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-30 pointer-events-none hidden">
+        <div class="kawaii-panel px-8 py-5 rounded-3xl border-4 border-pink-300 text-center shadow-xl">
+            <div id="event-title" class="text-4xl sm:text-5xl font-extrabold text-pink-500 tracking-wider">STRIKE!</div>
+            <div id="event-sub" class="text-sm sm:text-base font-bold text-purple-600 mt-1">ストライク！すごい！</div>
+        </div>
+    </div>
+
+    <!-- 下部コントロールパネル -->
+    <footer class="fixed bottom-2.5 left-1/2 -translate-x-1/2 z-10 w-[95%] max-w-xl pointer-events-none">
+        <div class="kawaii-panel rounded-3xl p-3 sm:p-4 pointer-events-auto">
+            <!-- ガイド＆ボールカラー選択 -->
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                <p id="guide-text" class="text-xs font-bold text-rose-600">
+                    ✨ レーンを奥へスワイプ、またはボタンで投球！
+                </p>
+                <div class="flex items-center gap-1.5" title="ボールカラー変更">
+                    <span class="text-[11px] font-bold text-stone-500">ボール:</span>
+                    <button data-color="pink" class="ball-color-btn w-5 h-5 rounded-full bg-pink-400 ring-2 ring-pink-500 ring-offset-1 transition-transform active:scale-90" aria-label="ストロベリーピンク"></button>
+                    <button data-color="mint" class="ball-color-btn w-5 h-5 rounded-full bg-emerald-300 border border-white transition-transform active:scale-90" aria-label="ミントグリーン"></button>
+                    <button data-color="lavender" class="ball-color-btn w-5 h-5 rounded-full bg-purple-300 border border-white transition-transform active:scale-90" aria-label="ラベンダー"></button>
+                    <button data-color="honey" class="ball-color-btn w-5 h-5 rounded-full bg-amber-300 border border-white transition-transform active:scale-90" aria-label="ハニーイエロー"></button>
+                </div>
+            </div>
+
+            <!-- 立ち位置 & カーブ調整 -->
+            <div class="grid grid-cols-2 gap-2.5 mb-2.5">
+                <div class="bg-pink-50/90 p-2 rounded-2xl border border-pink-200">
+                    <div class="flex justify-between text-xs font-bold mb-1">
+                        <span class="text-rose-700">立ち位置 (左右)</span>
+                        <span id="pos-val" class="text-pink-500 font-extrabold">0</span>
+                    </div>
+                    <input type="range" id="slider-pos" min="-0.40" max="0.40" step="0.01" value="0" class="w-full">
+                </div>
+
+                <div class="bg-purple-50/90 p-2 rounded-2xl border border-purple-200">
+                    <div class="flex justify-between text-xs font-bold mb-1">
+                        <span class="text-purple-700">カーブ (スピン)</span>
+                        <span id="spin-val" class="text-purple-500 font-extrabold">0</span>
+                    </div>
+                    <input type="range" id="slider-spin" min="-1" max="1" step="0.05" value="0" class="w-full">
+                </div>
+            </div>
+
+            <!-- パワーゲージ＆投球ボタン -->
+            <div class="flex items-center gap-2.5">
+                <div class="flex-1 bg-rose-50/90 p-2 rounded-2xl border border-pink-200">
+                    <div class="flex justify-between text-xs font-bold mb-1">
+                        <span class="text-rose-700">パワー (長押し調整)</span>
+                        <span id="power-val" class="text-pink-500 font-extrabold">75%</span>
+                    </div>
+                    <div class="w-full h-3 bg-white rounded-full overflow-hidden p-0.5 border border-pink-200">
+                        <div id="power-bar" class="h-full w-3/4 bg-gradient-to-r from-emerald-300 via-pink-400 to-purple-400 rounded-full transition-all duration-75"></div>
+                    </div>
+                </div>
+
+                <button id="btn-throw" class="bg-gradient-to-r from-pink-400 to-rose-400 hover:from-pink-500 hover:to-rose-500 active:scale-95 transition-all px-5 py-3.5 rounded-2xl font-extrabold text-sm sm:text-base shadow-md text-white whitespace-nowrap">
+                    🎳 投球する
+                </button>
+            </div>
+        </div>
+    </footer>
+
+    <!-- ゲーム終了モーダル -->
+    <div id="gameover-modal" class="fixed inset-0 z-40 bg-rose-950/40 backdrop-blur-sm hidden items-center justify-center p-4">
+        <div class="kawaii-panel max-w-md w-full rounded-3xl p-6 text-center border-4 border-pink-300">
+            <div class="text-5xl mb-2">👑</div>
+            <h2 class="text-2xl font-extrabold text-pink-500 mb-1">ゲーム終了！</h2>
+            <p class="text-stone-500 text-xs sm:text-sm mb-4">全10フレームのプレイお疲れ様でした♪</p>
+            
+            <div class="bg-pink-50 rounded-2xl p-4 mb-5 border-2 border-pink-200">
+                <div class="text-xs text-rose-500 font-bold mb-1">トータルスコア</div>
+                <div id="final-score" class="text-5xl font-extrabold text-purple-600">0</div>
+                <div id="final-rank" class="text-sm font-bold text-pink-500 mt-2">ナイスゲーム！</div>
+            </div>
+
+            <button id="btn-play-again" class="w-full bg-gradient-to-r from-pink-400 to-purple-400 hover:from-pink-500 hover:to-purple-500 active:scale-95 transition-all py-3.5 rounded-2xl font-extrabold text-base text-white shadow-md">
+                🎀 もう一度あそぶ
+            </button>
+        </div>
+    </div>
+
+    <!-- 通知トースト -->
+    <div id="toast-msg" class="fixed bottom-44 left-1/2 -translate-x-1/2 z-30 kawaii-panel px-4 py-2 rounded-full text-xs sm:text-sm font-extrabold text-pink-600 hidden">
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * KAWAII VR ボーリング (白飛び防止・VR立ち位置移動・強制終了対応完全版)
+         * ============================================================================
+         */
+
+        // --- 1. 効果音システム (Web Audio API) ---
+        class SoundEffects {
+            constructor() {
+                this.ctx = null;
+                this.isMuted = false;
+                this.rollNode = null;
+                this.rollGain = null;
+            }
+
+            init() {
+                try {
+                    if (!this.ctx) {
+                        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                        if (AudioCtx) this.ctx = new AudioCtx();
+                    }
+                    if (this.ctx && this.ctx.state === 'suspended') {
+                        this.ctx.resume();
+                    }
+                } catch (e) {}
+            }
+
+            toggleMute() {
+                this.isMuted = !this.isMuted;
+                if (this.isMuted) this.stopRolling();
+                return this.isMuted;
+            }
+
+            startRolling() {
+                if (this.isMuted) return;
+                this.init();
+                if (!this.ctx) return;
+                this.stopRolling();
+
+                const bufferSize = this.ctx.sampleRate * 2;
+                const noiseBuffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+                const output = noiseBuffer.getChannelData(0);
+                let lastOut = 0.0;
+                for (let i = 0; i < bufferSize; i++) {
+                    const white = Math.random() * 2 - 1;
+                    output[i] = (lastOut + (0.04 * white)) / 1.04;
+                    lastOut = output[i];
+                    output[i] *= 2.2;
+                }
+
+                const whiteNoise = this.ctx.createBufferSource();
+                whiteNoise.buffer = noiseBuffer;
+                whiteNoise.loop = true;
+
+                const filter = this.ctx.createBiquadFilter();
+                filter.type = 'lowpass';
+                filter.frequency.value = 150;
+
+                this.rollGain = this.ctx.createGain();
+                this.rollGain.gain.setValueAtTime(0.01, this.ctx.currentTime);
+                this.rollGain.gain.linearRampToValueAtTime(0.22, this.ctx.currentTime + 0.25);
+
+                whiteNoise.connect(filter);
+                filter.connect(this.rollGain);
+                this.rollGain.connect(this.ctx.destination);
+
+                whiteNoise.start();
+                this.rollNode = whiteNoise;
+            }
+
+            updateRollingSpeed(speed) {
+                if (!this.rollGain || this.isMuted || !this.ctx) return;
+                const vol = Math.min(0.28, Math.max(0.0, speed * 0.02));
+                this.rollGain.gain.setTargetAtTime(vol, this.ctx.currentTime, 0.1);
+            }
+
+            stopRolling() {
+                if (this.rollNode) {
+                    try {
+                        this.rollNode.stop();
+                        this.rollNode.disconnect();
+                    } catch (e) {}
+                    this.rollNode = null;
+                }
+            }
+
+            playPinHit(intensity = 1.0) {
+                if (this.isMuted) return;
+                this.init();
+                if (!this.ctx) return;
+
+                const now = this.ctx.currentTime;
+                const vol = Math.min(0.6, Math.max(0.1, intensity * 0.35));
+                const freqs = [360, 720, 1200];
+
+                freqs.forEach((f, idx) => {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = idx === 0 ? 'triangle' : 'sine';
+                    osc.frequency.setValueAtTime(f + (Math.random() * 50 - 25), now);
+                    osc.frequency.exponentialRampToValueAtTime(f * 0.45, now + 0.14);
+
+                    gain.gain.setValueAtTime(vol / (idx + 1), now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(now);
+                    osc.stop(now + 0.16);
+                });
+            }
+
+            playFanfare(isStrike = true) {
+                if (this.isMuted) return;
+                this.init();
+                if (!this.ctx) return;
+
+                const now = this.ctx.currentTime;
+                const notes = isStrike
+                    ? [523.25, 659.25, 783.99, 1046.50, 1318.51]
+                    : [440.00, 554.37, 659.25, 880.00];
+
+                notes.forEach((freq, i) => {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(freq, now + i * 0.08);
+
+                    gain.gain.setValueAtTime(0.001, now + i * 0.08);
+                    gain.gain.linearRampToValueAtTime(0.2, now + i * 0.08 + 0.03);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.08 + 0.5);
+
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(now + i * 0.08);
+                    osc.stop(now + i * 0.08 + 0.55);
+                });
+            }
+        }
+
+        const sound = new SoundEffects();
+
+        // --- 2. ボーリング公式スコア計算 ---
+        class BowlingScorer {
+            constructor() {
+                this.reset();
+            }
+
+            reset() {
+                this.rolls = [];
+                this.currentFrame = 1;
+                this.rollInFrame = 1;
+                this.pinsRemaining = 10;
+                this.isGameOver = false;
+            }
+
+            recordRoll(pinsKnocked) {
+                if (this.isGameOver) return { eventType: null, resetPinsForNext: false, isGameOver: true };
+
+                this.rolls.push(pinsKnocked);
+                this.pinsRemaining -= pinsKnocked;
+
+                let eventType = null;
+                let resetPinsForNext = false;
+
+                if (this.currentFrame < 10) {
+                    if (this.rollInFrame === 1) {
+                        if (pinsKnocked === 10) {
+                            eventType = 'STRIKE';
+                            this.currentFrame++;
+                            this.rollInFrame = 1;
+                            this.pinsRemaining = 10;
+                            resetPinsForNext = true;
+                        } else {
+                            if (pinsKnocked === 0) eventType = 'GUTTER';
+                            this.rollInFrame = 2;
+                        }
+                    } else {
+                        if (this.pinsRemaining === 0) {
+                            eventType = 'SPARE';
+                        } else if (pinsKnocked === 0) {
+                            eventType = 'GUTTER';
+                        }
+                        this.currentFrame++;
+                        this.rollInFrame = 1;
+                        this.pinsRemaining = 10;
+                        resetPinsForNext = true;
+                    }
+                } else {
+                    if (this.rollInFrame === 1) {
+                        if (pinsKnocked === 10) {
+                            eventType = 'STRIKE';
+                            this.pinsRemaining = 10;
+                            resetPinsForNext = true;
+                        } else if (pinsKnocked === 0) {
+                            eventType = 'GUTTER';
+                        }
+                        this.rollInFrame = 2;
+                    } else if (this.rollInFrame === 2) {
+                        const firstRollOf10th = this.rolls[this.rolls.length - 2];
+                        if (firstRollOf10th === 10) {
+                            if (pinsKnocked === 10) {
+                                eventType = 'STRIKE';
+                                this.pinsRemaining = 10;
+                                resetPinsForNext = true;
+                            }
+                            this.rollInFrame = 3;
+                        } else if (firstRollOf10th + pinsKnocked === 10) {
+                            eventType = 'SPARE';
+                            this.pinsRemaining = 10;
+                            resetPinsForNext = true;
+                            this.rollInFrame = 3;
+                        } else {
+                            this.isGameOver = true;
+                        }
+                    } else if (this.rollInFrame === 3) {
+                        if (pinsKnocked === 10) eventType = 'STRIKE';
+                        this.isGameOver = true;
+                    }
+                }
+
+                return { eventType, resetPinsForNext, isGameOver: this.isGameOver };
+            }
+
+            getFramesData() {
+                const frames = [];
+                let rollIdx = 0;
+                let cumulativeScore = 0;
+
+                for (let f = 1; f <= 10; f++) {
+                    const frameObj = { frame: f, marks: ['', '', ''], score: null };
+
+                    if (rollIdx >= this.rolls.length) {
+                        frames.push(frameObj);
+                        continue;
+                    }
+
+                    if (f < 10) {
+                        const r1 = this.rolls[rollIdx];
+                        if (r1 === 10) {
+                            frameObj.marks[1] = 'X';
+                            if (rollIdx + 2 < this.rolls.length) {
+                                cumulativeScore += 10 + this.rolls[rollIdx + 1] + this.rolls[rollIdx + 2];
+                                frameObj.score = cumulativeScore;
+                            }
+                            rollIdx += 1;
+                        } else {
+                            frameObj.marks[0] = r1 === 0 ? '-' : r1.toString();
+                            if (rollIdx + 1 < this.rolls.length) {
+                                const r2 = this.rolls[rollIdx + 1];
+                                if (r1 + r2 === 10) {
+                                    frameObj.marks[1] = '/';
+                                    if (rollIdx + 2 < this.rolls.length) {
+                                        cumulativeScore += 10 + this.rolls[rollIdx + 2];
+                                        frameObj.score = cumulativeScore;
+                                    }
+                                } else {
+                                    frameObj.marks[1] = r2 === 0 ? '-' : r2.toString();
+                                    cumulativeScore += r1 + r2;
+                                    frameObj.score = cumulativeScore;
+                                }
+                                rollIdx += 2;
+                            } else {
+                                rollIdx += 1;
+                            }
+                        }
+                    } else {
+                        const r1 = this.rolls[rollIdx];
+                        const r2 = this.rolls[rollIdx + 1];
+                        const r3 = this.rolls[rollIdx + 2];
+
+                        if (r1 !== undefined) frameObj.marks[0] = r1 === 10 ? 'X' : (r1 === 0 ? '-' : r1.toString());
+                        if (r2 !== undefined) {
+                            if (r1 === 10 && r2 === 10) frameObj.marks[1] = 'X';
+                            else if (r1 < 10 && r1 + r2 === 10) frameObj.marks[1] = '/';
+                            else frameObj.marks[1] = r2 === 0 ? '-' : r2.toString();
+                        }
+                        if (r3 !== undefined) {
+                            if (r3 === 10) frameObj.marks[2] = 'X';
+                            else if (r2 < 10 && r2 + r3 === 10 && r1 === 10) frameObj.marks[2] = '/';
+                            else frameObj.marks[2] = r3 === 0 ? '-' : r3.toString();
+                        }
+
+                        const is10thDone = (r1 !== undefined && r2 !== undefined) && ((r1 + r2 < 10) || (r3 !== undefined));
+                        if (is10thDone) {
+                            cumulativeScore += (r1 || 0) + (r2 || 0) + (r3 || 0);
+                            frameObj.score = cumulativeScore;
+                        }
+                    }
+
+                    frames.push(frameObj);
+                }
+
+                return { frames, totalScore: cumulativeScore };
+            }
+        }
+
+        const scorer = new BowlingScorer();
+
+        // --- 3. 3D シーン & 物理演算 ---
+        let scene, camera, renderer, world;
+        let ballMesh, ballBody;
+        let pins = [];
+        let virtualScoreTexture, virtualScoreMesh;
+        let cameraMode = 0;
+        let clouds = [];
+
+        const GAME_STATE = {
+            AIMING: 'AIMING',
+            ROLLING: 'ROLLING',
+            SETTLING: 'SETTLING',
+            GAMEOVER: 'GAMEOVER'
+        };
+        let currentState = GAME_STATE.AIMING;
+        let rollStartTime = 0;
+        let settleStartTime = 0;
+
+        let aimX = 0;
+        let spinAmount = 0;
+        let throwPower = 0.75;
+        let isCharging = false;
+        let chargeDir = 1;
+
+        const LANE_WIDTH = 1.08;
+        const LANE_LENGTH = 18.0;
+        const GUTTER_WIDTH = 0.24;
+        const BALL_RADIUS = 0.11;
+        const PIN_HEIGHT = 0.38;
+        const PIN_RADIUS = 0.06;
+        const START_Z = 7.5;
+        const HEAD_PIN_Z = -8.0;
+
+        // WebXR コントローラー＆VR空間内メニュー
+        let controller1, controller2;
+        let activeXRSession = null;
+        let vrPlayerRig = null;
+        let vrMenuGroup = null;
+        let vrMoveLeftMesh = null;
+        let vrMoveRightMesh = null;
+        let vrExitPanelMesh = null;
+        const raycaster = new THREE.Raycaster();
+        const tempMatrix = new THREE.Matrix4();
+
+        // ボールカラープリセット（白飛びしない落ち着いたパステル発色）
+        const BALL_COLORS = {
+            pink: { base: '#e879a0', accent: '#fce7f3' },
+            mint: { base: '#6bc4a6', accent: '#d1fae5' },
+            lavender: { base: '#a58fd8', accent: '#ede9fe' },
+            honey: { base: '#e5b55c', accent: '#fef3c7' }
+        };
+
+        function init3D() {
+            const container = document.getElementById('canvas-container');
+
+            // シーン作成（落ち着いたダスティパステルピンク背景）
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0xeed7e0);
+            scene.fog = new THREE.Fog(0xeed7e0, 18, 42);
+
+            // カメラ＆VRプレイヤーリグ（VR時の立ち位置移動用）
+            camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.1, 100);
+            camera.position.set(0, 2.2, 11.5);
+            camera.lookAt(0, 0.8, -5.0);
+
+            vrPlayerRig = new THREE.Group();
+            vrPlayerRig.position.set(0, 0, 0);
+            vrPlayerRig.add(camera);
+            scene.add(vrPlayerRig);
+
+            // レンダラー設定（標準sRGBEncodingで白飛び・真っ暗を確実に防止）
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.outputEncoding = THREE.sRGBEncoding;
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.xr.enabled = true;
+            container.appendChild(renderer.domElement);
+
+            // 物理ワールド
+            world = new CANNON.World();
+            world.gravity.set(0, -9.82, 0);
+            world.broadphase = new CANNON.NaiveBroadphase();
+            world.solver.iterations = 15;
+
+            const laneMat = new CANNON.Material('laneMat');
+            const ballMat = new CANNON.Material('ballMat');
+            const pinMat = new CANNON.Material('pinMat');
+
+            world.addContactMaterial(new CANNON.ContactMaterial(laneMat, ballMat, { friction: 0.04, restitution: 0.1 }));
+            world.addContactMaterial(new CANNON.ContactMaterial(laneMat, pinMat, { friction: 0.25, restitution: 0.2 }));
+            world.addContactMaterial(new CANNON.ContactMaterial(ballMat, pinMat, { friction: 0.15, restitution: 0.65 }));
+            world.addContactMaterial(new CANNON.ContactMaterial(pinMat, pinMat, { friction: 0.2, restitution: 0.7 }));
+
+            setupLighting();
+            buildKawaiiEnvironment(laneMat);
+            buildOverheadScoreboard();
+            buildVRMenuPanels();
+            createBall(ballMat, 'pink');
+            createPins(pinMat);
+            setupWebXR();
+
+            window.addEventListener('resize', onWindowResize);
+        }
+
+        // 白飛びしない適度な明るさのライティング
+        function setupLighting() {
+            const ambient = new THREE.AmbientLight(0xfff5f8, 0.65);
+            scene.add(ambient);
+
+            const dirLight = new THREE.DirectionalLight(0xfff8f0, 0.75);
+            dirLight.position.set(4, 9, 6);
+            dirLight.castShadow = true;
+            dirLight.shadow.mapSize.width = 1024;
+            dirLight.shadow.mapSize.height = 1024;
+            dirLight.shadow.camera.near = 1;
+            dirLight.shadow.camera.far = 30;
+            const d = 12;
+            dirLight.shadow.camera.left = -d;
+            dirLight.shadow.camera.right = d;
+            dirLight.shadow.camera.top = d;
+            dirLight.shadow.camera.bottom = -d;
+            scene.add(dirLight);
+
+            // ピン付近を優しく照らす局所ポイントライト
+            const pinPoint = new THREE.PointLight(0xffe4ec, 0.45, 14);
+            pinPoint.position.set(0, 2.8, HEAD_PIN_Z + 1.0);
+            scene.add(pinPoint);
+        }
+
+        // ハート＆星のターゲットマーク付きパステルレーンテクスチャ
+        function createKawaiiLaneTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 512;
+            canvas.height = 1024;
+            const ctx = canvas.getContext('2d');
+
+            // 落ち着いたウォームクリームのベース
+            ctx.fillStyle = '#f2e6d8';
+            ctx.fillRect(0, 0, 512, 1024);
+
+            // パステルストライプの板目
+            const planks = 13;
+            const plankW = 512 / planks;
+            for (let i = 0; i < planks; i++) {
+                ctx.fillStyle = i % 2 === 0 ? '#f2e6d8' : '#edd5de';
+                ctx.fillRect(i * plankW, 0, plankW, 1024);
+
+                ctx.strokeStyle = 'rgba(205, 155, 175, 0.35)';
+                ctx.lineWidth = 1.5;
+                ctx.beginPath();
+                ctx.moveTo(i * plankW, 0);
+                ctx.lineTo(i * plankW, 1024);
+                ctx.stroke();
+            }
+
+            // ハートと星のターゲットマーク
+            const drawHeart = (cx, cy, size, color) => {
+                ctx.fillStyle = color;
+                ctx.beginPath();
+                ctx.moveTo(cx, cy + size * 0.3);
+                ctx.bezierCurveTo(cx, cy, cx - size, cy, cx - size, cy + size * 0.4);
+                ctx.bezierCurveTo(cx - size, cy + size * 0.85, cx, cy + size * 1.15, cx, cy + size * 1.35);
+                ctx.bezierCurveTo(cx, cy + size * 1.15, cx + size, cy + size * 0.85, cx + size, cy + size * 0.4);
+                ctx.bezierCurveTo(cx + size, cy, cx, cy, cx, cy + size * 0.3);
+                ctx.fill();
+            };
+
+            const arrowY = 720;
+            for (let a = -3; a <= 3; a++) {
+                const cx = 256 + a * (plankW * 1.6);
+                const cy = arrowY - Math.abs(a) * 16;
+                drawHeart(cx, cy - 10, 11, a === 0 ? '#d96b90' : '#9ec9b8');
+            }
+
+            // ドット模様のファウルライン
+            ctx.fillStyle = '#e8a5b8';
+            ctx.fillRect(0, 910, 512, 12);
+            ctx.fillStyle = '#ffffff';
+            for (let x = 16; x < 512; x += 32) {
+                ctx.beginPath();
+                ctx.arc(x, 916, 3.5, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.encoding = THREE.sRGBEncoding;
+            tex.anisotropy = 4;
+            return tex;
+        }
+
+        // かわいいパステルボーリング場の内装構築
+        function buildKawaiiEnvironment(laneMat) {
+            const laneTex = createKawaiiLaneTexture();
+
+            // フロア全体（落ち着いたダスティピンク）
+            const floorGeo = new THREE.PlaneGeometry(30, 36);
+            const floorMat = new THREE.MeshStandardMaterial({ color: 0xe8b8c8, roughness: 0.72, metalness: 0.02 });
+            const floorMesh = new THREE.Mesh(floorGeo, floorMat);
+            floorMesh.rotation.x = -Math.PI / 2;
+            floorMesh.position.set(0, -0.2, 0);
+            floorMesh.receiveShadow = true;
+            scene.add(floorMesh);
+
+            // メインレーン (3D)
+            const laneGeo = new THREE.BoxGeometry(LANE_WIDTH, 0.2, LANE_LENGTH + 4);
+            const laneMaterial = new THREE.MeshStandardMaterial({
+                map: laneTex,
+                roughness: 0.58,
+                metalness: 0.02
+            });
+            const laneMesh = new THREE.Mesh(laneGeo, laneMaterial);
+            laneMesh.position.set(0, -0.1, -0.5);
+            laneMesh.receiveShadow = true;
+            scene.add(laneMesh);
+
+            // メインレーン (物理)
+            const laneBody = new CANNON.Body({ mass: 0, material: laneMat });
+            laneBody.addShape(new CANNON.Box(new CANNON.Vec3(LANE_WIDTH / 2, 0.1, (LANE_LENGTH + 4) / 2)));
+            laneBody.position.set(0, -0.1, -0.5);
+            world.addBody(laneBody);
+
+            // 左右のガター（セージミント色）
+            const gutterGeo = new THREE.BoxGeometry(GUTTER_WIDTH, 0.14, LANE_LENGTH + 4);
+            const gutterMat = new THREE.MeshStandardMaterial({ color: 0x9ec9b8, roughness: 0.65 });
+
+            [-1, 1].forEach(side => {
+                const gx = side * (LANE_WIDTH / 2 + GUTTER_WIDTH / 2);
+                const gMesh = new THREE.Mesh(gutterGeo, gutterMat);
+                gMesh.position.set(gx, -0.13, -0.5);
+                gMesh.receiveShadow = true;
+                scene.add(gMesh);
+
+                const gBody = new CANNON.Body({ mass: 0, material: laneMat });
+                gBody.addShape(new CANNON.Box(new CANNON.Vec3(GUTTER_WIDTH / 2, 0.07, (LANE_LENGTH + 4) / 2)));
+                gBody.position.set(gx, -0.13, -0.5);
+                world.addBody(gBody);
+
+                // 外側のパステルラベンダーバンパーレール
+                const railX = side * (LANE_WIDTH / 2 + GUTTER_WIDTH + 0.06);
+                const railGeo = new THREE.BoxGeometry(0.12, 0.16, LANE_LENGTH + 4);
+                const railMat = new THREE.MeshStandardMaterial({ color: 0xc3b1e1, roughness: 0.6 });
+                const railMesh = new THREE.Mesh(railGeo, railMat);
+                railMesh.position.set(railX, -0.04, -0.5);
+                railMesh.receiveShadow = true;
+                scene.add(railMesh);
+
+                const wallBody = new CANNON.Body({ mass: 0 });
+                wallBody.addShape(new CANNON.Box(new CANNON.Vec3(0.06, 0.4, (LANE_LENGTH + 4) / 2)));
+                wallBody.position.set(railX, 0.2, -0.5);
+                world.addBody(wallBody);
+            });
+
+            // 隣り合うサブレーン（奥行き感）
+            [-2.5, 2.5].forEach(offsetX => {
+                const sideLane = new THREE.Mesh(laneGeo, laneMaterial);
+                sideLane.position.set(offsetX, -0.1, -0.5);
+                sideLane.receiveShadow = true;
+                scene.add(sideLane);
+            });
+
+            // 奥のバックウォール（ウォームクリーム＆ダスティピンクの腰壁）
+            const backWall = new THREE.Mesh(
+                new THREE.BoxGeometry(14, 4.5, 0.5),
+                new THREE.MeshStandardMaterial({ color: 0xf2e6d8, roughness: 0.72 })
+            );
+            backWall.position.set(0, 2.0, -10.5);
+            scene.add(backWall);
+
+            const backLowerTrim = new THREE.Mesh(
+                new THREE.BoxGeometry(14.1, 1.3, 0.55),
+                new THREE.MeshStandardMaterial({ color: 0xe8a5b8, roughness: 0.68 })
+            );
+            backLowerTrim.position.set(0, 0.45, -10.48);
+            scene.add(backLowerTrim);
+
+            // 物理バックストップ
+            const backStopBody = new CANNON.Body({ mass: 0 });
+            backStopBody.addShape(new CANNON.Box(new CANNON.Vec3(3.5, 1.5, 0.25)));
+            backStopBody.position.set(0, 1.0, -9.6);
+            world.addBody(backStopBody);
+
+            // ピンデッキ上のパステルアーチゲート
+            const archGroup = new THREE.Group();
+            const pillarMat = new THREE.MeshStandardMaterial({ color: 0xe8a5b8, roughness: 0.6 });
+            const topBeamMat = new THREE.MeshStandardMaterial({ color: 0xc3b1e1, roughness: 0.6 });
+
+            [-0.85, 0.85].forEach(px => {
+                const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 1.6, 16), pillarMat);
+                pillar.position.set(px, 0.7, HEAD_PIN_Z - 0.7);
+                archGroup.add(pillar);
+            });
+            const topBeam = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.22, 0.2), topBeamMat);
+            topBeam.position.set(0, 1.55, HEAD_PIN_Z - 0.7);
+            archGroup.add(topBeam);
+            scene.add(archGroup);
+
+            // 「KAWAII BOWL」かわいい看板
+            buildKawaiiSign();
+
+            // 左右ラウンジのパステルソファ＆観葉植物
+            buildLoungeDecor();
+
+            // ふわふわの雲の飾り
+            buildFluffyClouds();
+
+            // 照準ガイドライン（ハートピンクの破線）
+            const lineMat = new THREE.LineDashedMaterial({
+                color: 0xd9468f,
+                dashSize: 0.22,
+                gapSize: 0.14,
+                transparent: true,
+                opacity: 0.85
+            });
+            const points = [new THREE.Vector3(0, 0.015, START_Z), new THREE.Vector3(0, 0.015, HEAD_PIN_Z)];
+            const lineGeo = new THREE.BufferGeometry().setFromPoints(points);
+            window.aimLine = new THREE.Line(lineGeo, lineMat);
+            window.aimLine.computeLineDistances();
+            scene.add(window.aimLine);
+        }
+
+        function buildKawaiiSign() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 512;
+            canvas.height = 128;
+            const ctx = canvas.getContext('2d');
+
+            // 角丸ピンクプレート
+            ctx.fillStyle = '#e888a7';
+            ctx.beginPath();
+            ctx.roundRect(8, 8, 496, 112, 40);
+            ctx.fill();
+
+            ctx.strokeStyle = '#fff5f8';
+            ctx.lineWidth = 6;
+            ctx.stroke();
+
+            ctx.fillStyle = '#fff9fb';
+            ctx.font = 'bold 44px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('♥ KAWAII BOWL ♥', 256, 66);
+
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.encoding = THREE.sRGBEncoding;
+
+            const signMesh = new THREE.Mesh(
+                new THREE.PlaneGeometry(2.8, 0.7),
+                new THREE.MeshBasicMaterial({ map: tex, transparent: true })
+            );
+            signMesh.position.set(0, 2.05, HEAD_PIN_Z - 0.65);
+            scene.add(signMesh);
+        }
+
+        function buildLoungeDecor() {
+            const sofaMat = new THREE.MeshStandardMaterial({ color: 0xe8a5b8, roughness: 0.75 });
+            const cushionMat = new THREE.MeshStandardMaterial({ color: 0xc3b1e1, roughness: 0.75 });
+            const potMat = new THREE.MeshStandardMaterial({ color: 0xf2e6d8, roughness: 0.65 });
+            const leafMat = new THREE.MeshStandardMaterial({ color: 0x88b8a2, roughness: 0.7 });
+
+            [-3.9, 3.9].forEach(sx => {
+                // パステルソファ
+                const sofaGroup = new THREE.Group();
+                const seat = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.35, 2.2), sofaMat);
+                seat.position.y = 0.15;
+                const back = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.75, 2.2), sofaMat);
+                back.position.set(sx < 0 ? -0.32 : 0.32, 0.45, 0);
+                const pillow = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.3, 0.45), cushionMat);
+                pillow.position.set(sx < 0 ? -0.12 : 0.12, 0.42, -0.5);
+
+                sofaGroup.add(seat, back, pillow);
+                sofaGroup.position.set(sx, -0.1, 4.5);
+                scene.add(sofaGroup);
+
+                // パステル観葉植物
+                const plantGroup = new THREE.Group();
+                const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.16, 0.36, 16), potMat);
+                pot.position.y = 0.18;
+                const foliage1 = new THREE.Mesh(new THREE.SphereGeometry(0.32, 16, 16), leafMat);
+                foliage1.position.y = 0.52;
+                const foliage2 = new THREE.Mesh(new THREE.SphereGeometry(0.22, 16, 16), leafMat);
+                foliage2.position.set(0.14, 0.72, 0.08);
+                plantGroup.add(pot, foliage1, foliage2);
+                plantGroup.position.set(sx, -0.18, 1.8);
+                scene.add(plantGroup);
+            });
+        }
+
+        function buildFluffyClouds() {
+            const cloudMat = new THREE.MeshStandardMaterial({ color: 0xf7eff2, roughness: 0.75 });
+            const positions = [
+                [-3.2, 3.3, -6.0],
+                [3.4, 3.1, -5.0],
+                [-2.2, 3.7, -9.2],
+                [2.5, 3.6, -8.8]
+            ];
+
+            positions.forEach(([x, y, z]) => {
+                const group = new THREE.Group();
+                const c1 = new THREE.Mesh(new THREE.SphereGeometry(0.45, 16, 16), cloudMat);
+                const c2 = new THREE.Mesh(new THREE.SphereGeometry(0.34, 16, 16), cloudMat);
+                c2.position.set(0.38, -0.06, 0.05);
+                const c3 = new THREE.Mesh(new THREE.SphereGeometry(0.32, 16, 16), cloudMat);
+                c3.position.set(-0.36, -0.08, 0.05);
+                group.add(c1, c2, c3);
+                group.position.set(x, y, z);
+                scene.add(group);
+                clouds.push({ mesh: group, baseY: y, phase: Math.random() * Math.PI * 2 });
+            });
+        }
+
+        // 頭上バーチャルスコアボード（VR・通常画面両対応）
+        function buildOverheadScoreboard() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 1024;
+            canvas.height = 256;
+            virtualScoreTexture = new THREE.CanvasTexture(canvas);
+            virtualScoreTexture.encoding = THREE.sRGBEncoding;
+
+            const boardGeo = new THREE.PlaneGeometry(3.2, 0.8);
+            const boardMat = new THREE.MeshBasicMaterial({ map: virtualScoreTexture });
+            virtualScoreMesh = new THREE.Mesh(boardGeo, boardMat);
+            virtualScoreMesh.position.set(0, 2.9, HEAD_PIN_Z - 0.6);
+            scene.add(virtualScoreMesh);
+
+            updateVirtualScoreboard();
+        }
+
+        function updateVirtualScoreboard() {
+            if (!virtualScoreTexture) return;
+            const canvas = virtualScoreTexture.image;
+            const ctx = canvas.getContext('2d');
+
+            ctx.fillStyle = '#fff5f8';
+            ctx.fillRect(0, 0, 1024, 256);
+
+            ctx.strokeStyle = '#e888a7';
+            ctx.lineWidth = 8;
+            ctx.strokeRect(4, 4, 1016, 248);
+
+            ctx.fillStyle = '#d9468f';
+            ctx.font = 'bold 28px sans-serif';
+            ctx.fillText('🎀 KAWAII BOWLING SCORE', 28, 42);
+
+            const { frames, totalScore } = scorer.getFramesData();
+            ctx.fillStyle = '#7e22ce';
+            ctx.font = 'bold 32px sans-serif';
+            ctx.fillText(`TOTAL: ${totalScore}`, 790, 44);
+
+            const startX = 20;
+            const startY = 65;
+            const boxW = 98;
+            const boxH = 165;
+
+            frames.forEach((f, idx) => {
+                const x = startX + idx * boxW;
+                ctx.fillStyle = (idx + 1 === scorer.currentFrame && !scorer.isGameOver) ? '#fce7f3' : '#ffffff';
+                ctx.fillRect(x, startY, boxW - 4, boxH);
+
+                ctx.strokeStyle = (idx + 1 === scorer.currentFrame && !scorer.isGameOver) ? '#ec4899' : '#f4b8c8';
+                ctx.lineWidth = 3;
+                ctx.strokeRect(x, startY, boxW - 4, boxH);
+
+                ctx.fillStyle = '#9d174d';
+                ctx.font = 'bold 20px sans-serif';
+                ctx.fillText(`${f.frame}`, x + 10, startY + 26);
+
+                ctx.fillStyle = '#4a3b42';
+                ctx.font = 'bold 26px sans-serif';
+                ctx.fillText(f.marks[0] || '', x + 12, startY + 72);
+                ctx.fillStyle = '#db2777';
+                ctx.fillText(f.marks[1] || '', x + 44, startY + 72);
+                if (f.frame === 10) {
+                    ctx.fillStyle = '#9333ea';
+                    ctx.fillText(f.marks[2] || '', x + 72, startY + 72);
+                }
+
+                if (f.score !== null) {
+                    ctx.fillStyle = '#7e22ce';
+                    ctx.font = 'bold 32px sans-serif';
+                    ctx.fillText(`${f.score}`, x + 14, startY + 138);
+                }
+            });
+
+            virtualScoreTexture.needsUpdate = true;
+        }
+
+        // VR空間内のフローティングメニュー（立ち位置左右移動＆VR強制終了パネル）
+        function createVRButtonMesh(label, subLabel, bgColor, width = 0.56, height = 0.28) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 512;
+            canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+
+            ctx.fillStyle = bgColor;
+            ctx.beginPath();
+            ctx.roundRect(10, 10, 492, 236, 44);
+            ctx.fill();
+
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 10;
+            ctx.stroke();
+
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 54px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(label, 256, subLabel ? 102 : 128);
+
+            if (subLabel) {
+                ctx.fillStyle = '#fff0f5';
+                ctx.font = 'bold 30px sans-serif';
+                ctx.fillText(subLabel, 256, 178);
+            }
+
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.encoding = THREE.sRGBEncoding;
+            const mesh = new THREE.Mesh(
+                new THREE.PlaneGeometry(width, height),
+                new THREE.MeshBasicMaterial({ map: tex, transparent: true })
+            );
+            return mesh;
+        }
+
+        function buildVRMenuPanels() {
+            vrMenuGroup = new THREE.Group();
+            vrMenuGroup.position.set(-1.35, 1.55, START_Z - 2.1);
+            vrMenuGroup.rotation.y = 0.45;
+            vrMenuGroup.visible = false;
+
+            // 立ち位置「◀ 左へ」「右へ ▶」ボタン
+            vrMoveLeftMesh = createVRButtonMesh('◀ 左へ', '立ち位置移動', '#ec4899', 0.54, 0.26);
+            vrMoveLeftMesh.position.set(-0.30, 0.22, 0);
+
+            vrMoveRightMesh = createVRButtonMesh('右へ ▶', '立ち位置移動', '#a855f7', 0.54, 0.26);
+            vrMoveRightMesh.position.set(0.30, 0.22, 0);
+
+            // 「🛑 VR強制終了」パネル
+            vrExitPanelMesh = createVRButtonMesh('🛑 VR強制終了', 'トリガー / B・Yボタン', '#e11d48', 1.15, 0.34);
+            vrExitPanelMesh.position.set(0, -0.14, 0);
+
+            vrMenuGroup.add(vrMoveLeftMesh, vrMoveRightMesh, vrExitPanelMesh);
+            vrPlayerRig.add(vrMenuGroup);
+        }
+
+        function setStandingPosition(newX) {
+            if (currentState !== GAME_STATE.AIMING) return;
+            aimX = Math.max(-0.40, Math.min(0.40, newX));
+
+            const sliderPos = document.getElementById('slider-pos');
+            if (sliderPos) sliderPos.value = aimX;
+            const posVal = document.getElementById('pos-val');
+            if (posVal) posVal.textContent = Math.round(aimX * 100);
+
+            // VR空間内のプレイヤー立ち位置も連動して移動
+            if (vrPlayerRig && renderer && renderer.xr && renderer.xr.isPresenting) {
+                vrPlayerRig.position.x = aimX;
+            }
+
+            resetBallPosition();
+        }
+
+        // ハート模様のパステルボールテクスチャ生成
+        function createBallTexture(colorKey) {
+            const palette = BALL_COLORS[colorKey] || BALL_COLORS.pink;
+            const canvas = document.createElement('canvas');
+            canvas.width = 256;
+            canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+
+            ctx.fillStyle = palette.base;
+            ctx.fillRect(0, 0, 256, 256);
+
+            // かわいいハート＆ドット模様
+            ctx.fillStyle = palette.accent;
+            for (let i = 0; i < 16; i++) {
+                const hx = (i * 47 + 20) % 240;
+                const hy = (i * 63 + 25) % 240;
+                const s = 10;
+                ctx.beginPath();
+                ctx.moveTo(hx, hy + s * 0.3);
+                ctx.bezierCurveTo(hx, hy, hx - s, hy, hx - s, hy + s * 0.4);
+                ctx.bezierCurveTo(hx - s, hy + s * 0.85, hx, hy + s * 1.15, hx, hy + s * 1.35);
+                ctx.bezierCurveTo(hx, hy + s * 1.15, hx + s, hy + s * 0.85, hx + s, hy + s * 0.4);
+                ctx.bezierCurveTo(hx + s, hy, hx, hy, hx, hy + s * 0.3);
+                ctx.fill();
+            }
+
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.encoding = THREE.sRGBEncoding;
+            return tex;
+        }
+
+        function createBall(ballMat, colorKey) {
+            const geo = new THREE.SphereGeometry(BALL_RADIUS, 32, 32);
+            const mat = new THREE.MeshStandardMaterial({
+                map: createBallTexture(colorKey),
+                roughness: 0.45,
+                metalness: 0.05
+            });
+            ballMesh = new THREE.Mesh(geo, mat);
+            ballMesh.castShadow = true;
+            scene.add(ballMesh);
+
+            ballBody = new CANNON.Body({
+                mass: 6.8,
+                material: ballMat,
+                linearDamping: 0.05,
+                angularDamping: 0.05
+            });
+            ballBody.addShape(new CANNON.Sphere(BALL_RADIUS));
+            world.addBody(ballBody);
+
+            resetBallPosition();
+        }
+
+        function changeBallColor(colorKey) {
+            if (!ballMesh) return;
+            ballMesh.material.map = createBallTexture(colorKey);
+            ballMesh.material.needsUpdate = true;
+        }
+
+        function createPinGeometry() {
+            const points = [
+                new THREE.Vector2(0.00, 0.00),
+                new THREE.Vector2(0.038, 0.00),
+                new THREE.Vector2(0.058, 0.09),
+                new THREE.Vector2(0.060, 0.14),
+                new THREE.Vector2(0.036, 0.23),
+                new THREE.Vector2(0.026, 0.28),
+                new THREE.Vector2(0.034, 0.34),
+                new THREE.Vector2(0.024, 0.375),
+                new THREE.Vector2(0.00, 0.38)
+            ];
+            const geo = new THREE.LatheGeometry(points, 24);
+            geo.translate(0, -PIN_HEIGHT / 2, 0);
+            return geo;
+        }
+
+        // にっこり笑顔＆ほっぺ付きアイボリーピンテクスチャ
+        function createKawaiiPinTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 256;
+            canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+
+            // 温かみのあるアイボリー（白飛びしない色）
+            ctx.fillStyle = '#f7efe2';
+            ctx.fillRect(0, 0, 256, 256);
+
+            // 首元のピンクの2本ライン
+            ctx.fillStyle = '#e888a7';
+            ctx.fillRect(0, 62, 256, 10);
+            ctx.fillRect(0, 80, 256, 10);
+
+            // お顔（正面付近に描画）
+            const faceX = 128;
+            const faceY = 148;
+
+            // にっこりお目々
+            ctx.strokeStyle = '#5c434d';
+            ctx.lineWidth = 4;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.arc(faceX - 18, faceY, 7, Math.PI * 1.1, Math.PI * 1.9);
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.arc(faceX + 18, faceY, 7, Math.PI * 1.1, Math.PI * 1.9);
+            ctx.stroke();
+
+            // ピンクのほっぺ（チーク）
+            ctx.fillStyle = '#f497b6';
+            ctx.beginPath();
+            ctx.ellipse(faceX - 28, faceY + 10, 8, 5, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.ellipse(faceX + 28, faceY + 10, 8, 5, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // かわいいお口
+            ctx.beginPath();
+            ctx.arc(faceX, faceY + 8, 6, 0.1 * Math.PI, 0.9 * Math.PI);
+            ctx.stroke();
+
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.encoding = THREE.sRGBEncoding;
+            return tex;
+        }
+
+        function createPins(pinMat) {
+            const pinGeo = createPinGeometry();
+            const pinTex = createKawaiiPinTexture();
+            const material = new THREE.MeshStandardMaterial({
+                map: pinTex,
+                roughness: 0.55,
+                metalness: 0.02
+            });
+
+            const spacingX = 0.26;
+            const spacingZ = 0.23;
+            const rows = [
+                [0],
+                [-0.5, 0.5],
+                [-1, 0, 1],
+                [-1.5, -0.5, 0.5, 1.5]
+            ];
+
+            rows.forEach((row, rIdx) => {
+                row.forEach(col => {
+                    const px = col * spacingX;
+                    const pz = HEAD_PIN_Z - rIdx * spacingZ;
+                    const py = PIN_HEIGHT / 2 + 0.005;
+
+                    const mesh = new THREE.Mesh(pinGeo, material);
+                    mesh.castShadow = true;
+                    mesh.receiveShadow = true;
+                    scene.add(mesh);
+
+                    const body = new CANNON.Body({
+                        mass: 1.5,
+                        material: pinMat,
+                        linearDamping: 0.08,
+                        angularDamping: 0.12
+                    });
+                    const cylShape = new CANNON.Cylinder(PIN_RADIUS * 0.75, PIN_RADIUS, PIN_HEIGHT, 12);
+                    const q = new CANNON.Quaternion();
+                    q.setFromAxisAngle(new CANNON.Vec3(1, 0, 0), -Math.PI / 2);
+                    body.addShape(cylShape, new CANNON.Vec3(0, 0, 0), q);
+
+                    body.addEventListener('collide', (e) => {
+                        const relVel = e.contact.getImpactVelocityAlongNormal();
+                        if (Math.abs(relVel) > 1.8) {
+                            sound.playPinHit(Math.abs(relVel) / 8);
+                        }
+                    });
+
+                    world.addBody(body);
+
+                    pins.push({
+                        mesh,
+                        body,
+                        initialPos: new THREE.Vector3(px, py, pz),
+                        isDown: false
+                    });
+                });
+            });
+
+            resetAllPins();
+        }
+
+        function resetAllPins() {
+            pins.forEach(pin => {
+                pin.isDown = false;
+                pin.mesh.visible = true;
+                if (!world.bodies.includes(pin.body)) {
+                    world.addBody(pin.body);
+                }
+                pin.body.position.set(pin.initialPos.x, pin.initialPos.y, pin.initialPos.z);
+                const faceQuat = new CANNON.Quaternion();
+                faceQuat.setFromAxisAngle(new CANNON.Vec3(0, 1, 0), -Math.PI / 2);
+                pin.body.quaternion.copy(faceQuat);
+                pin.body.velocity.set(0, 0, 0);
+                pin.body.angularVelocity.set(0, 0, 0);
+
+                pin.mesh.position.copy(pin.initialPos);
+                pin.mesh.quaternion.copy(pin.body.quaternion);
+            });
+        }
+
+        function clearKnockedPins() {
+            pins.forEach(pin => {
+                if (pin.isDown) {
+                    pin.mesh.visible = false;
+                    if (world.bodies.includes(pin.body)) {
+                        world.removeBody(pin.body);
+                    }
+                } else {
+                    pin.body.position.set(pin.initialPos.x, pin.initialPos.y, pin.initialPos.z);
+                    const faceQuat = new CANNON.Quaternion();
+                    faceQuat.setFromAxisAngle(new CANNON.Vec3(0, 1, 0), -Math.PI / 2);
+                    pin.body.quaternion.copy(faceQuat);
+                    pin.body.velocity.set(0, 0, 0);
+                    pin.body.angularVelocity.set(0, 0, 0);
+                }
+            });
+        }
+
+        function resetBallPosition() {
+            if (!ballBody || !ballMesh) return;
+            ballBody.velocity.set(0, 0, 0);
+            ballBody.angularVelocity.set(0, 0, 0);
+            ballBody.position.set(aimX, BALL_RADIUS + 0.005, START_Z);
+            ballBody.quaternion.set(0, 0, 0, 1);
+            ballMesh.position.copy(ballBody.position);
+            ballMesh.quaternion.copy(ballBody.quaternion);
+            updateAimLine();
+        }
+
+        function updateAimLine() {
+            if (!window.aimLine) return;
+            window.aimLine.visible = (currentState === GAME_STATE.AIMING);
+            const curveOffset = spinAmount * 0.45;
+            const positions = window.aimLine.geometry.attributes.position.array;
+            positions[0] = aimX;
+            positions[1] = 0.015;
+            positions[2] = START_Z;
+            positions[3] = aimX + curveOffset;
+            positions[4] = 0.015;
+            positions[5] = HEAD_PIN_Z;
+            window.aimLine.geometry.attributes.position.needsUpdate = true;
+            window.aimLine.computeLineDistances();
+        }
+
+        // --- 4. 投球ロジック ---
+        function throwBall(customPower = null, customAimOffset = 0, customSpin = null) {
+            if (currentState !== GAME_STATE.AIMING || scorer.isGameOver) return;
+
+            sound.init();
+            sound.startRolling();
+
+            currentState = GAME_STATE.ROLLING;
+            rollStartTime = performance.now();
+            window.aimLine.visible = false;
+
+            const power = customPower !== null ? customPower : throwPower;
+            const spin = customSpin !== null ? customSpin : spinAmount;
+
+            const speedZ = -(8.5 + power * 9.5);
+            const vx = customAimOffset * 2.4 - (spin * 0.55);
+
+            ballBody.position.set(aimX, BALL_RADIUS + 0.01, START_Z);
+            ballBody.velocity.set(vx, 0, speedZ);
+            ballBody.angularVelocity.set(speedZ * 2, 0, -spin * 18);
+
+            document.getElementById('guide-text').textContent = '🎳 ころころ〜！ピンに当たれ〜！';
+        }
+
+        function evaluatePinsAfterRoll() {
+            let newlyKnocked = 0;
+
+            pins.forEach(pin => {
+                if (pin.isDown) return;
+                const upVec = new CANNON.Vec3(0, 1, 0);
+                const pinUp = pin.body.quaternion.vmult(upVec);
+                const tiltAngle = Math.acos(Math.min(1, Math.max(-1, pinUp.y)));
+
+                if (tiltAngle > 0.45 || pin.body.position.y < 0.05) {
+                    pin.isDown = true;
+                    newlyKnocked++;
+                }
+            });
+
+            const result = scorer.recordRoll(newlyKnocked);
+            updateScoreboardUI();
+            updateVirtualScoreboard();
+
+            if (result.eventType === 'STRIKE') {
+                sound.playFanfare(true);
+                showEventBanner('STRIKE! 💖', 'ストライク！パーフェクト！');
+            } else if (result.eventType === 'SPARE') {
+                sound.playFanfare(false);
+                showEventBanner('SPARE! ✨', 'スペア！ナイスカバー！');
+            } else if (result.eventType === 'GUTTER') {
+                showEventBanner('GUTTER... 💦', 'ガター！次は真ん中を狙おう♪');
+            } else if (newlyKnocked > 0) {
+                showToast(`🎀 ${newlyKnocked} 本たおしました！`);
+            }
+
+            setTimeout(() => {
+                if (result.isGameOver) {
+                    currentState = GAME_STATE.GAMEOVER;
+                    showGameOverModal();
+                } else {
+                    if (result.resetPinsForNext) {
+                        resetAllPins();
+                    } else {
+                        clearKnockedPins();
+                    }
+                    resetBallPosition();
+                    currentState = GAME_STATE.AIMING;
+                    document.getElementById('guide-text').textContent = '✨ レーンを奥へスワイプ、またはボタンで投球！';
+                }
+            }, 1400);
+        }
+
+        // --- 5. WebXR VRモード設定 ---
+        async function forceExitVR(reason = 'VRモードを強制終了しました') {
+            let hadSession = false;
+
+            try {
+                const xrSession = (renderer && renderer.xr && renderer.xr.getSession()) || activeXRSession;
+                if (xrSession) {
+                    hadSession = true;
+                    await xrSession.end();
+                }
+            } catch (err) {
+                console.warn('XR session end fallback:', err);
+            }
+
+            activeXRSession = null;
+            if (vrMenuGroup) vrMenuGroup.visible = false;
+            if (vrPlayerRig) vrPlayerRig.position.set(0, 0, 0);
+
+            const vrBtnText = document.getElementById('vr-btn-text');
+            if (vrBtnText) vrBtnText.textContent = 'VRモード';
+
+            const forceBtn = document.getElementById('btn-vr-force-exit');
+            if (forceBtn) forceBtn.classList.remove('animate-pulse', 'ring-4', 'ring-rose-300');
+
+            // カメラ・レンダラー状態を通常ブラウザモードへ確実にリセット
+            if (camera && renderer) {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+                updateCameraPosition();
+            }
+
+            showToast(hadSession ? `🛑 ${reason}` : '🛑 通常モードにリセットしました（VR未接続）');
+        }
+
+        function getIntersectedVRButton(controller) {
+            if (!vrMenuGroup || !vrMenuGroup.visible) return null;
+            tempMatrix.identity().extractRotation(controller.matrixWorld);
+            raycaster.ray.origin.setFromMatrixPosition(controller.matrixWorld);
+            raycaster.ray.direction.set(0, 0, -1).applyMatrix4(tempMatrix);
+            const targets = [vrMoveLeftMesh, vrMoveRightMesh, vrExitPanelMesh].filter(Boolean);
+            const hits = raycaster.intersectObjects(targets, false);
+            return hits.length > 0 ? hits[0].object : null;
+        }
+
+        function pollVRControllerInput(delta) {
+            if (!renderer || !renderer.xr || !renderer.xr.isPresenting) return;
+            const session = renderer.xr.getSession();
+            if (!session || !session.inputSources) return;
+
+            for (const source of session.inputSources) {
+                const gp = source.gamepad;
+                if (!gp) continue;
+
+                // ボタン監視: B / Y ボタン (index 5) または グリップ+トリガー同時押しでVR強制終了
+                if (gp.buttons) {
+                    const secondaryBtnPressed = gp.buttons[5] && gp.buttons[5].pressed;
+                    const gripAndTriggerPressed = (gp.buttons[0] && gp.buttons[0].pressed) && (gp.buttons[1] && gp.buttons[1].pressed);
+                    if (secondaryBtnPressed || gripAndTriggerPressed) {
+                        forceExitVR('コントローラー操作でVRモードを強制終了しました');
+                        return;
+                    }
+                }
+
+                // スティック操作: 左右で立ち位置移動、上下でカーブ（スピン）調整
+                if (gp.axes && gp.axes.length >= 4 && currentState === GAME_STATE.AIMING) {
+                    const stickX = Math.abs(gp.axes[2]) > 0.15 ? gp.axes[2] : (Math.abs(gp.axes[0]) > 0.15 ? gp.axes[0] : 0);
+                    const stickY = Math.abs(gp.axes[3]) > 0.15 ? gp.axes[3] : (Math.abs(gp.axes[1]) > 0.15 ? gp.axes[1] : 0);
+
+                    if (stickX !== 0) {
+                        setStandingPosition(aimX + stickX * delta * 0.55);
+                    }
+                    if (stickY !== 0) {
+                        spinAmount = Math.max(-1, Math.min(1, spinAmount - stickY * delta * 1.1));
+                        const sliderSpin = document.getElementById('slider-spin');
+                        if (sliderSpin) sliderSpin.value = spinAmount;
+                        const spinVal = document.getElementById('spin-val');
+                        if (spinVal) spinVal.textContent = Math.round(spinAmount * 100);
+                        updateAimLine();
+                    }
+                }
+            }
+        }
+
+        function setupWebXR() {
+            const vrBtn = document.getElementById('btn-vr');
+            const forceExitBtn = document.getElementById('btn-vr-force-exit');
+
+            forceExitBtn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                forceExitVR('VRモードを強制終了しました');
+            });
+
+            window.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape') {
+                    forceExitVR('EscキーでVRモードを強制終了しました');
+                }
+            });
+
+            if ('xr' in navigator) {
+                navigator.xr.isSessionSupported('immersive-vr').then((supported) => {
+                    if (!supported) {
+                        vrBtn.classList.add('opacity-80');
+                    }
+                }).catch(() => {});
+            }
+
+            vrBtn.addEventListener('click', async () => {
+                if (!('xr' in navigator)) {
+                    showToast('お使いのブラウザはWebXRに未対応です。画面スワイプでお楽しみください♪');
+                    return;
+                }
+                const supported = await navigator.xr.isSessionSupported('immersive-vr').catch(() => false);
+                if (!supported) {
+                    showToast('VRゴーグルが未接続です。Meta Quest等のVRブラウザで開くとVR空間に入れます！');
+                    return;
+                }
+
+                if (renderer.xr.isPresenting || activeXRSession) {
+                    await forceExitVR('VRモードを終了しました');
+                } else {
+                    try {
+                        const session = await navigator.xr.requestSession('immersive-vr', {
+                            optionalFeatures: ['local-floor', 'bounded-floor']
+                        });
+                        activeXRSession = session;
+                        renderer.xr.setSession(session);
+                        document.getElementById('vr-btn-text').textContent = 'VR実行中';
+                        forceExitBtn.classList.add('animate-pulse', 'ring-4', 'ring-rose-300');
+                        if (vrMenuGroup) vrMenuGroup.visible = true;
+                        if (vrPlayerRig) vrPlayerRig.position.set(aimX, 0, START_Z + 1.2);
+
+                        session.addEventListener('end', () => {
+                            activeXRSession = null;
+                            document.getElementById('vr-btn-text').textContent = 'VRモード';
+                            forceExitBtn.classList.remove('animate-pulse', 'ring-4', 'ring-rose-300');
+                            if (vrMenuGroup) vrMenuGroup.visible = false;
+                            if (vrPlayerRig) vrPlayerRig.position.set(0, 0, 0);
+                            updateCameraPosition();
+                        });
+                    } catch (err) {
+                        activeXRSession = null;
+                        showToast('VRモードの起動に失敗しました。');
+                    }
+                }
+            });
+
+            controller1 = renderer.xr.getController(0);
+            controller2 = renderer.xr.getController(1);
+
+            const onSelectEnd = (event) => {
+                const ctrl = event.target;
+                const hitBtn = getIntersectedVRButton(ctrl);
+
+                // VR空間内のボタンにレーザーが当たっている場合
+                if (hitBtn === vrExitPanelMesh) {
+                    forceExitVR('VR空間内の終了パネルからVRモードを強制終了しました');
+                    return;
+                }
+                if (hitBtn === vrMoveLeftMesh) {
+                    setStandingPosition(aimX - 0.08);
+                    return;
+                }
+                if (hitBtn === vrMoveRightMesh) {
+                    setStandingPosition(aimX + 0.08);
+                    return;
+                }
+
+                // それ以外は投球
+                if (currentState === GAME_STATE.AIMING) {
+                    const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(ctrl.quaternion);
+                    const offset = Math.max(-0.4, Math.min(0.4, dir.x * 1.2));
+                    throwBall(0.85, offset, spinAmount);
+                }
+            };
+
+            controller1.addEventListener('selectend', onSelectEnd);
+            controller2.addEventListener('selectend', onSelectEnd);
+
+            const pointerGeo = new THREE.BufferGeometry().setFromPoints([
+                new THREE.Vector3(0, 0, 0),
+                new THREE.Vector3(0, 0, -3)
+            ]);
+            const pointerMat = new THREE.LineBasicMaterial({ color: 0xec4899 });
+            controller1.add(new THREE.Line(pointerGeo, pointerMat));
+            controller2.add(new THREE.Line(pointerGeo, pointerMat));
+
+            vrPlayerRig.add(controller1);
+            vrPlayerRig.add(controller2);
+        }
+
+        // --- 6. 描画＆物理アニメーションループ ---
+        const clock = new THREE.Clock();
+
+        function animate() {
+            renderer.setAnimationLoop(renderLoop);
+        }
+
+        function renderLoop() {
+            const delta = Math.min(clock.getDelta(), 0.05);
+            const elapsedTotal = clock.getElapsedTime();
+
+            // ふわふわ雲のアニメーション
+            clouds.forEach(c => {
+                c.mesh.position.y = c.baseY + Math.sin(elapsedTotal * 1.2 + c.phase) * 0.08;
+            });
+
+            // パワーチャージ更新
+            if (isCharging && currentState === GAME_STATE.AIMING) {
+                throwPower += chargeDir * delta * 1.3;
+                if (throwPower >= 1.0) {
+                    throwPower = 1.0;
+                    chargeDir = -1;
+                } else if (throwPower <= 0.3) {
+                    throwPower = 0.3;
+                    chargeDir = 1;
+                }
+                updatePowerUI();
+            }
+
+            // 物理シミュレーション更新
+            if (currentState === GAME_STATE.ROLLING || currentState === GAME_STATE.SETTLING) {
+                world.step(1 / 60, delta, 3);
+
+                if (currentState === GAME_STATE.ROLLING && ballBody.position.z < 2.0 && ballBody.position.z > HEAD_PIN_Z) {
+                    const curveForceX = spinAmount * 4.2;
+                    ballBody.applyForce(new CANNON.Vec3(curveForceX, 0, 0), ballBody.position);
+                }
+
+                sound.updateRollingSpeed(ballBody.velocity.length());
+
+                ballMesh.position.copy(ballBody.position);
+                ballMesh.quaternion.copy(ballBody.quaternion);
+
+                pins.forEach(pin => {
+                    if (pin.mesh.visible) {
+                        pin.mesh.position.copy(pin.body.position);
+                        pin.mesh.quaternion.copy(pin.body.quaternion);
+                    }
+                });
+
+                const elapsed = (performance.now() - rollStartTime) / 1000;
+                if (currentState === GAME_STATE.ROLLING) {
+                    if (ballBody.position.z <= HEAD_PIN_Z - 1.2 || elapsed > 4.2) {
+                        currentState = GAME_STATE.SETTLING;
+                        settleStartTime = performance.now();
+                        sound.stopRolling();
+                    }
+                } else if (currentState === GAME_STATE.SETTLING) {
+                    const settleElapsed = (performance.now() - settleStartTime) / 1000;
+                    if (settleElapsed > 1.8) {
+                        currentState = GAME_STATE.AIMING;
+                        evaluatePinsAfterRoll();
+                    }
+                }
+            }
+
+            // カメラ追従（VR非接続時） / VRコントローラー操作監視（VR接続時）
+            if (!renderer.xr.isPresenting) {
+                updateCameraPosition();
+            } else {
+                pollVRControllerInput(delta);
+                if (vrMenuGroup && vrMenuGroup.visible) {
+                    const hit1 = getIntersectedVRButton(controller1);
+                    const hit2 = getIntersectedVRButton(controller2);
+                    [vrMoveLeftMesh, vrMoveRightMesh, vrExitPanelMesh].forEach(mesh => {
+                        if (!mesh) return;
+                        const isHover = (hit1 === mesh || hit2 === mesh);
+                        mesh.scale.setScalar(isHover ? 1.12 : 1.0);
+                    });
+                }
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        function updateCameraPosition() {
+            const targetPos = new THREE.Vector3();
+            const lookTarget = new THREE.Vector3();
+
+            if (currentState === GAME_STATE.ROLLING || currentState === GAME_STATE.SETTLING) {
+                const followZ = Math.max(HEAD_PIN_Z + 3.4, ballMesh.position.z + 2.6);
+                targetPos.set(ballMesh.position.x * 0.4, 1.5, followZ);
+                lookTarget.set(0, 0.4, HEAD_PIN_Z);
+            } else {
+                if (cameraMode === 0) {
+                    // レーン全体・ボール・ピン・内装が見渡せる標準視点
+                    targetPos.set(aimX * 0.5, 2.2, 11.5);
+                    lookTarget.set(0, 0.8, -5.0);
+                } else if (cameraMode === 1) {
+                    // ローアングル迫力視点
+                    targetPos.set(aimX, 0.52, START_Z + 1.4);
+                    lookTarget.set(aimX * 0.5, 0.25, HEAD_PIN_Z);
+                } else {
+                    // 上空俯瞰視点
+                    targetPos.set(0, 5.2, START_Z + 2.2);
+                    lookTarget.set(0, 0, -2.5);
+                }
+            }
+
+            camera.position.lerp(targetPos, 0.08);
+            camera.lookAt(lookTarget);
+        }
+
+        // --- 7. UI更新 & イベントリスナー ---
+        function initScoreboardUI() {
+            const grid = document.getElementById('scoreboard-grid');
+            grid.innerHTML = '';
+
+            for (let i = 1; i <= 10; i++) {
+                const cell = document.createElement('div');
+                cell.id = `frame-cell-${i}`;
+                cell.className = 'border-r border-pink-200 last:border-r-0 flex flex-col';
+
+                const marksHTML = i < 10
+                    ? `<div class="grid grid-cols-2 border-b border-pink-100 h-6 text-xs font-extrabold">
+                         <span id="f${i}-m0" class="flex items-center justify-center text-stone-700"></span>
+                         <span id="f${i}-m1" class="flex items-center justify-center bg-pink-50 text-pink-500 border-l border-pink-100"></span>
+                       </div>`
+                    : `<div class="grid grid-cols-3 border-b border-pink-100 h-6 text-xs font-extrabold">
+                         <span id="f${i}-m0" class="flex items-center justify-center text-stone-700"></span>
+                         <span id="f${i}-m1" class="flex items-center justify-center bg-pink-50 text-pink-500 border-l border-pink-100"></span>
+                         <span id="f${i}-m2" class="flex items-center justify-center bg-purple-50 text-purple-500 border-l border-pink-100"></span>
+                       </div>`;
+
+                cell.innerHTML = `
+                    <div class="bg-pink-100/80 text-[10px] font-extrabold text-rose-600 py-0.5 border-b border-pink-200">${i}</div>
+                    ${marksHTML}
+                    <div id="f${i}-score" class="h-7 flex items-center justify-center text-sm font-extrabold text-purple-600"></div>
+                `;
+                grid.appendChild(cell);
+            }
+            updateScoreboardUI();
+        }
+
+        function updateScoreboardUI() {
+            const { frames } = scorer.getFramesData();
+
+            frames.forEach(f => {
+                const cell = document.getElementById(`frame-cell-${f.frame}`);
+                if (f.frame === scorer.currentFrame && !scorer.isGameOver) {
+                    cell.classList.add('bg-pink-50', 'ring-2', 'ring-pink-400');
+                } else {
+                    cell.classList.remove('bg-pink-50', 'ring-2', 'ring-pink-400');
+                }
+
+                document.getElementById(`f${f.frame}-m0`).textContent = f.marks[0];
+                document.getElementById(`f${f.frame}-m1`).textContent = f.marks[1];
+                if (f.frame === 10) {
+                    document.getElementById(`f${f.frame}-m2`).textContent = f.marks[2];
+                }
+                document.getElementById(`f${f.frame}-score`).textContent = f.score !== null ? f.score : '';
+            });
+
+            const statusEl = document.getElementById('frame-status');
+            if (scorer.isGameOver) {
+                statusEl.textContent = 'ゲーム終了！';
+            } else {
+                statusEl.textContent = `第 ${scorer.currentFrame} フレーム - ${scorer.rollInFrame} 投目`;
+            }
+        }
+
+        function updatePowerUI() {
+            const pct = Math.round(throwPower * 100);
+            document.getElementById('power-val').textContent = `${pct}%`;
+            document.getElementById('power-bar').style.width = `${pct}%`;
+        }
+
+        function showEventBanner(title, sub) {
+            const banner = document.getElementById('event-banner');
+            document.getElementById('event-title').textContent = title;
+            document.getElementById('event-sub').textContent = sub;
+            banner.classList.remove('hidden', 'animate-banner');
+            void banner.offsetWidth;
+            banner.classList.add('animate-banner');
+        }
+
+        let toastTimer = null;
+        function showToast(msg) {
+            const toast = document.getElementById('toast-msg');
+            toast.textContent = msg;
+            toast.classList.remove('hidden');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                toast.classList.add('hidden');
+            }, 3000);
+        }
+
+        function showGameOverModal() {
+            const { totalScore } = scorer.getFramesData();
+            document.getElementById('final-score').textContent = totalScore;
+
+            let rank = 'ナイスゲーム！またあそぼうね♪';
+            if (totalScore === 300) rank = '👑 パーフェクト達成！！まさにボーリングの女神！';
+            else if (totalScore >= 200) rank = '💖 プロ級のうでまえ！とっても素敵！';
+            else if (totalScore >= 150) rank = '✨ 上級者ランク！きれいな投球でした！';
+            else if (totalScore >= 100) rank = '🍓 100点突破！いい調子です！';
+
+            document.getElementById('final-rank').textContent = rank;
+            const modal = document.getElementById('gameover-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function resetFullGame() {
+            sound.stopRolling();
+            scorer.reset();
+            currentState = GAME_STATE.AIMING;
+            resetAllPins();
+            resetBallPosition();
+            updateScoreboardUI();
+            updateVirtualScoreboard();
+            document.getElementById('gameover-modal').classList.add('hidden');
+            document.getElementById('gameover-modal').classList.remove('flex');
+            document.getElementById('guide-text').textContent = '✨ レーンを奥へスワイプ、またはボタンで投球！';
+            showToast('🎀 新しいゲームをはじめました！');
+        }
+
+        function setupUIEvents() {
+            const sliderPos = document.getElementById('slider-pos');
+            sliderPos.addEventListener('input', (e) => {
+                if (currentState !== GAME_STATE.AIMING) return;
+                setStandingPosition(parseFloat(e.target.value));
+            });
+
+            const sliderSpin = document.getElementById('slider-spin');
+            sliderSpin.addEventListener('input', (e) => {
+                if (currentState !== GAME_STATE.AIMING) return;
+                spinAmount = parseFloat(e.target.value);
+                document.getElementById('spin-val').textContent = Math.round(spinAmount * 100);
+                updateAimLine();
+            });
+
+            // ボールカラー切替ボタン
+            document.querySelectorAll('.ball-color-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const colorKey = btn.dataset.color;
+                    changeBallColor(colorKey);
+                    document.querySelectorAll('.ball-color-btn').forEach(b => {
+                        b.classList.remove('ring-2', 'ring-pink-500', 'ring-offset-1');
+                    });
+                    btn.classList.add('ring-2', 'ring-pink-500', 'ring-offset-1');
+                });
+            });
+
+            // 投球ボタン
+            const btnThrow = document.getElementById('btn-throw');
+            btnThrow.addEventListener('pointerdown', (e) => {
+                e.preventDefault();
+                if (currentState !== GAME_STATE.AIMING) return;
+                isCharging = true;
+            });
+            window.addEventListener('pointerup', () => {
+                if (isCharging) {
+                    isCharging = false;
+                    throwBall();
+                }
+            });
+
+            // キャンバス上でのスワイプ投球（PCマウス・スマホタッチ対応）
+            const canvasContainer = document.getElementById('canvas-container');
+            let swipeStart = null;
+
+            canvasContainer.addEventListener('pointerdown', (e) => {
+                if (currentState !== GAME_STATE.AIMING) return;
+                swipeStart = { x: e.clientX, y: e.clientY, time: performance.now() };
+            });
+
+            canvasContainer.addEventListener('pointermove', (e) => {
+                if (!swipeStart || currentState !== GAME_STATE.AIMING) return;
+                const dx = (e.clientX - swipeStart.x) / window.innerWidth;
+                const newAim = Math.max(-0.40, Math.min(0.40, aimX + dx * 0.8));
+                ballMesh.position.x = newAim;
+                ballBody.position.x = newAim;
+            });
+
+            canvasContainer.addEventListener('pointerup', (e) => {
+                if (!swipeStart || currentState !== GAME_STATE.AIMING) return;
+                const dy = swipeStart.y - e.clientY;
+                const dx = e.clientX - swipeStart.x;
+                const dt = Math.max(50, performance.now() - swipeStart.time);
+
+                if (dy > 35) {
+                    const swipeSpeed = Math.min(1.0, Math.max(0.35, (dy / dt) * 0.65));
+                    throwPower = swipeSpeed;
+                    updatePowerUI();
+
+                    const curveFromSwipe = Math.max(-1, Math.min(1, dx / 180));
+                    if (Math.abs(curveFromSwipe) > 0.15) {
+                        spinAmount = curveFromSwipe;
+                        sliderSpin.value = spinAmount;
+                        document.getElementById('spin-val').textContent = Math.round(spinAmount * 100);
+                    }
+                    throwBall(swipeSpeed, dx / 450, spinAmount);
+                } else {
+                    setStandingPosition(ballMesh.position.x);
+                }
+                swipeStart = null;
+            });
+
+            document.getElementById('btn-mute').addEventListener('click', () => {
+                const muted = sound.toggleMute();
+                document.getElementById('mute-icon').textContent = muted ? '🔇' : '🔊';
+                document.getElementById('mute-label').textContent = muted ? 'ミュート' : '音声ON';
+            });
+
+            document.getElementById('btn-camera').addEventListener('click', () => {
+                cameraMode = (cameraMode + 1) % 3;
+                const names = ['標準視点', 'ローアングル視点', '上空俯瞰視点'];
+                showToast(`📷 カメラ: ${names[cameraMode]}`);
+            });
+
+            document.getElementById('btn-reset').addEventListener('click', resetFullGame);
+            document.getElementById('btn-play-again').addEventListener('click', resetFullGame);
+        }
+
+        function onWindowResize() {
+            if (!camera || !renderer) return;
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        // 起動＆エラーチェック
+        window.onload = function () {
+            try {
+                if (typeof THREE === 'undefined' || typeof CANNON === 'undefined') {
+                    throw new Error('3Dライブラリ（Three.js / Cannon.js）の読み込みが完了していません。');
+                }
+                initScoreboardUI();
+                init3D();
+                setupUIEvents();
+                animate();
+            } catch (err) {
+                console.error(err);
+                const errBox = document.getElementById('error-box');
+                document.getElementById('error-detail').textContent = err.message;
+                errBox.classList.remove('hidden');
+                errBox.classList.add('flex');
+            }
+        };
+    </script>
+</body>
+</html>
