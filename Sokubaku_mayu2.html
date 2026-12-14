@@ -1,0 +1,1658 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>彼を管理する部屋 — 恋愛束縛VRシミュレーション</title>
+<style>
+:root {
+  --wine: #9e2a47;
+  --rose: #e66482;
+  --rose-soft: #ffccd8;
+  --pale: #f7ebee;
+  --muted: #b89ea5;
+  --bg: #080609;
+  --glass: rgba(20, 11, 16, 0.88);
+}
+* {
+  box-sizing: border-box;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+body {
+  margin: 0;
+  min-height: 100vh;
+  overflow: hidden;
+  background: var(--bg);
+  color: #fff;
+  font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif;
+}
+
+/* 3D立体空間・通常モード＆VRステレオ（2眼）モード対応 */
+#stage-wrapper {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  background: #040305;
+  overflow: hidden;
+}
+
+.eye-viewport {
+  position: relative;
+  flex: 1;
+  height: 100%;
+  perspective: 1100px;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 42%, #2b1420 0%, #10090e 58%, #050406 100%);
+  transition: border-color 0.3s ease;
+}
+
+/* VRモード有効時：左右2眼の立体視レンズ枠 */
+body.vr-active .eye-viewport {
+  border-radius: 36px;
+  margin: 6px 3px;
+  border: 2px solid rgba(230, 100, 130, 0.45);
+  box-shadow: inset 0 0 60px rgba(0, 0, 0, 0.92);
+}
+#eye-right {
+  display: none;
+}
+body.vr-active #eye-right {
+  display: block;
+}
+
+/* VR中央ガイドライン */
+#vr-divider {
+  display: none;
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  background: rgba(230, 100, 130, 0.35);
+  z-index: 9;
+  pointer-events: none;
+}
+body.vr-active #vr-divider {
+  display: block;
+}
+
+.world-3d {
+  position: absolute;
+  inset: -8%;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+/* 夜のモダンワンルーム 3D壁面・床・天井 */
+.room-back {
+  position: absolute;
+  inset: 4% 10% 17%;
+  transform: translateZ(-210px);
+  background: linear-gradient(180deg, #170e15 0%, #291622 55%, #120b10 100%);
+  border: 1px solid rgba(205, 95, 120, 0.28);
+  box-shadow: inset 0 0 130px #040305, 0 0 90px rgba(0, 0, 0, 0.9);
+}
+.room-back::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(90deg, rgba(255,255,255,0.016) 0 1px, transparent 1px 64px);
+}
+
+.room-left {
+  position: absolute;
+  top: 0; bottom: 0; left: 0; width: 24%;
+  transform-origin: left center;
+  transform: rotateY(72deg) translateZ(-20px);
+  background: linear-gradient(90deg, #090608, #1e1118);
+  border-right: 1px solid rgba(185, 85, 108, 0.22);
+}
+
+.room-right {
+  position: absolute;
+  top: 0; bottom: 0; right: 0; width: 24%;
+  transform-origin: right center;
+  transform: rotateY(-72deg) translateZ(-20px);
+  background: linear-gradient(-90deg, #090608, #1e1118);
+  border-left: 1px solid rgba(185, 85, 108, 0.22);
+}
+
+.room-floor {
+  position: absolute;
+  left: -16%; right: -16%; bottom: -12%; height: 42%;
+  transform-origin: top center;
+  transform: rotateX(74deg) translateZ(-40px);
+  background:
+    radial-gradient(ellipse at 50% 30%, rgba(190, 62, 92, 0.24), transparent 65%),
+    repeating-linear-gradient(90deg, rgba(255,255,255,0.025) 0 2px, transparent 2px 92px),
+    repeating-linear-gradient(0deg, #130b11 0 68px, #21141c 69px 71px);
+  box-shadow: inset 0 30px 80px #050305;
+}
+
+.room-ceiling {
+  position: absolute;
+  left: -16%; right: -16%; top: -10%; height: 28%;
+  transform-origin: bottom center;
+  transform: rotateX(-74deg) translateZ(-40px);
+  background: linear-gradient(180deg, #070507, #170e14);
+}
+
+/* 夜景の窓と月光 */
+.window-frame {
+  position: absolute;
+  top: 11%; left: 14%; width: 20%; height: 36%;
+  transform: translateZ(-196px);
+  border: 6px solid #1a1016;
+  background: linear-gradient(180deg, #111629 0%, #2a1c33 55%, #59263c 100%);
+  box-shadow: 0 0 45px rgba(190, 68, 96, 0.34), inset 0 0 22px rgba(255, 200, 215, 0.16);
+  overflow: hidden;
+}
+.window-frame::before {
+  content: "";
+  position: absolute;
+  width: 3px;
+  top: 0; bottom: 0; left: 50%;
+  background: #1a1016;
+}
+.city-lights {
+  position: absolute;
+  bottom: 0; left: 0; right: 0; height: 35%;
+  background:
+    radial-gradient(circle at 20% 60%, #ffd584 2px, transparent 3px),
+    radial-gradient(circle at 45% 40%, #ff9eb5 2px, transparent 3px),
+    radial-gradient(circle at 72% 70%, #ffd584 2px, transparent 3px),
+    radial-gradient(circle at 85% 35%, #a8d8ff 1.5px, transparent 2.5px),
+    linear-gradient(180deg, transparent, rgba(12, 9, 16, 0.9));
+}
+.moon {
+  position: absolute;
+  top: 14%; right: 20%;
+  width: 24px; height: 24px;
+  border-radius: 50%;
+  background: #fff2f5;
+  box-shadow: 0 0 16px #ffd4df, 0 0 32px #d44d6c;
+}
+
+.light-beam {
+  position: absolute;
+  top: 11%; left: 13%; width: 44%; height: 76%;
+  transform: translateZ(-95px) skewX(24deg);
+  background: linear-gradient(180deg, rgba(235, 135, 160, 0.14) 0%, rgba(160, 60, 85, 0.03) 65%, transparent 100%);
+  pointer-events: none;
+  filter: blur(8px);
+}
+
+/* 間接照明ペンダントランプ */
+.lamp-cord {
+  position: absolute;
+  top: 0; left: 50%;
+  width: 2px; height: 14%;
+  transform: translateZ(-65px);
+  background: #3d242d;
+}
+.lamp-shade {
+  position: absolute;
+  top: 14%; left: 50%;
+  width: 76px; height: 32px;
+  transform: translateX(-50%) translateZ(-65px);
+  background: linear-gradient(180deg, #4a1e2a, #96384d);
+  clip-path: polygon(26% 0%, 74% 0%, 100% 100%, 0% 100%);
+  box-shadow: 0 12px 38px rgba(224, 82, 114, 0.52);
+}
+
+/* テーブル上のスマホ通知発光ギミック */
+.phone-glow {
+  position: absolute;
+  bottom: 19%; right: 22%;
+  width: 58px; height: 12px;
+  transform: translateZ(-80px) rotateX(65deg);
+  border-radius: 6px;
+  background: #1a1622;
+  border: 1px solid #6b4c5e;
+  box-shadow: 0 0 15px rgba(130, 190, 255, 0.25);
+  transition: box-shadow 0.3s ease, border-color 0.3s ease;
+}
+.phone-glow.alert {
+  box-shadow: 0 0 32px rgba(255, 95, 130, 0.98);
+  border-color: #ff8fa8;
+}
+
+/* 浮遊する光の粒子 */
+.particles-layer {
+  position: absolute;
+  inset: 0;
+  transform: translateZ(50px);
+  pointer-events: none;
+}
+.dust {
+  position: absolute;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 225, 232, 0.8), transparent);
+  animation: floatDust linear infinite;
+}
+@keyframes floatDust {
+  0% { transform: translateY(0) translateX(0); opacity: 0; }
+  25% { opacity: 0.72; }
+  75% { opacity: 0.45; }
+  100% { transform: translateY(-85px) translateX(22px); opacity: 0; }
+}
+
+/* キャラクター層 */
+.char-layer {
+  position: absolute;
+  left: 50%;
+  bottom: 8%;
+  width: min(58vw, 410px);
+  min-width: 260px;
+  height: min(74vh, 610px);
+  transform: translateX(-50%) translateZ(26px);
+  transform-origin: bottom center;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  pointer-events: none;
+}
+body.vr-active .char-layer {
+  width: min(36vw, 310px);
+  min-width: 180px;
+  height: min(68vh, 520px);
+}
+
+.char-shadow {
+  position: absolute;
+  bottom: 2%;
+  left: 50%;
+  width: 60%;
+  height: 24px;
+  transform: translateX(-50%) rotateX(75deg);
+  background: radial-gradient(ellipse at center, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.3) 55%, transparent 75%);
+  border-radius: 50%;
+  filter: blur(4px);
+}
+
+.character-box {
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 18px 30px rgba(0, 0, 0, 0.85));
+  animation: breathe 3.8s ease-in-out infinite;
+  transform-origin: bottom center;
+}
+@keyframes breathe {
+  0%, 100% { transform: translateY(0) scaleY(1); }
+  50% { transform: translateY(-4px) scaleY(1.005); }
+}
+.character-box.react {
+  animation: reactMove 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes reactMove {
+  0% { transform: translateY(0) scale(1); }
+  35% { transform: translateY(-7px) scale(1.025); }
+  100% { transform: translateY(0) scale(1); }
+}
+
+svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.eye-group {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: blink 4.6s infinite;
+}
+@keyframes blink {
+  0%, 46%, 50%, 100% { transform: scaleY(1); }
+  48% { transform: scaleY(0.06); }
+}
+.earring-swing {
+  transform-box: fill-box;
+  transform-origin: top center;
+  animation: swingEar 3.2s ease-in-out infinite;
+}
+@keyframes swingEar {
+  0%, 100% { transform: rotate(-2.5deg); }
+  50% { transform: rotate(2.5deg); }
+}
+
+/* VRモード時のフローティングHUD調整 */
+body.vr-active #story-box {
+  width: min(86vw, 560px);
+  top: 56px;
+  padding: 10px 14px;
+  background: rgba(16, 8, 12, 0.82);
+}
+body.vr-active #choices-box {
+  width: min(84vw, 480px);
+  bottom: 72px;
+}
+
+/* タイトル・モード選択画面 */
+#title-screen {
+  position: fixed;
+  inset: 0;
+  background: radial-gradient(circle at 50% 40%, rgba(36, 15, 24, 0.9), rgba(7, 5, 8, 0.97));
+  backdrop-filter: blur(10px);
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.title-card {
+  max-width: 500px;
+  width: 100%;
+  background: linear-gradient(180deg, rgba(30, 15, 23, 0.95), rgba(15, 8, 12, 0.98));
+  border: 1px solid rgba(224, 102, 130, 0.45);
+  border-radius: 20px;
+  padding: 26px 22px;
+  text-align: center;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.85), 0 0 40px rgba(158, 42, 71, 0.3);
+}
+.title-sub {
+  font-size: 11px;
+  letter-spacing: 0.22em;
+  color: var(--rose);
+  margin-bottom: 6px;
+}
+.title-main {
+  font-size: clamp(21px, 4vw, 27px);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #fff0f4;
+  margin: 0 0 10px;
+}
+.title-desc {
+  font-size: 13px;
+  line-height: 1.65;
+  color: #d8bfc6;
+  margin: 0 0 18px;
+}
+.mode-list {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+.mode-btn {
+  text-align: left;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(68, 20, 33, 0.85), rgba(32, 10, 17, 0.95));
+  border: 1px solid rgba(230, 100, 130, 0.45);
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+.mode-btn:hover, .mode-btn.pad-focus {
+  transform: translateY(-2px);
+  border-color: #ff9eb5;
+  box-shadow: 0 8px 25px rgba(214, 72, 106, 0.42);
+  outline: 2px solid #ff9eb5;
+}
+.mode-btn strong {
+  display: block;
+  font-size: 14.5px;
+  color: #ffe3ea;
+  margin-bottom: 4px;
+}
+.mode-btn span {
+  display: block;
+  font-size: 12px;
+  color: #cfaeb7;
+  line-height: 1.45;
+}
+.title-footer {
+  margin-top: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+/* 上部ステータスHUD */
+#hud-top {
+  position: fixed;
+  top: 12px;
+  left: 14px;
+  right: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  z-index: 15;
+  pointer-events: none;
+}
+#hud-top > * {
+  pointer-events: auto;
+}
+.hud-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.badge {
+  background: rgba(20, 10, 15, 0.86);
+  border: 1px solid rgba(196, 88, 114, 0.42);
+  backdrop-filter: blur(8px);
+  padding: 5px 11px;
+  border-radius: 20px;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: #edd2d9;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.badge.pad-on {
+  border-color: #4dabf7;
+  color: #d0ebff;
+}
+.meter-bar {
+  width: 68px;
+  height: 6px;
+  background: rgba(255,255,255,0.12);
+  border-radius: 4px;
+  overflow: hidden;
+}
+#meter-fill {
+  height: 100%;
+  width: 45%;
+  background: linear-gradient(90deg, #9e2a47, #ff6b8e);
+  transition: width 0.4s ease;
+}
+
+/* ストーリーウィンドウ */
+#story-box {
+  position: fixed;
+  top: 52px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(93vw, 660px);
+  background: linear-gradient(180deg, rgba(24, 12, 18, 0.88), rgba(14, 7, 11, 0.94));
+  border: 1px solid rgba(204, 94, 120, 0.42);
+  box-shadow: 0 12px 38px rgba(0, 0, 0, 0.75), inset 0 0 25px rgba(158, 42, 71, 0.16);
+  backdrop-filter: blur(12px);
+  border-radius: 16px;
+  padding: 13px 17px;
+  z-index: 12;
+}
+.story-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 5px;
+}
+#speaker {
+  font-size: 12px;
+  letter-spacing: 0.16em;
+  color: #eb7c96;
+  font-weight: 700;
+}
+.voice-mini-btn {
+  background: rgba(158, 42, 71, 0.35);
+  border: 1px solid rgba(230, 100, 130, 0.45);
+  color: #ffdce4;
+  font-size: 11px;
+  padding: 4px 10px;
+  border-radius: 12px;
+  cursor: pointer;
+}
+.voice-mini-btn:hover {
+  background: rgba(190, 52, 86, 0.55);
+}
+
+#story {
+  color: var(--pale);
+  font-size: clamp(13.5px, 2vw, 16px);
+  line-height: 1.62;
+  min-height: 3em;
+  display: flex;
+  align-items: center;
+}
+
+/* 選択肢エリア */
+#choices-box {
+  position: fixed;
+  bottom: 76px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(92vw, 560px);
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 16;
+}
+.choice-btn {
+  width: 100%;
+  text-align: left;
+  background: linear-gradient(180deg, rgba(46, 15, 25, 0.95), rgba(26, 9, 15, 0.97));
+  border: 1px solid rgba(230, 100, 130, 0.6);
+  color: #fff0f4;
+  padding: 11px 15px;
+  border-radius: 12px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  cursor: pointer;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.65);
+  transition: all 0.18s ease;
+}
+.choice-btn:hover, .choice-btn.pad-focus {
+  background: linear-gradient(180deg, #751f36, #471120);
+  border-color: #ffa6bc;
+  transform: translateY(-2px);
+  outline: 2px solid #ffa6bc;
+}
+
+/* 下部操作ボタン */
+#ui {
+  position: fixed;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(97vw, 820px);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 7px;
+  z-index: 15;
+}
+.ctrl-btn {
+  background: linear-gradient(180deg, #42111d 0%, #260910 100%);
+  color: #f8e8eb;
+  border: 1px solid rgba(204, 96, 119, 0.55);
+  padding: 9px 13px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.5);
+  transition: all 0.18s ease;
+}
+.ctrl-btn:hover:not(:disabled), .ctrl-btn.pad-focus:not(:disabled) {
+  background: linear-gradient(180deg, #681a2d 0%, #3d0e19 100%);
+  border-color: #ef7c95;
+  transform: translateY(-1px);
+  outline: 2px solid #ef7c95;
+}
+.ctrl-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.ctrl-btn.primary {
+  background: linear-gradient(180deg, #9e2a47 0%, #5e1527 100%);
+  border-color: #ff9eb5;
+  padding: 9px 20px;
+}
+.ctrl-btn.vr {
+  background: linear-gradient(180deg, #3b1d5e 0%, #210e38 100%);
+  border-color: #b197fc;
+  color: #f3f0ff;
+}
+.ctrl-btn.vr.active {
+  background: linear-gradient(180deg, #6741d9 0%, #3b1d5e 100%);
+  box-shadow: 0 0 18px rgba(177, 151, 252, 0.55);
+}
+.ctrl-btn.danger {
+  background: linear-gradient(180deg, #3b0b12 0%, #1c0508 100%);
+  border-color: #d9415d;
+  color: #ff9eb0;
+}
+.ctrl-btn.danger:hover {
+  background: linear-gradient(180deg, #7a1222 0%, #450912 100%);
+  border-color: #ff6b86;
+  color: #ffffff;
+  box-shadow: 0 0 18px rgba(217, 65, 93, 0.45);
+}
+
+/* モーダル（エンディング＆強制終了確認） */
+.modal-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(5, 3, 5, 0.88);
+  backdrop-filter: blur(8px);
+  z-index: 40;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.dialog {
+  background: linear-gradient(180deg, #24121b 0%, #130a0f 100%);
+  border: 1px solid #a8485f;
+  border-radius: 18px;
+  padding: 26px 22px;
+  max-width: 420px;
+  width: 100%;
+  text-align: center;
+  box-shadow: 0 0 55px rgba(158, 42, 71, 0.52);
+}
+.dialog-tag {
+  font-size: 11px;
+  letter-spacing: 0.2em;
+  color: var(--rose);
+  margin-bottom: 6px;
+}
+.dialog h2 {
+  margin: 0 0 12px;
+  font-size: 19px;
+  color: #ffd6e0;
+  letter-spacing: 0.08em;
+}
+.dialog p {
+  color: #e3ccd2;
+  font-size: 13.5px;
+  line-height: 1.75;
+  margin: 0 0 20px;
+  white-space: pre-line;
+}
+.dialog-btns {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.dialog-row {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+}
+.dialog-row .ctrl-btn {
+  flex: 1;
+}
+
+/* 強制終了後の暗転スクリーン */
+#shutdown-screen {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: #030203;
+  z-index: 50;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 24px;
+  animation: fadeInDark 0.6s ease forwards;
+}
+@keyframes fadeInDark {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+#shutdown-screen .sys-msg {
+  font-family: monospace;
+  font-size: 12px;
+  letter-spacing: 0.2em;
+  color: #8a4b5a;
+  margin-bottom: 14px;
+}
+#shutdown-screen .last-whisper {
+  font-size: 15.5px;
+  color: #e8c5ce;
+  line-height: 1.8;
+  margin-bottom: 26px;
+}
+
+#toast {
+  position: fixed;
+  left: 50%;
+  top: 152px;
+  transform: translateX(-50%) translateY(-6px);
+  padding: 6px 14px;
+  border: 1px solid rgba(230, 100, 130, 0.55);
+  background: rgba(28, 12, 19, 0.94);
+  border-radius: 20px;
+  color: #ffd9e2;
+  font-size: 12px;
+  opacity: 0;
+  transition: all 0.25s ease;
+  z-index: 18;
+  pointer-events: none;
+}
+#toast.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+@media (max-width: 600px) {
+  .char-layer { width: 82vw; height: 62vh; bottom: 10%; }
+  #story-box { top: 48px; padding: 10px 13px; }
+  #choices-box { bottom: 66px; }
+  .ctrl-btn { padding: 8px 10px; font-size: 11.5px; }
+}
+</style>
+</head>
+<body>
+
+<!-- 3D立体空間＆VR2眼ステレオビュー -->
+<div id="stage-wrapper">
+  <!-- 左目（通常時はフルスクリーン3D） -->
+  <div class="eye-viewport" id="eye-left">
+    <div class="world-3d" id="world-left"></div>
+  </div>
+  <!-- VRモード中央仕切り -->
+  <div id="vr-divider"></div>
+  <!-- 右目（VRモード有効時に出現する立体視用ビュー） -->
+  <div class="eye-viewport" id="eye-right">
+    <div class="world-3d" id="world-right"></div>
+  </div>
+</div>
+
+<!-- タイトル＆立場選択画面 -->
+<div id="title-screen">
+  <div class="title-card">
+    <div class="title-sub">ROMANTIC POSSESSIVENESS VR SIM</div>
+    <h1 class="title-main">彼を管理する部屋</h1>
+    <p class="title-desc">
+      深夜のワンルーム。恋人同士の「愛」と「束縛」の境界線を確かめる、3D立体＆VRステレオ対応・短編恋愛シミュレーション（音声読み上げ＆コントローラー対応）。
+    </p>
+    <div class="mode-list">
+      <button class="mode-btn" data-nav="title" onclick="startGame('dom')">
+        <strong>① あなたが彼を束縛する（管理・独占ルート）</strong>
+        <span>彼のスマホ通知や交友関係をチェックし、「私だけを見て」と彼を自分色に染め上げる。</span>
+      </button>
+      <button class="mode-btn" data-nav="title" onclick="startGame('sub')">
+        <strong>② 彼に激しく束縛される（重愛・執着ルート）</strong>
+        <span>最初は優しい恋人・蓮（れん）が、嫉妬と独占欲を露わにし、あなたのすべてを縛ろうとする。</span>
+      </button>
+    </div>
+    <div class="title-footer">
+      <button class="ctrl-btn vr" data-nav="title" onclick="toggleVRMode()">🥽 VRモード切替</button>
+      <button class="ctrl-btn danger" data-nav="title" onclick="openForceExit()">強制終了</button>
+    </div>
+  </div>
+</div>
+
+<!-- 上部ステータスHUD -->
+<div id="hud-top">
+  <div class="hud-group">
+    <div class="badge" id="mode-badge">立場: 待機中</div>
+    <div class="badge" id="pad-badge">🎮 コントローラー: 未接続</div>
+  </div>
+  <div class="hud-group">
+    <div class="badge">
+      <span>束縛度 <b id="possess-val">45</b>%</span>
+      <div class="meter-bar"><div id="meter-fill"></div></div>
+      <span id="step-label">1 / 7</span>
+    </div>
+    <button class="ctrl-btn danger" style="padding:5px 11px;font-size:11px;border-radius:999px;" onclick="openForceExit()">強制終了</button>
+  </div>
+</div>
+
+<!-- ストーリーウィンドウ -->
+<div id="story-box">
+  <div class="story-header">
+    <span id="speaker">蓮（REN）</span>
+    <button class="voice-mini-btn" onclick="speakCurrent()" title="セリフをもう一度聞く">🔊 声再生</button>
+  </div>
+  <div id="story">……</div>
+</div>
+
+<!-- 選択肢ボックス -->
+<div id="choices-box"></div>
+
+<!-- 下部操作ボタン -->
+<div id="ui">
+  <button class="ctrl-btn primary" id="btn-next" data-nav="play" onclick="nextScene()">次へ進む</button>
+  <button class="ctrl-btn vr" id="btn-vr" data-nav="play" onclick="toggleVRMode()">🥽 VRモード OFF</button>
+  <button class="ctrl-btn" id="btn-voice" data-nav="play" onclick="toggleVoice()">読み上げ ON</button>
+  <button class="ctrl-btn" id="btn-bgm" data-nav="play" onclick="toggleBGM()">環境音 OFF</button>
+  <button class="ctrl-btn" data-nav="play" onclick="returnTitle()">モード選択</button>
+  <button class="ctrl-btn danger" data-nav="play" onclick="openForceExit()">強制終了</button>
+</div>
+
+<!-- エンディングモーダル -->
+<div id="modal" class="modal-overlay">
+  <div class="dialog">
+    <div class="dialog-tag" id="end-tag">ENDING</div>
+    <h2 id="modal-title">結末</h2>
+    <p id="modal-text"></p>
+    <div class="dialog-btns">
+      <button class="ctrl-btn primary" data-nav="end" onclick="returnTitle()">別のルート・選択を試す</button>
+      <button class="ctrl-btn danger" data-nav="end" onclick="openForceExit()">強制終了</button>
+    </div>
+  </div>
+</div>
+
+<!-- 強制終了確認モーダル（引き止めボイス演出付き） -->
+<div id="exit-modal" class="modal-overlay">
+  <div class="dialog">
+    <div class="dialog-tag">FORCE EXIT / 強制終了</div>
+    <h2>本当に終了しますか？</h2>
+    <p id="exit-whisper">「……逃げるの？ 俺を置いて、どこに行くつもり？」</p>
+    <div class="dialog-row">
+      <button class="ctrl-btn danger" data-nav="exit" onclick="executeForceExit()">本当に終了する</button>
+      <button class="ctrl-btn primary" data-nav="exit" onclick="closeForceExit()">部屋に戻る</button>
+    </div>
+  </div>
+</div>
+
+<!-- 強制終了後の暗転スクリーン -->
+<div id="shutdown-screen">
+  <div class="sys-msg">SESSION TERMINATED // 接続切断</div>
+  <div class="last-whisper" id="shutdown-whisper">「……また、いつでもこの部屋に戻ってきてね。ずっと待ってるから。」</div>
+  <button class="ctrl-btn primary" data-nav="shutdown" onclick="rebootGame()">部屋を再起動する</button>
+</div>
+
+<div id="toast"></div>
+
+<script>
+// 1. 3Dワンルーム＆キャラクターSVGの生成（左目・右目両眼VR立体視用に複製生成）
+function buildRoomMarkup(suffix) {
+  return `
+    <div class="room-back"></div>
+    <div class="room-left"></div>
+    <div class="room-right"></div>
+    <div class="room-ceiling"></div>
+    <div class="room-floor"></div>
+
+    <div class="window-frame">
+      <div class="moon"></div>
+      <div class="city-lights"></div>
+    </div>
+    <div class="light-beam"></div>
+
+    <div class="lamp-cord"></div>
+    <div class="lamp-shade"></div>
+    <div class="phone-glow js-phone-prop"></div>
+
+    <div class="particles-layer js-particles"></div>
+
+    <div class="char-layer">
+      <div class="char-shadow"></div>
+      <div class="character-box js-character" aria-label="黒髪で和モダンな羽織を着た美しい青年">
+        <svg viewBox="0 0 400 640" role="img" aria-label="アニメ風彼氏キャラクター 蓮">
+          <defs>
+            <pattern id="checkModern-${suffix}" width="24" height="24" patternUnits="userSpaceOnUse">
+              <rect width="24" height="24" fill="#183831"/>
+              <rect width="12" height="12" fill="#14131a"/>
+              <rect x="12" y="12" width="12" height="12" fill="#14131a"/>
+            </pattern>
+            <linearGradient id="skinGrad-${suffix}" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#ffe7db"/>
+              <stop offset="70%" stop-color="#f5cebe"/>
+              <stop offset="100%" stop-color="#dfa997"/>
+            </linearGradient>
+            <linearGradient id="hairGrad-${suffix}" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#191620"/>
+              <stop offset="65%" stop-color="#2b1b28"/>
+              <stop offset="100%" stop-color="#5e283b"/>
+            </linearGradient>
+            <linearGradient id="irisGrad-${suffix}" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#3d1422"/>
+              <stop offset="55%" stop-color="#9c2e48"/>
+              <stop offset="100%" stop-color="#eb7d96"/>
+            </linearGradient>
+            <linearGradient id="innerSuitGrad-${suffix}" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#1f1c26"/>
+              <stop offset="100%" stop-color="#110f16"/>
+            </linearGradient>
+            <linearGradient id="shirtGrad-${suffix}" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#f7f2f4"/>
+              <stop offset="100%" stop-color="#d8cdd2"/>
+            </linearGradient>
+          </defs>
+
+          <!-- 後ろ髪 -->
+          <path d="M134 118 Q112 162 124 212 Q146 198 156 178 L244 178 Q254 198 276 212 Q288 162 266 118 Z" fill="#131018"/>
+
+          <!-- スラックス（下半身） -->
+          <path d="M148 430 L140 605 L186 605 L197 450 Z" fill="#17151c" stroke="#0b0a0e" stroke-width="2.5"/>
+          <path d="M203 450 L214 605 L260 605 L252 430 Z" fill="#17151c" stroke="#0b0a0e" stroke-width="2.5"/>
+
+          <!-- インナー -->
+          <path d="M132 252 Q200 242 268 252 L276 436 Q200 448 124 436 Z" fill="url(#innerSuitGrad-${suffix})" stroke="#0d0b10" stroke-width="2.5"/>
+          <rect x="128" y="406" width="144" height="16" rx="3" fill="#e8e2e6" stroke="#2a222b" stroke-width="2"/>
+          <rect x="192" y="404" width="16" height="20" rx="2" fill="#8f7c84"/>
+
+          <!-- 市松模様の和モダン羽織 -->
+          <path d="M124 248 L182 262 L174 446 L110 434 L106 300 Z" fill="url(#checkModern-${suffix})" stroke="#0c0b10" stroke-width="2.8"/>
+          <path d="M276 248 L218 262 L226 446 L290 434 L294 300 Z" fill="url(#checkModern-${suffix})" stroke="#0c0b10" stroke-width="2.8"/>
+
+          <!-- 羽織の袖 -->
+          <path d="M124 252 Q92 302 94 395 L130 400 L138 315 Z" fill="url(#checkModern-${suffix})" stroke="#0c0b10" stroke-width="2.8"/>
+          <path d="M276 252 Q308 302 306 395 L270 400 L262 315 Z" fill="url(#checkModern-${suffix})" stroke="#0c0b10" stroke-width="2.8"/>
+
+          <!-- 両手 -->
+          <path d="M98 395 Q96 418 110 425 Q122 422 125 398 Z" fill="url(#skinGrad-${suffix})" stroke="#a37265" stroke-width="1.4"/>
+          <path d="M302 395 Q304 418 290 425 Q278 422 275 398 Z" fill="url(#skinGrad-${suffix})" stroke="#a37265" stroke-width="1.4"/>
+
+          <!-- 首と鎖骨 -->
+          <path d="M179 206 L179 258 Q200 272 221 258 L221 206 Z" fill="url(#skinGrad-${suffix})"/>
+          <path d="M179 208 Q200 226 221 208 L221 224 Q200 236 179 224 Z" fill="rgba(165, 98, 86, 0.32)"/>
+          <path d="M168 248 L200 278 L232 248 L222 242 L200 266 L178 242 Z" fill="url(#shirtGrad-${suffix})" stroke="#241c22" stroke-width="1.5"/>
+
+          <!-- 耳と花札風の揺れる耳飾り -->
+          <path d="M144 152 Q132 150 134 170 Q136 186 147 184" fill="#f2c4b2" stroke="#a87364" stroke-width="1.5"/>
+          <path d="M256 152 Q268 150 266 170 Q264 186 253 184" fill="#f2c4b2" stroke="#a87364" stroke-width="1.5"/>
+          <g class="earring-swing">
+            <line x1="138" y1="178" x2="138" y2="190" stroke="#e8d4a5" stroke-width="1.8"/>
+            <rect x="131" y="189" width="14" height="22" rx="2" fill="#f7f2eb" stroke="#9e3b4e" stroke-width="1.4"/>
+            <circle cx="138" cy="196" r="3" fill="#c93b56"/>
+          </g>
+          <g class="earring-swing">
+            <line x1="262" y1="178" x2="262" y2="190" stroke="#e8d4a5" stroke-width="1.8"/>
+            <rect x="255" y="189" width="14" height="22" rx="2" fill="#f7f2eb" stroke="#9e3b4e" stroke-width="1.4"/>
+            <circle cx="262" cy="196" r="3" fill="#c93b56"/>
+          </g>
+
+          <!-- 顔の輪郭 -->
+          <path d="M144 118 Q144 74 200 74 Q256 74 256 118 L253 166 Q248 196 200 222 Q152 196 147 166 Z"
+                fill="url(#skinGrad-${suffix})" stroke="#9e6d60" stroke-width="1.6"/>
+
+          <!-- 額の傷跡 -->
+          <path d="M214 96 L224 105 L219 111 L229 118" fill="none" stroke="#b54b58" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" opacity="0.82"/>
+
+          <!-- 頬の赤み -->
+          <g class="js-blush-group" opacity="0.35" style="transition: opacity 0.35s ease;">
+            <ellipse cx="163" cy="173" rx="12" ry="5.5" fill="rgba(235, 95, 118, 0.45)"/>
+            <ellipse cx="237" cy="173" rx="12" ry="5.5" fill="rgba(235, 95, 118, 0.45)"/>
+            <line x1="158" y1="172" x2="162" y2="176" stroke="#d95b72" stroke-width="1.2" stroke-linecap="round"/>
+            <line x1="164" y1="172" x2="168" y2="176" stroke="#d95b72" stroke-width="1.2" stroke-linecap="round"/>
+            <line x1="232" y1="172" x2="236" y2="176" stroke="#d95b72" stroke-width="1.2" stroke-linecap="round"/>
+            <line x1="238" y1="172" x2="242" y2="176" stroke="#d95b72" stroke-width="1.2" stroke-linecap="round"/>
+          </g>
+
+          <!-- 眉 -->
+          <path class="js-brow-l" d="M156 143 Q171 138 186 144" fill="none" stroke="#24191e" stroke-width="3.2" stroke-linecap="round"/>
+          <path class="js-brow-r" d="M244 143 Q229 138 214 144" fill="none" stroke="#24191e" stroke-width="3.2" stroke-linecap="round"/>
+
+          <!-- 瞳 -->
+          <g class="eye-group">
+            <path d="M156 157 Q171 147 186 157 Q172 167 156 157 Z" fill="#fff9fa"/>
+            <ellipse cx="172" cy="157" rx="7.6" ry="8.1" fill="url(#irisGrad-${suffix})"/>
+            <circle cx="172" cy="157" r="3.6" fill="#1a090e"/>
+            <circle class="js-eye-hl-l" cx="169" cy="153.5" r="2.4" fill="#ffffff"/>
+            <circle cx="175" cy="160.5" r="1.2" fill="#ffd6df"/>
+            <path d="M154 157 Q171 145 187 157" fill="none" stroke="#181216" stroke-width="3.6" stroke-linecap="round"/>
+            <path d="M161 165 Q172 168 182 165" fill="none" stroke="#8c5852" stroke-width="1.3" stroke-linecap="round"/>
+
+            <path d="M244 157 Q229 147 214 157 Q228 167 244 157 Z" fill="#fff9fa"/>
+            <ellipse cx="228" cy="157" rx="7.6" ry="8.1" fill="url(#irisGrad-${suffix})"/>
+            <circle cx="228" cy="157" r="3.6" fill="#1a090e"/>
+            <circle class="js-eye-hl-r" cx="225" cy="153.5" r="2.4" fill="#ffffff"/>
+            <circle cx="231" cy="160.5" r="1.2" fill="#ffd6df"/>
+            <path d="M246 157 Q229 145 213 157" fill="none" stroke="#181216" stroke-width="3.6" stroke-linecap="round"/>
+            <path d="M239 165 Q228 168 218 165" fill="none" stroke="#8c5852" stroke-width="1.3" stroke-linecap="round"/>
+          </g>
+
+          <!-- 鼻筋 -->
+          <path d="M199 161 L197 178 L201 180" fill="none" stroke="#b57a6c" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+
+          <!-- 口元 -->
+          <path class="js-mouth" d="M190 196 Q200 199 210 196" fill="none" stroke="#9e5358" stroke-width="2.2" stroke-linecap="round"/>
+
+          <!-- 前髪 -->
+          <path d="M136 150 Q125 100 156 68 Q182 50 206 54 Q234 52 252 72 Q274 102 264 152 Q258 128 249 112 L244 148 Q236 125 227 108 L216 146 Q209 122 201 104 L191 145 Q184 122 175 106 L162 146 Q155 125 148 112 Q142 128 136 150 Z"
+                fill="url(#hairGrad-${suffix})" stroke="#0d0a10" stroke-width="2.2" stroke-linejoin="round"/>
+
+          <!-- ハイライト -->
+          <path d="M158 92 Q172 86 184 93" fill="none" stroke="rgba(235, 130, 155, 0.35)" stroke-width="3" stroke-linecap="round"/>
+          <path d="M214 92 Q228 86 240 93" fill="none" stroke="rgba(235, 130, 155, 0.35)" stroke-width="3" stroke-linecap="round"/>
+        </svg>
+      </div>
+    </div>
+  `;
+}
+
+const worldLeft = document.getElementById('world-left');
+const worldRight = document.getElementById('world-right');
+worldLeft.innerHTML = buildRoomMarkup('L');
+worldRight.innerHTML = buildRoomMarkup('R');
+
+// 浮遊パーティクルを左右に生成
+document.querySelectorAll('.js-particles').forEach(container => {
+  for (let i = 0; i < 18; i++) {
+    const d = document.createElement('div');
+    d.className = 'dust';
+    const s = Math.random() * 2.8 + 1.5;
+    d.style.width = `${s}px`;
+    d.style.height = `${s}px`;
+    d.style.left = `${Math.random() * 100}%`;
+    d.style.top = `${Math.random() * 100}%`;
+    d.style.animationDuration = `${Math.random() * 6 + 5}s`;
+    d.style.animationDelay = `${Math.random() * 4}s`;
+    container.appendChild(d);
+  }
+});
+
+// 2. 3D視差・ジャイロ頭追跡・VRステレオ立体視
+let vrActive = false;
+let targetYaw = 0, targetPitch = 0;
+let curYaw = 0, curPitch = 0;
+let dragActive = false, lastDragX = 0, lastDragY = 0;
+
+function updatePointerLook(clientX, clientY) {
+  const nx = (clientX / window.innerWidth) * 2 - 1;
+  const ny = (clientY / window.innerHeight) * 2 - 1;
+  targetYaw = nx * 9.5;
+  targetPitch = -ny * 6.5;
+}
+
+window.addEventListener('mousemove', e => {
+  if (dragActive) {
+    targetYaw = Math.max(-24, Math.min(24, targetYaw + (e.clientX - lastDragX) * 0.14));
+    targetPitch = Math.max(-16, Math.min(16, targetPitch - (e.clientY - lastDragY) * 0.14));
+    lastDragX = e.clientX;
+    lastDragY = e.clientY;
+  } else {
+    updatePointerLook(e.clientX, e.clientY);
+  }
+});
+window.addEventListener('mousedown', e => {
+  if (e.target.closest('button') || e.target.closest('.dialog')) return;
+  dragActive = true;
+  lastDragX = e.clientX;
+  lastDragY = e.clientY;
+});
+window.addEventListener('mouseup', () => { dragActive = false; });
+
+window.addEventListener('touchmove', e => {
+  if (e.touches.length > 0) {
+    updatePointerLook(e.touches[0].clientX, e.touches[0].clientY);
+  }
+}, { passive: true });
+
+// スマホ／VRゴーグルのジャイロセンサー（DeviceOrientation）追従
+window.addEventListener('deviceorientation', e => {
+  if (e.gamma !== null && e.beta !== null) {
+    const g = Math.max(-35, Math.min(35, e.gamma));
+    const b = Math.max(-25, Math.min(25, e.beta - 45));
+    targetYaw = g * 0.45;
+    targetPitch = -b * 0.35;
+  }
+});
+
+function render3DLoop() {
+  curYaw += (targetYaw - curYaw) * 0.1;
+  curPitch += (targetPitch - curPitch) * 0.1;
+
+  if (vrActive) {
+    // 左右両眼に視差（IPDオフセット ±2.4deg）を与えて立体視を構成
+    worldLeft.style.transform = `rotateY(${curYaw + 2.4}deg) rotateX(${curPitch}deg) translateX(6px)`;
+    worldRight.style.transform = `rotateY(${curYaw - 2.4}deg) rotateX(${curPitch}deg) translateX(-6px)`;
+  } else {
+    worldLeft.style.transform = `rotateY(${curYaw}deg) rotateX(${curPitch}deg)`;
+  }
+  requestAnimationFrame(render3DLoop);
+}
+render3DLoop();
+
+async function toggleVRMode() {
+  vrActive = !vrActive;
+  document.body.classList.toggle('vr-active', vrActive);
+  const btn = document.getElementById('btn-vr');
+  if (btn) {
+    btn.textContent = vrActive ? '🥽 VRモード ON' : '🥽 VRモード OFF';
+    btn.classList.toggle('active', vrActive);
+  }
+
+  // iOS Safari 等のジャイロセンサー許可リクエスト
+  if (vrActive && typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+    try { await DeviceOrientationEvent.requestPermission(); } catch (_) {}
+  }
+
+  // WebXRヘッドセットが接続されていればセッション起動を試行（未接続でも2眼ステレオVRはそのまま動作）
+  if (vrActive && navigator.xr && navigator.xr.isSessionSupported) {
+    try {
+      const supported = await navigator.xr.isSessionSupported('immersive-vr');
+      if (supported) {
+        await navigator.xr.requestSession('immersive-vr');
+      }
+    } catch (_) {}
+  }
+
+  showToast(vrActive ? 'VRステレオ（2眼立体視・頭追跡）を起動しました' : '通常3D表示に戻りました');
+}
+
+// 3. 表情変化ヘルパー（左右両眼同時に反映）
+function setExpression(expr) {
+  document.querySelectorAll('.js-blush-group').forEach(el => {
+    el.setAttribute('opacity', expr === 'shy' ? '0.92' : expr === 'smile' ? '0.68' : expr === 'jealous' ? '0.45' : '0.32');
+  });
+  document.querySelectorAll('.js-brow-l').forEach(el => {
+    el.setAttribute('d', expr === 'shy' ? 'M156 141 Q171 143 186 146' : expr === 'jealous' ? 'M156 140 Q171 144 186 148' : expr === 'smile' ? 'M156 142 Q171 137 186 143' : 'M156 143 Q171 138 186 144');
+  });
+  document.querySelectorAll('.js-brow-r').forEach(el => {
+    el.setAttribute('d', expr === 'shy' ? 'M244 141 Q229 143 214 146' : expr === 'jealous' ? 'M244 140 Q229 144 214 148' : expr === 'smile' ? 'M244 142 Q229 137 214 143' : 'M244 143 Q229 138 214 144');
+  });
+  document.querySelectorAll('.js-mouth').forEach(el => {
+    el.setAttribute('d', expr === 'shy' ? 'M192 197 Q200 194 208 197' : expr === 'jealous' ? 'M191 198 Q200 194 209 198' : expr === 'smile' ? 'M189 194 Q200 203 211 194' : 'M190 196 Q200 199 210 196');
+  });
+  document.querySelectorAll('.js-eye-hl-l, .js-eye-hl-r').forEach(el => {
+    el.setAttribute('opacity', expr === 'jealous' ? '0.45' : '1');
+  });
+}
+
+// 4. Web Speech API（日本語音声読み上げ）
+let voiceEnabled = true;
+let preferredVoice = null;
+
+function loadVoices() {
+  if (!('speechSynthesis' in window)) return;
+  const voices = window.speechSynthesis.getVoices();
+  preferredVoice = voices.find(v => v.lang.includes('ja') && (v.name.includes('Keita') || v.name.includes('Ichiro') || v.name.includes('Male')))
+                || voices.find(v => v.lang.includes('ja'))
+                || null;
+}
+if ('speechSynthesis' in window) {
+  loadVoices();
+  window.speechSynthesis.onvoiceschanged = loadVoices;
+}
+
+function speakText(text) {
+  if (!voiceEnabled || !('speechSynthesis' in window)) return;
+  try {
+    window.speechSynthesis.cancel();
+    const matches = text.match(/「([^」]+)」/g);
+    const spoken = matches ? matches.map(m => m.replace(/[「」]/g, '')).join('。') : text;
+    if (!spoken) return;
+
+    const uttr = new SpeechSynthesisUtterance(spoken);
+    uttr.lang = 'ja-JP';
+    if (preferredVoice) uttr.voice = preferredVoice;
+    uttr.pitch = 0.88;
+    uttr.rate = 0.98;
+    uttr.volume = 1.0;
+    window.speechSynthesis.speak(uttr);
+  } catch (_) {}
+}
+
+function speakCurrent() {
+  speakText(document.getElementById('story').textContent);
+}
+
+function toggleVoice() {
+  voiceEnabled = !voiceEnabled;
+  const btn = document.getElementById('btn-voice');
+  btn.textContent = voiceEnabled ? '読み上げ ON' : '読み上げ OFF';
+  if (!voiceEnabled && 'speechSynthesis' in window) {
+    window.speechSynthesis.cancel();
+  } else if (voiceEnabled) {
+    speakCurrent();
+  }
+  showToast(voiceEnabled ? 'ボイスの自動読み上げを有効にしました' : 'ボイスをミュートにしました');
+}
+
+// 5. シナリオデータ（2ルート・各7シーン・6エンディング）
+const scenarios = {
+  dom: [
+    {
+      speaker: 'ト書き',
+      text: '金曜の夜23時。同棲中の恋人・蓮（れん）が帰宅した直後、テーブルに置かれた彼のスマホが立て続けに光った。',
+      expr: 'normal',
+      phoneAlert: true
+    },
+    {
+      speaker: '蓮（REN）',
+      text: '「ただいま。……ん？ どうしたの、そんなジッと俺のスマホを見て。仕事関係の連絡だよ。」',
+      expr: 'normal',
+      phoneAlert: true,
+      choices: [
+        { label: '「誰から？ 今ここでロック解除して見せて」', delta: +20, reply: '「……疑ってるの？ ほら、隠すことなんて何もないよ。君が安心するなら全部見せる。」', expr: 'shy' },
+        { label: '「女の子からの通知見えたけど。どういう関係？」', delta: +15, reply: '「あ、大学の同期のグループLINEだよ。誤解させたくないから、今すぐ通知切るね。」', expr: 'shy' },
+        { label: '「おかえり。遅かったから心配しただけ」', delta: -10, reply: '「ごめん、心配かけたね。……でも、もう少し嫉妬してくれても嬉しいんだけどな。」', expr: 'smile' }
+      ]
+    },
+    {
+      speaker: '蓮（REN）',
+      text: '「来週の土曜、昔のバイト仲間と飲みに行ってもいいかなって思ってたんだけど……やっぱり、君と家で過ごした方がいいよね？」',
+      expr: 'shy',
+      phoneAlert: false,
+      choices: [
+        { label: '「ダメ。土曜はずっと私と一緒にいて」', delta: +20, reply: '「……わかった、断るよ。君に『ダメ』って言われたら、俺もうどこにも行けない。」', expr: 'shy' },
+        { label: '「行くなら1時間おきに連絡して、位置情報も共有して」', delta: +15, reply: '「了解。今すぐ位置情報オンにするよ。君に管理されてる方が、俺も落ち着くんだ。」', expr: 'smile' },
+        { label: '「たまには息抜きしてきたら？」', delta: -15, reply: '「……そっか。君は優しいね。ちょっとだけ、拍子抜けしちゃった。」', expr: 'normal' }
+      ]
+    },
+    {
+      speaker: 'ト書き',
+      text: 'ソファで隣に座る蓮は、あなたの顔色を伺うように指先を絡めてきた。',
+      expr: 'shy',
+      phoneAlert: false
+    },
+    {
+      speaker: '蓮（REN）',
+      text: '「ねえ……俺の連絡先、君以外の異性は全部消そうか？ 君が不安になるくらいなら、俺の世界は君だけでいい。」',
+      expr: 'jealous',
+      phoneAlert: false,
+      choices: [
+        { label: '「うん、全部消して。私だけを見ていればいいの」', delta: +25, reply: '「……うん。これで俺は完全に君だけのものだね。もう絶対に離さないでよ？」', expr: 'smile' },
+        { label: '「そこまではしなくていいけど、私を一番にして」', delta: +10, reply: '「当たり前だよ。君より大切なものなんて、最初から一つもないんだから。」', expr: 'smile' },
+        { label: '「ちょっと重すぎるよ、蓮」', delta: -20, reply: '「……ごめん。君を困らせるつもりじゃなかったんだ……。」', expr: 'normal' }
+      ]
+    },
+    {
+      speaker: '蓮（REN）',
+      text: '「……なあ、最後に一つだけ聞いていい？ もし俺が、君の許可なしに誰かと笑っていたら……どうする？」',
+      expr: 'jealous',
+      phoneAlert: false
+    },
+    {
+      speaker: 'ト書き',
+      text: '彼の瞳は熱を帯び、あなたの答えを待っている。二人の関係の形が決まる瞬間だ。',
+      expr: 'smile',
+      isEnd: true
+    }
+  ],
+  sub: [
+    {
+      speaker: 'ト書き',
+      text: '夜22時。あなたが友人との食事から帰宅すると、薄暗いリビングで蓮が静かに待っていた。',
+      expr: 'normal',
+      phoneAlert: false
+    },
+    {
+      speaker: '蓮（REN）',
+      text: '「おかえり。……遅かったね。帰るって連絡から40分も経ってるから、駅まで迎えに行こうかと思ってた。」',
+      expr: 'jealous',
+      phoneAlert: false,
+      choices: [
+        { label: '「ごめんね、心配させて。もうどこにも行かないよ」', delta: +20, reply: '「……いい子だね。君が素直だと、俺も理性を保てるよ。こっちおいで。」', expr: 'smile' },
+        { label: '「駅で少し立ち話してただけだよ」', delta: +15, reply: '「立ち話？ ……誰と？ 男じゃないよね？ 君の笑顔、他の奴に見せたくないんだけど。」', expr: 'jealous' },
+        { label: '「40分くらい大げさだよ」', delta: -10, reply: '「……俺にとっては、君が見えない40分がどれだけ長いか、わかってないんだね。」', expr: 'jealous' }
+      ]
+    },
+    {
+      speaker: '蓮（REN）',
+      text: '「さっき、君のスマホに男の名前で通知が来てたよね。……職場の同僚？ 業務時間外に連絡する理由、俺にも教えてよ。」',
+      expr: 'jealous',
+      phoneAlert: true,
+      choices: [
+        { label: '「今すぐブロックするから機嫌直して」', delta: +20, reply: '「……本当に？ じゃあ俺の目の前で消して。そうしたら、たっぷり可愛がってあげる。」', expr: 'smile' },
+        { label: '「仕事の引き継ぎだけだよ。誤解しないで」', delta: +10, reply: '「君のことは信じてるよ。でも、周りの男が君を狙ってるのが許せないだけなんだ。」', expr: 'jealous' },
+        { label: '「スマホ勝手に見ないでよ」', delta: -15, reply: '「……見たくて見たんじゃない。光った画面が目に入っただけだよ。……ごめん。」', expr: 'shy' }
+      ]
+    },
+    {
+      speaker: 'ト書き',
+      text: '蓮はあなたの肩を抱き寄せ、逃がさないように腕に力を込めた。耳元で低い声が響く。',
+      expr: 'jealous',
+      phoneAlert: false
+    },
+    {
+      speaker: '蓮（REN）',
+      text: '「ねえ、お揃いのペアリングにGPSチップが入ってたら怖い？ ……冗談だよ。でも、今どこにいるかだけは常に把握させてほしい。」',
+      expr: 'smile',
+      phoneAlert: false,
+      choices: [
+        { label: '「いいよ、私の居場所は全部蓮に教える」', delta: +25, reply: '「……愛してる。君が俺の檻の中で幸せそうにしてくれるなら、俺は一生君を守り抜くよ。」', expr: 'smile' },
+        { label: '「毎日ちゃんと連絡するから、それで許して」', delta: +10, reply: '「約束だよ。1時間返信がなかったら、俺が直接探しに行くからね。」', expr: 'jealous' },
+        { label: '「それはちょっと息が詰まるかも…」', delta: -20, reply: '「……そうか。俺の愛し方、少し歪んでるのかな……。」', expr: 'shy' }
+      ]
+    },
+    {
+      speaker: '蓮（REN）',
+      text: '「……もう外の世界なんて見なくていいよ。君に必要なものは、全部俺がこの部屋に用意するから。」',
+      expr: 'jealous',
+      phoneAlert: false
+    },
+    {
+      speaker: 'ト書き',
+      text: '彼の腕の中で、甘く息苦しい夜が更けていく。二人の結末が今、確定する。',
+      expr: 'smile',
+      isEnd: true
+    }
+  ]
+};
+
+let currentMode = 'dom';
+let sceneIdx = 0;
+let possessMeter = 45;
+let waitingChoice = false;
+
+function startGame(mode) {
+  currentMode = mode;
+  sceneIdx = 0;
+  possessMeter = 45;
+  waitingChoice = false;
+  document.getElementById('title-screen').style.display = 'none';
+  document.getElementById('mode-badge').textContent = mode === 'dom' ? '立場: 彼を束縛する' : '立場: 彼に束縛される';
+  updateHUD();
+  renderScene();
+  resetPadFocus();
+}
+
+function returnTitle() {
+  if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+  document.getElementById('modal').style.display = 'none';
+  document.getElementById('choices-box').style.display = 'none';
+  document.getElementById('title-screen').style.display = 'flex';
+  resetPadFocus();
+}
+
+function updateHUD() {
+  possessMeter = Math.max(0, Math.min(100, possessMeter));
+  const list = scenarios[currentMode];
+  document.getElementById('possess-val').textContent = possessMeter;
+  document.getElementById('meter-fill').style.width = `${possessMeter}%`;
+  document.getElementById('step-label').textContent = `${sceneIdx + 1} / ${list.length}`;
+}
+
+function triggerCharMotion() {
+  document.querySelectorAll('.js-character').forEach(c => {
+    c.classList.remove('react');
+    void c.offsetWidth;
+    c.classList.add('react');
+  });
+}
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(t._timer);
+  t._timer = setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+function renderScene() {
+  const list = scenarios[currentMode];
+  const sc = list[sceneIdx];
+  const choicesBox = document.getElementById('choices-box');
+  const nextBtn = document.getElementById('btn-next');
+
+  document.getElementById('speaker').textContent = sc.speaker;
+  document.getElementById('story').textContent = sc.text;
+  setExpression(sc.expr || 'normal');
+  triggerCharMotion();
+
+  document.querySelectorAll('.js-phone-prop').forEach(p => {
+    if (sc.phoneAlert) p.classList.add('alert');
+    else p.classList.remove('alert');
+  });
+
+  updateHUD();
+  speakText(sc.text);
+
+  if (sc.choices) {
+    waitingChoice = true;
+    nextBtn.disabled = true;
+    choicesBox.innerHTML = '';
+    sc.choices.forEach(ch => {
+      const b = document.createElement('button');
+      b.className = 'choice-btn';
+      b.textContent = ch.label;
+      b.onclick = () => selectChoice(ch);
+      choicesBox.appendChild(b);
+    });
+    choicesBox.style.display = 'flex';
+  } else {
+    waitingChoice = false;
+    choicesBox.style.display = 'none';
+    nextBtn.disabled = false;
+    nextBtn.textContent = sc.isEnd ? '結末を見る' : '次へ進む';
+  }
+  resetPadFocus();
+}
+
+function selectChoice(choice) {
+  possessMeter += choice.delta;
+  updateHUD();
+
+  const choicesBox = document.getElementById('choices-box');
+  const nextBtn = document.getElementById('btn-next');
+  choicesBox.style.display = 'none';
+  waitingChoice = false;
+  nextBtn.disabled = false;
+
+  document.getElementById('speaker').textContent = '蓮（REN）';
+  document.getElementById('story').textContent = choice.reply;
+  setExpression(choice.expr || 'normal');
+  triggerCharMotion();
+  speakText(choice.reply);
+
+  const sign = choice.delta >= 0 ? `+${choice.delta}%` : `${choice.delta}%`;
+  showToast(`束縛度が変化しました（${sign}）`);
+  resetPadFocus();
+}
+
+function nextScene() {
+  if (waitingChoice) return;
+  const list = scenarios[currentMode];
+  if (sceneIdx < list.length - 1) {
+    sceneIdx++;
+    renderScene();
+  } else {
+    showEnding();
+  }
+}
+
+function showEnding() {
+  const modal = document.getElementById('modal');
+  const tag = document.getElementById('end-tag');
+  const title = document.getElementById('modal-title');
+  const text = document.getElementById('modal-text');
+
+  let endTitle = '';
+  let endBody = '';
+  let spokenLine = '';
+
+  if (currentMode === 'dom') {
+    if (possessMeter >= 80) {
+      tag.textContent = 'ENDING A-1 / 束縛度 ' + possessMeter + '%';
+      endTitle = '完全従属：私だけのペット';
+      endBody = '「……スマホも、予定も、俺の心も全部君が管理して。君なしじゃもう生きられないよ。」\n蓮はあなたの言葉一つで動く、完璧で従順な恋人になった。';
+      spokenLine = 'スマホも、予定も、俺の心も全部君が管理して。君なしじゃもう生きられないよ。';
+      setExpression('smile');
+    } else if (possessMeter >= 45) {
+      tag.textContent = 'ENDING A-2 / 束縛度 ' + possessMeter + '%';
+      endTitle = '甘い独占：程よいヤキモチ';
+      endBody = '「君がちょっとヤキモチ妬いてくれるの、すごく愛されてる実感が湧くよ。」\n適度な束縛と信頼が重なり、二人はこれまで以上に深く結ばれた。';
+      spokenLine = '君がちょっとヤキモチ妬いてくれるの、すごく愛されてる実感が湧くよ。';
+      setExpression('smile');
+    } else {
+      tag.textContent = 'ENDING A-3 / 束縛度 ' + possessMeter + '%';
+      endTitle = '物足りない自由：すれ違いの予感';
+      endBody = '「……もう少しだけ、俺のこと縛ってくれてもいいのに。君は大人すぎるよ。」\n放任されすぎた蓮は、少し寂しそうに窓の外の夜景を見つめていた。';
+      spokenLine = 'もう少しだけ、俺のこと縛ってくれてもいいのに。君は大人すぎるよ。';
+      setExpression('shy');
+    }
+  } else {
+    if (possessMeter >= 80) {
+      tag.textContent = 'ENDING B-1 / 束縛度 ' + possessMeter + '%';
+      endTitle = '甘美な監獄：二人だけの世界';
+      endBody = '「もう誰にも君を見せたくない。スマホの連絡先も、休日の予定も、全部俺が埋めてあげる。」\n激しい執着と甘い愛情に包まれ、あなたは彼の腕の中から出られなくなった。';
+      spokenLine = 'もう誰にも君を見せたくない。全部俺が埋めてあげる。';
+      setExpression('smile');
+    } else if (possessMeter >= 45) {
+      tag.textContent = 'ENDING B-2 / 束縛度 ' + possessMeter + '%';
+      endTitle = '重めの純愛：離れられない二人';
+      endBody = '「心配性でごめんね。でも、それくらい君のことが好きでたまらないんだ。」\n少し重たい彼の愛情を受け入れ、二人は寄り添って眠りについた。';
+      spokenLine = '心配性でごめんね。でも、それくらい君のことが好きでたまらないんだ。';
+      setExpression('smile');
+    } else {
+      tag.textContent = 'ENDING B-3 / 束縛度 ' + possessMeter + '%';
+      endTitle = '境界線の維持：大人の距離感';
+      endBody = '「……わかった、君の自由も尊重するよ。その代わり、俺のこと嫌いにならないでね。」\n一歩引いた蓮は、少し切なそうに微笑んであなたの手を握った。';
+      spokenLine = 'わかった、君の自由も尊重するよ。その代わり、俺のこと嫌いにならないでね。';
+      setExpression('shy');
+    }
+  }
+
+  title.textContent = endTitle;
+  text.textContent = endBody;
+  modal.style.display = 'flex';
+  speakText(spokenLine);
+  resetPadFocus();
+}
+
+// 6. 強制終了ボタン＆引き止めボイス演出
+function openForceExit() {
+  const exitModal = document.getElementById('exit-modal');
+  const whisperEl = document.getElementById('exit-whisper');
+  let line = '';
+
+  if (possessMeter >= 75) {
+    line = '「……逃げるの？ 勝手に終わらせるなんて、絶対に許さないよ。」';
+    setExpression('jealous');
+  } else if (currentMode === 'dom') {
+    line = '「え、もう終わり？ まだ俺のこと、ちゃんと管理しきれてないよ……？」';
+    setExpression('shy');
+  } else {
+    line = '「……俺を置いて、どこに行くつもり？ もう少しだけ一緒にいてよ。」';
+    setExpression('jealous');
+  }
+
+  whisperEl.textContent = line;
+  exitModal.style.display = 'flex';
+  triggerCharMotion();
+  speakText(line);
+  resetPadFocus();
+}
+
+function closeForceExit() {
+  document.getElementById('exit-modal').style.display = 'none';
+  const backLine = '「……戻ってきてくれたんだね。よかった、離さないから。」';
+  setExpression('smile');
+  triggerCharMotion();
+  speakText(backLine);
+  showToast('部屋に戻りました');
+  resetPadFocus();
+}
+
+function executeForceExit() {
+  document.getElementById('exit-modal').style.display = 'none';
+  document.getElementById('modal').style.display = 'none';
+  if (bgmPlaying) toggleBGM();
+
+  const lastLine = '「……また、いつでもこの部屋に戻ってきてね。ずっと待ってるから。」';
+  document.getElementById('shutdown-whisper').textContent = lastLine;
+  document.getElementById('shutdown-screen').style.display = 'flex';
+  speakText(lastLine);
+  resetPadFocus();
+}
+
+function rebootGame() {
+  document.getElementById('shutdown-screen').style.display = 'none';
+  returnTitle();
+}
+
+// 7. コントローラー／VRコントローラー（Gamepad API）操作対応
+let padFocusIndex = 0;
+let lastPadAxisTime = 0;
+let prevButtons = {};
+
+function getActiveNavButtons() {
+  if (document.getElementById('shutdown-screen').style.display === 'flex') {
+    return Array.from(document.querySelectorAll('#shutdown-screen button'));
+  }
+  if (document.getElementById('exit-modal').style.display === 'flex') {
+    return Array.from(document.querySelectorAll('#exit-modal button'));
+  }
+  if (document.getElementById('modal').style.display === 'flex') {
+    return Array.from(document.querySelectorAll('#modal button'));
+  }
+  if (document.getElementById('title-screen').style.display !== 'none') {
+    return Array.from(document.querySelectorAll('#title-screen button'));
+  }
+  if (waitingChoice) {
+    return Array.from(document.querySelectorAll('#choices-box .choice-btn'));
+  }
+  return Array.from(document.querySelectorAll('#ui .ctrl-btn:not(:disabled)'));
+}
+
+function resetPadFocus() {
+  padFocusIndex = 0;
+  updatePadFocusHighlight(false);
+}
+
+function updatePadFocusHighlight(showFocus) {
+  document.querySelectorAll('.pad-focus').forEach(el => el.classList.remove('pad-focus'));
+  if (!showFocus) return;
+  const btns = getActiveNavButtons();
+  if (btns.length > 0) {
+    padFocusIndex = ((padFocusIndex % btns.length) + btns.length) % btns.length;
+    btns[padFocusIndex].classList.add('pad-focus');
+  }
+}
+
+function pollGamepads() {
+  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  let connectedPad = null;
+  for (let i = 0; i < pads.length; i++) {
+    if (pads[i]) { connectedPad = pads[i]; break; }
+  }
+
+  const badge = document.getElementById('pad-badge');
+  if (connectedPad) {
+    badge.textContent = '🎮 コントローラー: 接続中';
+    badge.classList.add('pad-on');
+
+    // 右スティックで3D空間・VR視点を回転操作
+    if (connectedPad.axes && connectedPad.axes.length >= 4) {
+      const rx = connectedPad.axes[2];
+      const ry = connectedPad.axes[3];
+      if (Math.abs(rx) > 0.18 || Math.abs(ry) > 0.18) {
+        targetYaw = Math.max(-24, Math.min(24, targetYaw + rx * 1.4));
+        targetPitch = Math.max(-16, Math.min(16, targetPitch - ry * 1.1));
+      }
+    }
+
+    const now = performance.now();
+    const ly = connectedPad.axes && connectedPad.axes.length >= 2 ? connectedPad.axes[1] : 0;
+    const lx = connectedPad.axes && connectedPad.axes.length >= 1 ? connectedPad.axes[0] : 0;
+    const upPressed = (connectedPad.buttons[12] && connectedPad.buttons[12].pressed) || ly < -0.55 || lx < -0.55;
+    const downPressed = (connectedPad.buttons[13] && connectedPad.buttons[13].pressed) || ly > 0.55 || lx > 0.55;
+
+    if ((upPressed || downPressed) && now - lastPadAxisTime > 220) {
+      lastPadAxisTime = now;
+      padFocusIndex += downPressed ? 1 : -1;
+      updatePadFocusHighlight(true);
+    }
+
+    // A / ○ / トリガー(0, 7) で決定
+    const confirmNow = (connectedPad.buttons[0] && connectedPad.buttons[0].pressed) ||
+                       (connectedPad.buttons[7] && connectedPad.buttons[7].pressed);
+    if (confirmNow && !prevButtons.confirm) {
+      const btns = getActiveNavButtons();
+      if (btns.length > 0) {
+        const targetBtn = btns[padFocusIndex % btns.length];
+        if (targetBtn) targetBtn.click();
+      }
+    }
+    prevButtons.confirm = confirmNow;
+
+    // Start / Menu(9) で強制終了モーダル呼び出し
+    const startNow = connectedPad.buttons[9] && connectedPad.buttons[9].pressed;
+    if (startNow && !prevButtons.start) {
+      openForceExit();
+    }
+    prevButtons.start = startNow;
+  } else {
+    badge.textContent = '🎮 コントローラー: 未接続';
+    badge.classList.remove('pad-on');
+  }
+
+  requestAnimationFrame(pollGamepads);
+}
+pollGamepads();
+
+// 8. Web Audio API による夜のアンビエント環境音
+let audioCtx = null, bgmPlaying = false, masterGain = null;
+function toggleBGM() {
+  const btn = document.getElementById('btn-bgm');
+  if (!audioCtx) {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    audioCtx = new AudioCtx();
+    masterGain = audioCtx.createGain();
+    masterGain.gain.value = 0;
+    masterGain.connect(audioCtx.destination);
+
+    [65.41, 98.00, 130.81].forEach((freq, i) => {
+      const osc = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      osc.type = i === 0 ? 'sine' : 'triangle';
+      osc.frequency.value = freq;
+      g.gain.value = i === 0 ? 0.45 : 0.14;
+      osc.connect(g);
+      g.connect(masterGain);
+      osc.start();
+    });
+  }
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  bgmPlaying = !bgmPlaying;
+  masterGain.gain.setTargetAtTime(bgmPlaying ? 0.05 : 0, audioCtx.currentTime, 0.4);
+  btn.textContent = bgmPlaying ? '環境音 ON' : '環境音 OFF';
+}
+</script>
+</body>
+</html>

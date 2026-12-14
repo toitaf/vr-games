@@ -1,0 +1,1331 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>TEMPLE ESCAPE VR ULTRA — 真・VR体験版</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #030202;
+    color: #fff;
+    font-family: 'Hiragino Kaku Gothic ProN', 'Yu Gothic', sans-serif;
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
+  }
+  canvas {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    display: block;
+    z-index: 1;
+  }
+  /* VRヘッドセット光学レンズマスク */
+  #vr-vignette {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 5;
+    background: radial-gradient(circle at 50% 50%, rgba(0,0,0,0) 60%, rgba(0,0,0,0.75) 100%);
+  }
+  #hud {
+    position: fixed;
+    top: 0; left: 0; width: 100%;
+    padding: 10px 12px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    z-index: 10;
+    pointer-events: none;
+  }
+  .hud-panel {
+    background: rgba(12, 9, 6, 0.72);
+    border: 1px solid rgba(255, 200, 90, 0.55);
+    border-radius: 10px;
+    padding: 7px 11px;
+    backdrop-filter: blur(4px);
+  }
+  .score-val { font-size: 1.25rem; font-weight: 900; color: #ffd166; }
+  .sub-val { font-size: 0.72rem; color: #e2d5c1; margin-top: 2px; }
+  #fever-bar-wrap {
+    width: 105px; height: 7px;
+    background: rgba(255,255,255,0.18);
+    border-radius: 4px; overflow: hidden; margin-top: 4px;
+  }
+  #fever-bar {
+    width: 0%; height: 100%;
+    background: linear-gradient(90deg, #ff9f1c, #ff3366, #ffe66d);
+  }
+  .hud-btn-row {
+    display: flex; gap: 4px; flex-wrap: wrap; margin-top: 5px;
+  }
+  .hud-btn {
+    pointer-events: auto;
+    background: rgba(45, 30, 18, 0.92);
+    border: 1px solid #ffd166;
+    color: #ffd166;
+    border-radius: 6px;
+    padding: 4px 7px;
+    font-size: 0.68rem;
+    font-weight: bold;
+    cursor: pointer;
+  }
+  .hud-btn.active {
+    background: #f77f00;
+    color: #fff;
+    border-color: #fff;
+  }
+  #biome-banner {
+    position: fixed;
+    top: 96px; left: 50%;
+    transform: translateX(-50%);
+    background: rgba(0,0,0,0.78);
+    border: 1px solid #ffd166;
+    color: #ffd166;
+    padding: 5px 16px;
+    border-radius: 20px;
+    font-size: 0.82rem;
+    font-weight: bold;
+    letter-spacing: 1.5px;
+    z-index: 12;
+    opacity: 0;
+    transition: opacity 0.35s;
+    pointer-events: none;
+  }
+  #turn-prompt {
+    position: fixed;
+    top: 30%; left: 50%;
+    transform: translate(-50%, -50%);
+    font-size: 1.85rem;
+    font-weight: 900;
+    color: #ffe66d;
+    text-shadow: 0 0 18px #ff5400, 0 4px 8px #000;
+    z-index: 15;
+    pointer-events: none;
+    display: none;
+  }
+  #gaze-hint {
+    position: fixed;
+    bottom: 14px; left: 50%;
+    transform: translateX(-50%);
+    background: rgba(0,0,0,0.65);
+    border: 1px solid rgba(255, 209, 102, 0.5);
+    color: #ffe66d;
+    padding: 5px 14px;
+    border-radius: 20px;
+    font-size: 0.75rem;
+    z-index: 12;
+    pointer-events: none;
+    white-space: nowrap;
+  }
+  .modal {
+    position: fixed; inset: 0;
+    background: rgba(6, 4, 3, 0.94);
+    display: flex; align-items: center; justify-content: center;
+    z-index: 50; padding: 16px;
+  }
+  .card {
+    background: linear-gradient(180deg, #21170e, #110b07);
+    border: 2px solid #f4a261;
+    border-radius: 18px;
+    max-width: 430px; width: 100%;
+    padding: 20px; text-align: center;
+    box-shadow: 0 16px 50px rgba(0,0,0,0.95);
+  }
+  .card h1 {
+    font-size: 1.6rem;
+    color: #ffe66d;
+    margin-bottom: 6px;
+  }
+  .guide-grid {
+    display: grid; grid-template-columns: 1fr 1fr;
+    gap: 8px; margin: 12px 0; text-align: left;
+    font-size: 0.76rem; color: #eadbc8;
+  }
+  .guide-item {
+    background: rgba(255,255,255,0.07);
+    border-left: 3px solid #f4a261;
+    padding: 7px 9px; border-radius: 6px;
+  }
+  .btn {
+    background: linear-gradient(135deg, #f77f00, #d62828);
+    color: #fff; border: none;
+    padding: 14px 22px; border-radius: 30px;
+    font-size: 1.05rem; font-weight: bold;
+    width: 100%; margin-top: 8px;
+    cursor: pointer;
+    box-shadow: 0 6px 20px rgba(214, 40, 40, 0.5);
+  }
+  .btn-sub {
+    background: linear-gradient(135deg, #2b5876, #4e4376);
+    margin-top: 8px;
+    font-size: 0.92rem;
+    padding: 11px 18px;
+  }
+</style>
+</head>
+<body>
+
+<canvas id="game"></canvas>
+<div id="vr-vignette"></div>
+
+<div id="hud">
+  <div class="hud-panel">
+    <div class="score-val" id="hud-score">0 m</div>
+    <div class="sub-val">BEST: <b id="hud-best">0 m</b> ｜ <b id="hud-mult" style="color:#ff9f1c">x1.0</b></div>
+    <div id="fever-bar-wrap"><div id="fever-bar"></div></div>
+    <div class="hud-btn-row">
+      <button class="hud-btn active" id="gyro-btn">🧭 ジャイロ首振り: ON</button>
+      <button class="hud-btn" id="recenter-btn">🎯 正面リセット</button>
+    </div>
+  </div>
+  <div class="hud-panel" style="text-align:right">
+    <div class="score-val" style="color:#ffe66d">🪙 <span id="hud-coins">0</span></div>
+    <div class="sub-val" id="hud-buff">装備: なし</div>
+    <div class="hud-btn-row" style="justify-content:flex-end">
+      <button class="hud-btn" id="vr-split-btn">🥽 2眼VR: OFF</button>
+      <button class="hud-btn" id="view-btn">👁 VR一人称</button>
+    </div>
+  </div>
+</div>
+
+<div id="biome-banner">STAGE 1：古代の密林神殿</div>
+<div id="turn-prompt">◀ 曲がれ！ ▶</div>
+<div id="gaze-hint">🧭 端末を傾けるかドラッグで360°首振り視点移動 / スワイプで回避</div>
+
+<!-- スタート画面 -->
+<div id="start-modal" class="modal">
+  <div class="card">
+    <div style="font-size:0.74rem; color:#f4a261; font-weight:bold; letter-spacing:2px;">TRUE 6DOF / GYRO VR EDITION</div>
+    <h1>TEMPLE ESCAPE VR ULTRA</h1>
+    <p style="font-size:0.83rem; color:#d4c3b0; line-height:1.5;">
+      スマホを上下左右に傾けると視界がリアルに追従する本格VR仕様！<br>
+      3D立体空間オーディオ・頭上のアーチ天井・浮遊する古代の塵も再現。
+    </p>
+    <div class="guide-grid">
+      <div class="guide-item"><b>🧭 VRヘッドトラッキング</b><br>スマホの傾き（ジャイロ）や画面ドラッグで上下左右を見渡せる</div>
+      <div class="guide-item"><b>👀 視線（レティクル）操作</b><br>2眼VR時は頭を左右に傾けるだけでレーン移動＆ターン可能！</div>
+      <div class="guide-item"><b>▲▼ スワイプアクション</b><br>上スワイプでジャンプ / 下スワイプでスライディング</div>
+      <div class="guide-item"><b>🎧 3D立体音響＋両手松明</b><br>左右の耳にパンする立体音＆左手にコンパス・右手に松明</div>
+    </div>
+    <button class="btn" id="start-btn">🧭 VRセンサー有効でスタート！</button>
+    <button class="btn btn-sub" id="start-vr-btn">🥽 いきなり2眼VRゴーグルモードで開始</button>
+  </div>
+</div>
+
+<!-- ゲームオーバー画面 -->
+<div id="over-modal" class="modal" style="display:none;">
+  <div class="card">
+    <div style="font-size:0.85rem; color:#ff595e; font-weight:bold;">VR SIMULATION TERMINATED</div>
+    <h1 style="margin:4px 0;">脱出失敗……</h1>
+    <div style="background:rgba(0,0,0,0.45); border-radius:12px; padding:14px; margin:14px 0; line-height:1.8; font-size:0.95rem;">
+      走行距離：<b id="end-dist" style="color:#ffd166; font-size:1.25rem;">0 m</b><br>
+      獲得コイン：<b id="end-coins" style="color:#ffe66d;">0</b> 枚<br>
+      到達エリア：<b id="end-biome" style="color:#90be6d;">古代の密林神殿</b><br>
+      自己ベスト：<b id="end-best" style="color:#ff9f1c;">0 m</b>
+    </div>
+    <button class="btn" id="retry-btn">もう一度VRダイブする！</button>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+let W = window.innerWidth, H = window.innerHeight;
+function resize() { W = canvas.width = window.innerWidth; H = canvas.height = window.innerHeight; }
+window.addEventListener('resize', resize);
+resize();
+
+// ==========================================
+// リアル質感プロシージャルテクスチャ生成
+// ==========================================
+function createStoneTexture(baseRGB, mortarRGB, mossTint) {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = `rgb(${mortarRGB[0]},${mortarRGB[1]},${mortarRGB[2]})`;
+  g.fillRect(0, 0, 256, 256);
+
+  const rows = 4, cols = 4;
+  const rw = 256 / cols, rh = 256 / rows;
+  for (let r = 0; r < rows; r++) {
+    const offset = (r % 2) * (rw * 0.5);
+    for (let col = -1; col <= cols; col++) {
+      const x = col * rw + offset + 3;
+      const y = r * rh + 3;
+      const w = rw - 6, h = rh - 6;
+      const shade = (Math.random() - 0.5) * 28;
+      const cr = Math.min(255, Math.max(0, baseRGB[0] + shade));
+      const cg = Math.min(255, Math.max(0, baseRGB[1] + shade));
+      const cb = Math.min(255, Math.max(0, baseRGB[2] + shade));
+      g.fillStyle = `rgb(${cr|0},${cg|0},${cb|0})`;
+      g.fillRect(x, y, w, h);
+
+      g.fillStyle = 'rgba(255,255,255,0.14)';
+      g.fillRect(x, y, w, 3);
+      g.fillStyle = 'rgba(0,0,0,0.3)';
+      g.fillRect(x, y + h - 3, w, 3);
+    }
+  }
+  for (let i = 0; i < 1800; i++) {
+    const nx = Math.random() * 256, ny = Math.random() * 256;
+    g.fillStyle = Math.random() < 0.5 ? 'rgba(0,0,0,0.15)' : 'rgba(255,255,255,0.08)';
+    g.fillRect(nx, ny, 2, 2);
+  }
+  if (mossTint) {
+    g.fillStyle = mossTint;
+    for (let i = 0; i < 18; i++) {
+      g.beginPath();
+      g.arc(Math.random() * 256, Math.random() * 256, 6 + Math.random() * 14, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
+  return c;
+}
+
+const BIOMES = [
+  {
+    name: 'STAGE 1：古代の密林神殿',
+    skyTop: '#0b1a11', skyBot: '#29472f', fogColor: [22, 40, 26],
+    wallCol: [58, 52, 42], pillarCol: [84, 75, 62], torchCol: '#ff9f1c', dustCol: 'rgba(180, 255, 160, 0.55)',
+    tex: createStoneTexture([86, 78, 65], [34, 30, 24], 'rgba(42, 92, 45, 0.28)')
+  },
+  {
+    name: 'STAGE 2：灼熱の溶岩回廊',
+    skyTop: '#1a0402', skyBot: '#591208', fogColor: [55, 14, 8],
+    wallCol: [42, 28, 26], pillarCol: [66, 44, 40], torchCol: '#ff4d00', dustCol: 'rgba(255, 140, 40, 0.75)',
+    tex: createStoneTexture([48, 38, 38], [220, 65, 10], 'rgba(255, 85, 0, 0.18)')
+  },
+  {
+    name: 'STAGE 3：天空の黄金遺跡',
+    skyTop: '#0d1b38', skyBot: '#467ac9', fogColor: [56, 98, 165],
+    wallCol: [185, 170, 148], pillarCol: [218, 204, 180], torchCol: '#ffe66d', dustCol: 'rgba(255, 245, 180, 0.7)',
+    tex: createStoneTexture([205, 190, 168], [135, 118, 92], 'rgba(255, 215, 90, 0.2)')
+  },
+  {
+    name: 'STAGE 4：深淵のクリスタル神殿',
+    skyTop: '#080312', skyBot: '#2c1259', fogColor: [32, 14, 64],
+    wallCol: [38, 28, 66], pillarCol: [58, 44, 98], torchCol: '#72efdd', dustCol: 'rgba(114, 239, 221, 0.75)',
+    tex: createStoneTexture([46, 34, 78], [75, 220, 210], 'rgba(114, 239, 221, 0.2)')
+  }
+];
+
+// ==========================================
+// 3D立体空間オーディオ（左右ステレオパン対応）
+// ==========================================
+let audioCtx = null;
+function playSfx(type, panX = 0) {
+  try {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (!audioCtx) return;
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    let dest = audioCtx.destination;
+
+    if (audioCtx.createStereoPanner) {
+      const panner = audioCtx.createStereoPanner();
+      panner.pan.setValueAtTime(Math.max(-1, Math.min(1, panX)), now);
+      panner.connect(audioCtx.destination);
+      dest = panner;
+    }
+
+    if (type === 'coin') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(1040, now);
+      osc.frequency.exponentialRampToValueAtTime(1580, now + 0.08);
+      g.gain.setValueAtTime(0.15, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+      osc.start(now); osc.stop(now + 0.09);
+    } else if (type === 'step') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(95 + Math.random() * 20, now);
+      osc.frequency.exponentialRampToValueAtTime(42, now + 0.05);
+      g.gain.setValueAtTime(0.05, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+      osc.start(now); osc.stop(now + 0.055);
+    } else if (type === 'jump') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(210, now);
+      osc.frequency.exponentialRampToValueAtTime(510, now + 0.15);
+      g.gain.setValueAtTime(0.18, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      osc.start(now); osc.stop(now + 0.16);
+    } else if (type === 'slide') {
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(170, now);
+      osc.frequency.exponentialRampToValueAtTime(70, now + 0.18);
+      g.gain.setValueAtTime(0.14, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+      osc.start(now); osc.stop(now + 0.19);
+    } else if (type === 'turn' || type === 'power') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(380, now);
+      osc.frequency.exponentialRampToValueAtTime(760, now + 0.18);
+      g.gain.setValueAtTime(0.2, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+      osc.start(now); osc.stop(now + 0.19);
+    } else if (type === 'crash') {
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(135, now);
+      osc.frequency.exponentialRampToValueAtTime(30, now + 0.42);
+      g.gain.setValueAtTime(0.28, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.43);
+      osc.start(now); osc.stop(now + 0.43);
+    }
+    osc.connect(g); g.connect(dest);
+  } catch (e) {}
+}
+
+// ==========================================
+// VRヘッドトラッキング（ジャイロセンサー＆360°首振り）
+// ==========================================
+let gyroEnabled = true;
+let rawAlpha = 0, rawBeta = 45, rawGamma = 0;
+let baseAlpha = null, baseBeta = null;
+let headYaw = 0;   // 左右首振り角度（ラジアン）
+let headPitch = 0; // 上下見上げ見下げ角度（ラジアン）
+let headRoll = 0;  // 首の傾げ角度（ラジアン）
+let manualYaw = 0, manualPitch = 0; // PCマウスや手動ドラッグ用
+let gazeSteerCooldown = 0;
+
+function handleOrientation(e) {
+  if (!gyroEnabled || e.alpha === null) return;
+  rawAlpha = e.alpha;
+  rawBeta = e.beta;
+  rawGamma = e.gamma;
+  if (baseAlpha === null) {
+    baseAlpha = rawAlpha;
+    baseBeta = rawBeta;
+  }
+  // 角度差の計算（-180〜180）
+  let dAlpha = rawAlpha - baseAlpha;
+  if (dAlpha > 180) dAlpha -= 360;
+  if (dAlpha < -180) dAlpha += 360;
+
+  const isLandscape = W > H;
+  if (isLandscape) {
+    // 横持ち（VRゴーグル装着時）の首振りマッピング
+    headYaw = Math.max(-0.65, Math.min(0.65, (-dAlpha * Math.PI) / 180));
+    const tilt = (Math.abs(rawGamma) > 0 ? (90 - Math.abs(rawGamma)) * Math.sign(rawGamma) : 0);
+    headPitch = Math.max(-0.45, Math.min(0.45, (tilt * 0.4 * Math.PI) / 180));
+    headRoll = Math.max(-0.35, Math.min(0.35, ((rawBeta - (baseBeta || 0)) * 0.4 * Math.PI) / 180));
+  } else {
+    // 縦持ちスマホ時の首振りマッピング
+    headYaw = Math.max(-0.65, Math.min(0.65, ((-dAlpha * 0.8 + rawGamma * 0.5) * Math.PI) / 180));
+    const dBeta = rawBeta - (baseBeta || 45);
+    headPitch = Math.max(-0.45, Math.min(0.45, ((dBeta * 0.7) * Math.PI) / 180));
+    headRoll = Math.max(-0.3, Math.min(0.3, (rawGamma * 0.3 * Math.PI) / 180));
+  }
+}
+
+async function requestGyroPermission() {
+  try {
+    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+      const res = await DeviceOrientationEvent.requestPermission();
+      if (res === 'granted') {
+        window.addEventListener('deviceorientation', handleOrientation, true);
+      }
+    } else {
+      window.addEventListener('deviceorientation', handleOrientation, true);
+    }
+  } catch (e) {}
+}
+
+document.getElementById('recenter-btn').addEventListener('click', () => {
+  baseAlpha = rawAlpha;
+  baseBeta = rawBeta;
+  manualYaw = 0;
+  manualPitch = 0;
+  headYaw = 0;
+  headPitch = 0;
+  showBiomeBanner('🎯 VR正面視点をリセットしました');
+});
+
+document.getElementById('gyro-btn').addEventListener('click', () => {
+  gyroEnabled = !gyroEnabled;
+  const btn = document.getElementById('gyro-btn');
+  btn.textContent = gyroEnabled ? '🧭 ジャイロ首振り: ON' : '🧭 ジャイロ首振り: OFF';
+  btn.classList.toggle('active', gyroEnabled);
+  if (!gyroEnabled) { headYaw = 0; headPitch = 0; headRoll = 0; }
+  else { baseAlpha = null; requestGyroPermission(); }
+});
+
+// ==========================================
+// ゲーム状態・設定
+// ==========================================
+let running = false;
+let firstPerson = true;
+let vrStereo = false;
+let dist = 0;
+let bestDist = 0;
+try { bestDist = Number(localStorage.getItem('temple_best') || 0); } catch (e) {}
+let coins = 0;
+let speed = 22;
+let baseSpeed = 22;
+let lane = 0;
+let visualX = 0;
+let py = 0;
+let vy = 0;
+let isJumping = false;
+let slideTimer = 0;
+let stumbleTimer = 0;
+let fever = 0;
+let feverActive = 0;
+let magnetTimer = 0;
+let shieldActive = false;
+let biomeIdx = 0;
+let actionRoll = 0;
+let shakeAmt = 0;
+let turnCorner = null;
+let nextCornerDist = 230;
+let objects = [];
+let particles = [];
+let ambientDust = [];
+let runCycle = 0;
+let lastStepPhase = 0;
+let lastTime = 0;
+
+document.getElementById('hud-best').textContent = `${Math.floor(bestDist)} m`;
+
+document.getElementById('view-btn').addEventListener('click', () => {
+  firstPerson = !firstPerson;
+  document.getElementById('view-btn').textContent = firstPerson ? '👁 VR一人称' : '👁 三人称';
+});
+document.getElementById('vr-split-btn').addEventListener('click', () => {
+  vrStereo = !vrStereo;
+  document.getElementById('vr-split-btn').textContent = vrStereo ? '🥽 2眼VR: ON' : '🥽 2眼VR: OFF';
+  document.getElementById('vr-split-btn').classList.toggle('active', vrStereo);
+});
+
+function showBiomeBanner(text) {
+  const b = document.getElementById('biome-banner');
+  b.textContent = text;
+  b.style.opacity = '1';
+  setTimeout(() => { b.style.opacity = '0'; }, 2400);
+}
+
+function initAmbientDust() {
+  ambientDust = [];
+  for (let i = 0; i < 65; i++) {
+    ambientDust.push({
+      x: (Math.random() - 0.5) * 14,
+      y: Math.random() * 5.5,
+      z: Math.random() * 75,
+      size: 1.5 + Math.random() * 2.5
+    });
+  }
+}
+
+async function startGame(enableStereo = false) {
+  await requestGyroPermission();
+  baseAlpha = null;
+  if (enableStereo) {
+    vrStereo = true;
+    document.getElementById('vr-split-btn').textContent = '🥽 2眼VR: ON';
+    document.getElementById('vr-split-btn').classList.add('active');
+  }
+
+  document.getElementById('start-modal').style.display = 'none';
+  document.getElementById('over-modal').style.display = 'none';
+  dist = 0;
+  coins = 0;
+  speed = 22;
+  baseSpeed = 22;
+  lane = 0;
+  visualX = 0;
+  py = 0;
+  vy = 0;
+  isJumping = false;
+  slideTimer = 0;
+  stumbleTimer = 0;
+  fever = 0;
+  feverActive = 0;
+  magnetTimer = 0;
+  shieldActive = false;
+  biomeIdx = 0;
+  actionRoll = 0;
+  shakeAmt = 0;
+  turnCorner = null;
+  nextCornerDist = 230;
+  objects = [];
+  particles = [];
+  initAmbientDust();
+  running = true;
+
+  for (let z = 30; z <= 165; z += 18) spawnRow(z);
+  showBiomeBanner(BIOMES[0].name);
+  lastTime = performance.now();
+  requestAnimationFrame(loop);
+}
+
+document.getElementById('start-btn').addEventListener('click', () => startGame(false));
+document.getElementById('start-vr-btn').addEventListener('click', () => startGame(true));
+document.getElementById('retry-btn').addEventListener('click', () => startGame(vrStereo));
+
+function spawnParticles(x, y, z, color, count = 10) {
+  for (let i = 0; i < count; i++) {
+    particles.push({
+      x, y, z,
+      vx: (Math.random() - 0.5) * 6,
+      vy: Math.random() * 5 + 1.5,
+      vz: (Math.random() - 0.5) * 4,
+      life: 0.5 + Math.random() * 0.25,
+      color
+    });
+  }
+}
+
+function spawnRow(zPos) {
+  const coinLane = [-1, 0, 1][Math.floor(Math.random() * 3)];
+  const isArc = Math.random() < 0.35;
+  for (let i = 0; i < 4; i++) {
+    const cy = isArc ? Math.sin((i / 3) * Math.PI) * 2.1 + 0.55 : 0.55;
+    objects.push({ type: 'coin', lane: coinLane, z: zPos + i * 2.6, y: cy, hit: false });
+  }
+
+  if (Math.random() < 0.15) {
+    const pLane = [-1, 0, 1].filter(l => l !== coinLane)[Math.floor(Math.random() * 2)];
+    const pType = Math.random() < 0.5 ? 'magnet' : 'shield';
+    objects.push({ type: pType, lane: pLane, z: zPos + 4, y: 0.75, hit: false });
+  }
+
+  const r = Math.random();
+  if (r < 0.25) {
+    objects.push({ type: 'low_bar', lane: 0, z: zPos + 8, y: 0, hit: false });
+  } else if (r < 0.50) {
+    objects.push({ type: 'high_gate', lane: 0, z: zPos + 8, y: 0, hit: false });
+  } else if (r < 0.78) {
+    const lanes = [-1, 0, 1].sort(() => Math.random() - 0.5);
+    const blockCount = dist > 260 && Math.random() < 0.45 ? 2 : 1;
+    for (let i = 0; i < blockCount; i++) {
+      objects.push({ type: 'pillar', lane: lanes[i], z: zPos + 8, y: 0, hit: false });
+    }
+  } else {
+    const pitLane = [-1, 0, 1][Math.floor(Math.random() * 3)];
+    objects.push({ type: 'pit', lane: pitLane, z: zPos + 8, y: 0, hit: false });
+  }
+}
+
+// ==========================================
+// 入力操作（スワイプ＆キーボード＆マウス首振り）
+// ==========================================
+let touchStartX = 0, touchStartY = 0, touchMoved = false;
+
+window.addEventListener('touchstart', e => {
+  if (!running) return;
+  touchStartX = e.touches[0].clientX;
+  touchStartY = e.touches[0].clientY;
+  touchMoved = false;
+}, { passive: true });
+
+window.addEventListener('touchmove', e => {
+  if (!running || touchMoved) return;
+  const dx = e.touches[0].clientX - touchStartX;
+  const dy = e.touches[0].clientY - touchStartY;
+  if (Math.abs(dx) > 24 || Math.abs(dy) > 24) {
+    touchMoved = true;
+    if (Math.abs(dx) > Math.abs(dy)) handleAction(dx < 0 ? 'left' : 'right');
+    else handleAction(dy < 0 ? 'up' : 'down');
+  }
+}, { passive: true });
+
+// PCブラウザでもマウス移動でVR首振り視点が体験可能
+window.addEventListener('mousemove', e => {
+  if (!running) return;
+  const nx = (e.clientX / W - 0.5) * 2;
+  const ny = (e.clientY / H - 0.5) * 2;
+  manualYaw = nx * 0.45;
+  manualPitch = -ny * 0.35;
+});
+
+window.addEventListener('keydown', e => {
+  if (!running) return;
+  if (e.key === 'ArrowLeft' || e.key === 'a') handleAction('left');
+  if (e.key === 'ArrowRight' || e.key === 'd') handleAction('right');
+  if (e.key === 'ArrowUp' || e.key === 'w' || e.key === ' ') handleAction('up');
+  if (e.key === 'ArrowDown' || e.key === 's') handleAction('down');
+});
+
+function handleAction(dir) {
+  if (turnCorner && !turnCorner.resolved && turnCorner.z < 28 && turnCorner.z > -4) {
+    if (dir === 'left' || dir === 'right') {
+      if (turnCorner.dir === 'both' || turnCorner.dir === dir) {
+        turnCorner.resolved = true;
+        actionRoll = dir === 'left' ? -0.32 : 0.32;
+        shakeAmt = 6;
+        playSfx('turn', dir === 'left' ? -0.7 : 0.7);
+        spawnParticles(visualX * 2.2, 1, 6, '#ffe66d', 16);
+        document.getElementById('turn-prompt').style.display = 'none';
+        objects = objects.filter(o => o.z < turnCorner.z);
+        turnCorner = null;
+        for (let z = 28; z <= 156; z += 18) spawnRow(z);
+        return;
+      }
+    }
+  }
+
+  if (dir === 'left') {
+    if (lane > -1) { lane--; actionRoll = -0.09; playSfx('step', -0.5); }
+  } else if (dir === 'right') {
+    if (lane < 1) { lane++; actionRoll = 0.09; playSfx('step', 0.5); }
+  } else if (dir === 'up') {
+    if (!isJumping) {
+      isJumping = true;
+      vy = 16.5;
+      slideTimer = 0;
+      playSfx('jump', 0);
+    }
+  } else if (dir === 'down') {
+    if (isJumping) vy = -24;
+    slideTimer = 0.65;
+    playSfx('slide', 0);
+  }
+}
+
+// ==========================================
+// 真・3Dカメラ回転＆透視投影（Yaw / Pitch 首振り対応）
+// ==========================================
+function projectVR3D(wx, wy, wz, viewW, viewH, camX, camY, fov, yaw, pitch) {
+  // カメラ位置基準の相対座標
+  let dx = wx - camX;
+  let dy = wy - camY;
+  let dz = wz + (firstPerson ? 1.8 : 4.5);
+
+  // Y軸回転（左右の首振り：Yaw）
+  const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+  const rx = dx * cosY - dz * sinY;
+  const rz1 = dx * sinY + dz * cosY;
+
+  // X軸回転（上下の見上げ・見下ろし：Pitch）
+  const cosP = Math.cos(pitch), sinP = Math.sin(pitch);
+  const ry = dy * cosP - rz1 * sinP;
+  const rz = dy * sinP + rz1 * cosP;
+
+  if (rz <= 0.18) return null;
+  const sx = viewW * 0.5 + (rx / rz) * fov;
+  const sy = viewH * 0.50 - (ry / rz) * fov;
+  const scale = fov / rz;
+  return { sx, sy, scale, depth: rz };
+}
+
+function fogMix(rgb, fogRgb, z, maxZ = 140) {
+  const f = Math.min(1, Math.max(0, z / maxZ));
+  const r = (rgb[0] * (1 - f) + fogRgb[0] * f) | 0;
+  const g = (rgb[1] * (1 - f) + fogRgb[1] * f) | 0;
+  const b = (rgb[2] * (1 - f) + fogRgb[2] * f) | 0;
+  return `rgb(${r},${g},${b})`;
+}
+
+// ==========================================
+// 1眼分のVR3Dシーン描画
+// ==========================================
+function renderEyeScene(eyeOffsetX, viewW, viewH, b, headBobY, headBobX, yaw, pitch, roll) {
+  const fov = Math.min(viewW, viewH) * (firstPerson ? 0.94 : 0.85);
+  const camX = (firstPerson ? visualX * 2.2 : visualX * 1.1) + headBobX + eyeOffsetX;
+  const slideDrop = slideTimer > 0 ? -0.95 : 0;
+  const camY = (firstPerson ? 1.85 + py + slideDrop : 3.3 + py * 0.45) + headBobY;
+
+  ctx.save();
+  const sx = (Math.random() - 0.5) * shakeAmt;
+  const sy = (Math.random() - 0.5) * shakeAmt;
+  ctx.translate(viewW * 0.5 + sx, viewH * 0.5 + sy);
+  ctx.rotate(roll);
+  ctx.translate(-viewW * 0.5, -viewH * 0.5);
+
+  // 水平線オフセット（見上げると空が広がり、見下ろすと地面が広がる）
+  const horizonY = viewH * 0.50 + Math.tan(pitch) * fov;
+
+  // 1. 360°天空グラデーション
+  const sky = ctx.createLinearGradient(0, horizonY - viewH, 0, horizonY + 80);
+  sky.addColorStop(0, b.skyTop);
+  sky.addColorStop(1, b.skyBot);
+  ctx.fillStyle = sky;
+  ctx.fillRect(-150, -150, viewW + 300, viewH + 300);
+
+  // 遠景の天体＆光のハロー（首振りに連動して位置移動）
+  const sunX = viewW * 0.5 - Math.tan(yaw) * fov - camX * 10;
+  const sunY = horizonY - viewH * 0.25;
+  const halo = ctx.createRadialGradient(sunX, sunY, 5, sunX, sunY, Math.min(viewW, viewH) * 0.25);
+  halo.addColorStop(0, feverActive > 0 ? 'rgba(255,230,110,0.85)' : 'rgba(255,245,215,0.45)');
+  halo.addColorStop(1, 'rgba(255,245,215,0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath(); ctx.arc(sunX, sunY, Math.min(viewW, viewH) * 0.25, 0, Math.PI * 2); ctx.fill();
+
+  // 遠景の古代神殿ピラミッド
+  ctx.fillStyle = `rgb(${b.fogColor[0]},${b.fogColor[1]},${b.fogColor[2]})`;
+  ctx.beginPath();
+  ctx.moveTo(sunX - 260, horizonY + 10);
+  ctx.lineTo(sunX, horizonY - 135);
+  ctx.lineTo(sunX + 260, horizonY + 10);
+  ctx.closePath(); ctx.fill();
+
+  // 深い渓谷（奈落）
+  ctx.fillStyle = '#050403';
+  ctx.fillRect(-150, horizonY, viewW + 300, viewH + 300);
+
+  // 2. テクスチャ付き石畳コース・頭上の遺跡アーチ天井・側壁・松明柱
+  const maxRoadZ = turnCorner ? Math.max(4, turnCorner.z) : 140;
+  const step = 6;
+  const offset = dist % step;
+
+  for (let z = maxRoadZ; z >= -1.5; z -= step) {
+    const zFar = Math.min(maxRoadZ, z + step - offset);
+    const zNear = Math.max(-1.5, z - offset);
+    if (zFar <= zNear) continue;
+
+    const fl = projectVR3D(-3.4, 0, zFar, viewW, viewH, camX, camY, fov, yaw, pitch);
+    const fr = projectVR3D(3.4, 0, zFar, viewW, viewH, camX, camY, fov, yaw, pitch);
+    const nl = projectVR3D(-3.4, 0, zNear, viewW, viewH, camX, camY, fov, yaw, pitch);
+    const nr = projectVR3D(3.4, 0, zNear, viewW, viewH, camX, camY, fov, yaw, pitch);
+    if (!fl || !fr || !nl || !nr) continue;
+
+    // 石畳コース路面
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(nl.sx, nl.sy); ctx.lineTo(nr.sx, nr.sy);
+    ctx.lineTo(fr.sx, fr.sy); ctx.lineTo(fl.sx, fl.sy);
+    ctx.closePath();
+    ctx.clip();
+
+    const minX = Math.min(nl.sx, fl.sx), maxX = Math.max(nr.sx, fr.sx);
+    const minY = Math.min(fl.sy, fr.sy), maxY = Math.max(nl.sy, nr.sy);
+    ctx.drawImage(b.tex, minX, minY, Math.max(2, maxX - minX), Math.max(2, maxY - minY) + 2);
+
+    const fogAlpha = Math.min(0.85, Math.max(0, zNear / 135));
+    ctx.fillStyle = `rgba(${b.fogColor[0]},${b.fogColor[1]},${b.fogColor[2]},${fogAlpha})`;
+    ctx.fillRect(minX, minY, maxX - minX, maxY - minY + 2);
+
+    if (zNear < 16) {
+      const torchGlow = Math.max(0, (16 - zNear) / 16) * 0.24;
+      ctx.fillStyle = `rgba(255, 165, 60, ${torchGlow})`;
+      ctx.fillRect(minX, minY, maxX - minX, maxY - minY + 2);
+    }
+    ctx.restore();
+
+    // 立体石造り縁石
+    const curBL = projectVR3D(-3.4, -1.6, zNear, viewW, viewH, camX, camY, fov, yaw, pitch);
+    const curBR = projectVR3D(3.4, -1.6, zNear, viewW, viewH, camX, camY, fov, yaw, pitch);
+    const curFBL = projectVR3D(-3.4, -1.6, zFar, viewW, viewH, camX, camY, fov, yaw, pitch);
+    const curFBR = projectVR3D(3.4, -1.6, zFar, viewW, viewH, camX, camY, fov, yaw, pitch);
+    if (curBL && curBR && curFBL && curFBR) {
+      ctx.fillStyle = fogMix(b.wallCol, b.fogColor, zNear);
+      ctx.beginPath(); ctx.moveTo(nl.sx, nl.sy); ctx.lineTo(fl.sx, fl.sy); ctx.lineTo(curFBL.sx, curFBL.sy); ctx.lineTo(curBL.sx, curBL.sy); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(nr.sx, nr.sy); ctx.lineTo(fr.sx, fr.sy); ctx.lineTo(curFBR.sx, curFBR.sy); ctx.lineTo(curBR.sx, curBR.sy); ctx.closePath(); ctx.fill();
+    }
+
+    // 3レーン目地
+    [-1.13, 1.13].forEach(lx => {
+      const l1 = projectVR3D(lx, 0, zNear, viewW, viewH, camX, camY, fov, yaw, pitch);
+      const l2 = projectVR3D(lx, 0, zFar, viewW, viewH, camX, camY, fov, yaw, pitch);
+      if (l1 && l2) {
+        ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+        ctx.lineWidth = Math.max(1, l1.scale * 0.04);
+        ctx.beginPath(); ctx.moveTo(l1.sx, l1.sy); ctx.lineTo(l2.sx, l2.sy); ctx.stroke();
+      }
+    });
+
+    const tileIdx = Math.floor((dist + z) / step);
+    if (tileIdx % 2 === 0) {
+      // 左右の巨大な古代石柱＆炎
+      [-4.1, 4.1].forEach(px => {
+        const pBot = projectVR3D(px, -0.5, zNear, viewW, viewH, camX, camY, fov, yaw, pitch);
+        const pTop = projectVR3D(px, 4.4, zNear, viewW, viewH, camX, camY, fov, yaw, pitch);
+        if (pBot && pTop) {
+          const pw = pBot.scale * 0.65;
+          const pGrad = ctx.createLinearGradient(pBot.sx - pw * 0.5, 0, pBot.sx + pw * 0.5, 0);
+          pGrad.addColorStop(0, fogMix([25, 22, 18], b.fogColor, zNear));
+          pGrad.addColorStop(0.45, fogMix(b.pillarCol, b.fogColor, zNear));
+          pGrad.addColorStop(1, fogMix([18, 15, 12], b.fogColor, zNear));
+          ctx.fillStyle = pGrad;
+          ctx.fillRect(pTop.sx - pw * 0.5, pTop.sy, pw, pBot.sy - pTop.sy);
+
+          const fireP = projectVR3D(px * 0.92, 2.2, zNear, viewW, viewH, camX, camY, fov, yaw, pitch);
+          if (fireP) {
+            const fr = Math.max(3, fireP.scale * 0.28);
+            const fGrad = ctx.createRadialGradient(fireP.sx, fireP.sy, 1, fireP.sx, fireP.sy, fr * 2.4);
+            fGrad.addColorStop(0, '#fff');
+            fGrad.addColorStop(0.35, feverActive > 0 ? '#72efdd' : b.torchCol);
+            fGrad.addColorStop(1, 'rgba(255,100,0,0)');
+            ctx.fillStyle = fGrad;
+            ctx.beginPath(); ctx.arc(fireP.sx, fireP.sy, fr * 2.4, 0, Math.PI * 2); ctx.fill();
+          }
+        }
+      });
+
+      // 見上げた時に頭上に広がる「古代神殿の石梁（アーチ天井）」
+      if (tileIdx % 4 === 0) {
+        const archL = projectVR3D(-4.3, 4.3, zNear, viewW, viewH, camX, camY, fov, yaw, pitch);
+        const archR = projectVR3D(4.3, 4.3, zNear, viewW, viewH, camX, camY, fov, yaw, pitch);
+        const archTopL = projectVR3D(-4.3, 5.1, zNear, viewW, viewH, camX, camY, fov, yaw, pitch);
+        const archTopR = projectVR3D(4.3, 5.1, zNear, viewW, viewH, camX, camY, fov, yaw, pitch);
+        if (archL && archR && archTopL && archTopR) {
+          ctx.fillStyle = fogMix(b.pillarCol, b.fogColor, zNear);
+          ctx.beginPath();
+          ctx.moveTo(archL.sx, archL.sy); ctx.lineTo(archR.sx, archR.sy);
+          ctx.lineTo(archTopR.sx, archTopR.sy); ctx.lineTo(archTopL.sx, archTopL.sy);
+          ctx.closePath(); ctx.fill();
+        }
+      }
+    }
+  }
+
+  // 3. コーナー（直角ターン路）
+  if (turnCorner && turnCorner.z > -1.5) {
+    const cz = turnCorner.z;
+    const cFrontL = projectVR3D(-3.4, 0, cz, viewW, viewH, camX, camY, fov, yaw, pitch);
+    const cFrontR = projectVR3D(3.4, 0, cz, viewW, viewH, camX, camY, fov, yaw, pitch);
+    const cBackL = projectVR3D(turnCorner.dir === 'right' ? -3.4 : -24, 0, cz + 7, viewW, viewH, camX, camY, fov, yaw, pitch);
+    const cBackR = projectVR3D(turnCorner.dir === 'left' ? 3.4 : 24, 0, cz + 7, viewW, viewH, camX, camY, fov, yaw, pitch);
+    if (cFrontL && cFrontR && cBackL && cBackR) {
+      ctx.fillStyle = fogMix(b.wallCol, b.fogColor, cz);
+      ctx.beginPath();
+      ctx.moveTo(cFrontL.sx, cFrontL.sy); ctx.lineTo(cFrontR.sx, cFrontR.sy);
+      ctx.lineTo(cBackR.sx, cBackR.sy); ctx.lineTo(cBackL.sx, cBackL.sy);
+      ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = '#ffe66d'; ctx.lineWidth = 3; ctx.stroke();
+    }
+  }
+
+  // 4. 立体3Dオブジェクト
+  const sorted = [...objects].filter(o => !o.hit && o.z > -1.2).sort((a, b) => b.z - a.z);
+  for (const o of sorted) {
+    const wx = o.lane * 2.2;
+    if (o.type === 'coin') {
+      const p = projectVR3D(wx, o.y, o.z, viewW, viewH, camX, camY, fov, yaw, pitch);
+      if (!p) continue;
+      const r = Math.max(3, p.scale * 0.34);
+      const spin = Math.abs(Math.cos(runCycle * 0.5 + o.z));
+      const sh = projectVR3D(wx, 0.02, o.z, viewW, viewH, camX, camY, fov, yaw, pitch);
+      if (sh) {
+        ctx.fillStyle = 'rgba(0,0,0,0.35)';
+        ctx.beginPath(); ctx.ellipse(sh.sx, sh.sy, r * 0.9, r * 0.3, 0, 0, Math.PI * 2); ctx.fill();
+      }
+      const cGrad = ctx.createRadialGradient(p.sx - r * 0.3, p.sy - r * 0.3, 1, p.sx, p.sy, r);
+      cGrad.addColorStop(0, '#fff9db');
+      cGrad.addColorStop(0.5, '#ffd166');
+      cGrad.addColorStop(1, '#b87d14');
+      ctx.fillStyle = cGrad;
+      ctx.beginPath(); ctx.ellipse(p.sx, p.sy, Math.max(2.5, r * spin), r, 0, 0, Math.PI * 2); ctx.fill();
+    } else if (o.type === 'magnet' || o.type === 'shield') {
+      const p = projectVR3D(wx, o.y + Math.sin(runCycle * 0.4) * 0.14, o.z, viewW, viewH, camX, camY, fov, yaw, pitch);
+      if (!p) continue;
+      const r = Math.max(5, p.scale * 0.44);
+      const orb = ctx.createRadialGradient(p.sx - r * 0.3, p.sy - r * 0.3, 2, p.sx, p.sy, r);
+      orb.addColorStop(0, '#fff');
+      orb.addColorStop(0.4, o.type === 'magnet' ? '#ff4d6d' : '#4cc9f0');
+      orb.addColorStop(1, '#111');
+      ctx.fillStyle = orb;
+      ctx.beginPath(); ctx.arc(p.sx, p.sy, r, 0, Math.PI * 2); ctx.fill();
+    } else if (o.type === 'pillar') {
+      const hw = 0.68, hd = 0.68, h = 2.6;
+      const fbl = projectVR3D(wx - hw, 0, o.z - hd, viewW, viewH, camX, camY, fov, yaw, pitch);
+      const fbr = projectVR3D(wx + hw, 0, o.z - hd, viewW, viewH, camX, camY, fov, yaw, pitch);
+      const ftl = projectVR3D(wx - hw, h, o.z - hd, viewW, viewH, camX, camY, fov, yaw, pitch);
+      const ftr = projectVR3D(wx + hw, h, o.z - hd, viewW, viewH, camX, camY, fov, yaw, pitch);
+      const btl = projectVR3D(wx - hw, h, o.z + hd, viewW, viewH, camX, camY, fov, yaw, pitch);
+      const btr = projectVR3D(wx + hw, h, o.z + hd, viewW, viewH, camX, camY, fov, yaw, pitch);
+      if (!fbl || !fbr || !ftl || !ftr || !btl || !btr) continue;
+
+      ctx.fillStyle = fogMix([130, 118, 100], b.fogColor, o.z);
+      ctx.beginPath(); ctx.moveTo(ftl.sx, ftl.sy); ctx.lineTo(ftr.sx, ftr.sy); ctx.lineTo(btr.sx, btr.sy); ctx.lineTo(btl.sx, btl.sy); ctx.closePath(); ctx.fill();
+
+      if (wx > camX) {
+        const bbl = projectVR3D(wx - hw, 0, o.z + hd, viewW, viewH, camX, camY, fov, yaw, pitch);
+        if (bbl) {
+          ctx.fillStyle = fogMix([52, 46, 38], b.fogColor, o.z);
+          ctx.beginPath(); ctx.moveTo(fbl.sx, fbl.sy); ctx.lineTo(ftl.sx, ftl.sy); ctx.lineTo(btl.sx, btl.sy); ctx.lineTo(bbl.sx, bbl.sy); ctx.closePath(); ctx.fill();
+        }
+      } else {
+        const bbr = projectVR3D(wx + hw, 0, o.z + hd, viewW, viewH, camX, camY, fov, yaw, pitch);
+        if (bbr) {
+          ctx.fillStyle = fogMix([52, 46, 38], b.fogColor, o.z);
+          ctx.beginPath(); ctx.moveTo(fbr.sx, fbr.sy); ctx.lineTo(ftr.sx, ftr.sy); ctx.lineTo(btr.sx, btr.sy); ctx.lineTo(bbr.sx, bbr.sy); ctx.closePath(); ctx.fill();
+        }
+      }
+
+      ctx.save();
+      ctx.beginPath(); ctx.moveTo(fbl.sx, fbl.sy); ctx.lineTo(fbr.sx, fbr.sy); ctx.lineTo(ftr.sx, ftr.sy); ctx.lineTo(ftl.sx, ftl.sy); ctx.closePath();
+      ctx.clip();
+      const pxMin = Math.min(ftl.sx, fbl.sx), pxMax = Math.max(ftr.sx, fbr.sx);
+      const pyMin = Math.min(ftl.sy, ftr.sy), pyMax = Math.max(fbl.sy, fbr.sy);
+      ctx.drawImage(b.tex, pxMin, pyMin, Math.max(2, pxMax - pxMin), Math.max(2, pyMax - pyMin));
+      ctx.fillStyle = `rgba(${b.fogColor[0]},${b.fogColor[1]},${b.fogColor[2]},${Math.min(0.85, o.z / 135)})`;
+      ctx.fillRect(pxMin, pyMin, pxMax - pxMin, pyMax - pyMin);
+      ctx.restore();
+    } else if (o.type === 'low_bar') {
+      const l = projectVR3D(-3.2, 0.95, o.z, viewW, viewH, camX, camY, fov, yaw, pitch);
+      const r = projectVR3D(3.2, 0.95, o.z, viewW, viewH, camX, camY, fov, yaw, pitch);
+      const lb = projectVR3D(-3.2, 0, o.z, viewW, viewH, camX, camY, fov, yaw, pitch);
+      const rb = projectVR3D(3.2, 0, o.z, viewW, viewH, camX, camY, fov, yaw, pitch);
+      if (!l || !r || !lb || !rb) continue;
+      const fireGrad = ctx.createLinearGradient(0, l.sy, 0, lb.sy);
+      fireGrad.addColorStop(0, 'rgba(255, 230, 100, 0.95)');
+      fireGrad.addColorStop(0.5, 'rgba(255, 84, 0, 0.85)');
+      fireGrad.addColorStop(1, 'rgba(180, 20, 0, 0.9)');
+      ctx.fillStyle = fireGrad;
+      ctx.beginPath(); ctx.moveTo(l.sx, l.sy); ctx.lineTo(r.sx, r.sy); ctx.lineTo(rb.sx, rb.sy); ctx.lineTo(lb.sx, lb.sy); ctx.closePath(); ctx.fill();
+    } else if (o.type === 'high_gate') {
+      const tl = projectVR3D(-3.4, 3.6, o.z, viewW, viewH, camX, camY, fov, yaw, pitch);
+      const tr = projectVR3D(3.4, 3.6, o.z, viewW, viewH, camX, camY, fov, yaw, pitch);
+      const bl = projectVR3D(-3.4, 1.32, o.z, viewW, viewH, camX, camY, fov, yaw, pitch);
+      const br = projectVR3D(3.4, 1.32, o.z, viewW, viewH, camX, camY, fov, yaw, pitch);
+      if (!tl || !tr || !bl || !br) continue;
+      ctx.save();
+      ctx.beginPath(); ctx.moveTo(tl.sx, tl.sy); ctx.lineTo(tr.sx, tr.sy); ctx.lineTo(br.sx, br.sy); ctx.lineTo(bl.sx, bl.sy); ctx.closePath();
+      ctx.clip();
+      const gxMin = Math.min(tl.sx, bl.sx), gxMax = Math.max(tr.sx, br.sx);
+      const gyMin = Math.min(tl.sy, tr.sy), gyMax = Math.max(bl.sy, br.sy);
+      ctx.drawImage(b.tex, gxMin, gyMin, Math.max(2, gxMax - gxMin), Math.max(2, gyMax - gyMin));
+      ctx.fillStyle = `rgba(${b.fogColor[0]},${b.fogColor[1]},${b.fogColor[2]},${Math.min(0.85, o.z / 135)})`;
+      ctx.fillRect(gxMin, gyMin, gxMax - gxMin, gyMax - gyMin);
+      ctx.restore();
+      ctx.strokeStyle = '#ff9f1c'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(bl.sx, bl.sy); ctx.lineTo(br.sx, br.sy); ctx.stroke();
+    } else if (o.type === 'pit') {
+      const fl = projectVR3D(wx - 0.98, 0.02, o.z - 1.2, viewW, viewH, camX, camY, fov, yaw, pitch);
+      const fr = projectVR3D(wx + 0.98, 0.02, o.z - 1.2, viewW, viewH, camX, camY, fov, yaw, pitch);
+      const bl = projectVR3D(wx - 0.98, 0.02, o.z + 1.2, viewW, viewH, camX, camY, fov, yaw, pitch);
+      const br = projectVR3D(wx + 0.98, 0.02, o.z + 1.2, viewW, viewH, camX, camY, fov, yaw, pitch);
+      if (!fl || !fr || !bl || !br) continue;
+      ctx.fillStyle = '#030203';
+      ctx.beginPath(); ctx.moveTo(fl.sx, fl.sy); ctx.lineTo(fr.sx, fr.sy); ctx.lineTo(br.sx, br.sy); ctx.lineTo(bl.sx, bl.sy); ctx.closePath(); ctx.fill();
+    }
+  }
+
+  // 5. 空気中に漂う古代の塵・火の粉（奥行き立体感の強化）
+  ctx.fillStyle = b.dustCol;
+  for (const d of ambientDust) {
+    const dp = projectVR3D(d.x, d.y, d.z, viewW, viewH, camX, camY, fov, yaw, pitch);
+    if (!dp) continue;
+    ctx.beginPath();
+    ctx.arc(dp.sx, dp.sy, Math.max(1, d.size * (dp.scale / 120)), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 6. パーティクル描画
+  for (const p of particles) {
+    const pp = projectVR3D(p.x, p.y, p.z, viewW, viewH, camX, camY, fov, yaw, pitch);
+    if (!pp) continue;
+    ctx.fillStyle = p.color;
+    ctx.beginPath(); ctx.arc(pp.sx, pp.sy, Math.max(2, pp.scale * 0.12), 0, Math.PI * 2); ctx.fill();
+  }
+
+  // 7. VR一人称の両手装備（左手に古代コンパス／右手に燃える松明）＆VR視線レティクル
+  if (firstPerson) {
+    const swayX = -yaw * 95 + headBobX * 65;
+    const swayY = pitch * 95 + Math.abs(Math.sin(runCycle * 0.5)) * 18 + (slideTimer > 0 ? 45 : 0);
+
+    // 左手：古代の黄金コンパス（方位＆スピードメーター）
+    const leftX = viewW * 0.20 + swayX;
+    const leftY = viewH * 0.89 + swayY;
+    ctx.fillStyle = '#3b2313';
+    ctx.beginPath(); ctx.arc(leftX, leftY, 34, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 4; ctx.stroke();
+    // コンパス針（首振り角度に連動して回転）
+    ctx.save();
+    ctx.translate(leftX, leftY);
+    ctx.rotate(-yaw);
+    ctx.fillStyle = '#ff3366';
+    ctx.beginPath(); ctx.moveTo(0, -22); ctx.lineTo(6, 0); ctx.lineTo(-6, 0); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#e2e8f0';
+    ctx.beginPath(); ctx.moveTo(0, 22); ctx.lineTo(6, 0); ctx.lineTo(-6, 0); ctx.closePath(); ctx.fill();
+    ctx.restore();
+
+    // 右手：燃える松明
+    const handX = viewW * 0.80 + swayX;
+    const handY = viewH * 0.86 + swayY;
+
+    const glow = ctx.createRadialGradient(handX - 18, handY - 95, 6, handX - 18, handY - 95, viewW * 0.34);
+    glow.addColorStop(0, feverActive > 0 ? 'rgba(114, 239, 221, 0.45)' : 'rgba(255, 180, 70, 0.35)');
+    glow.addColorStop(1, 'rgba(255, 140, 20, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, viewW, viewH);
+
+    ctx.strokeStyle = '#3b2313';
+    ctx.lineWidth = 14;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(handX + 35, viewH + 25);
+    ctx.lineTo(handX - 18, handY - 82);
+    ctx.stroke();
+
+    const flicker = Math.sin(runCycle * 2.2) * 5;
+    const flame = ctx.createRadialGradient(handX - 18, handY - 96, 3, handX - 18 + flicker, handY - 104, 34);
+    flame.addColorStop(0, '#ffffff');
+    flame.addColorStop(0.4, feverActive > 0 ? '#72efdd' : '#ffbe0b');
+    flame.addColorStop(0.8, feverActive > 0 ? '#4361ee' : '#fb5607');
+    flame.addColorStop(1, 'rgba(255,0,0,0)');
+    ctx.fillStyle = flame;
+    ctx.beginPath();
+    ctx.arc(handX - 18 + flicker, handY - 102, 34, 0, Math.PI * 2);
+    ctx.fill();
+
+    // VR中央視線レティクル（2眼VRやジャイロ操作時の照準リング）
+    ctx.strokeStyle = 'rgba(255, 230, 102, 0.55)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(viewW * 0.5, viewH * 0.5, 10, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255, 230, 102, 0.8)';
+    ctx.beginPath();
+    ctx.arc(viewW * 0.5, viewH * 0.5, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // バリア＆背後警告
+  if (shieldActive) {
+    ctx.strokeStyle = 'rgba(76, 201, 240, 0.45)';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(4, 4, viewW - 8, viewH - 8);
+  }
+  if (stumbleTimer > 0) {
+    const pulse = (Math.sin(runCycle * 1.5) + 1) * 0.5;
+    ctx.fillStyle = `rgba(220, 0, 20, ${0.15 + pulse * 0.2})`;
+    ctx.fillRect(0, viewH - 45, viewW, 45);
+  }
+
+  ctx.restore();
+}
+
+// ==========================================
+// メインループ
+// ==========================================
+function loop(now) {
+  if (!running) return;
+  const dt = Math.min(Math.max((now - lastTime) / 1000, 0.008), 0.05);
+  lastTime = now;
+
+  const newBiome = Math.min(BIOMES.length - 1, Math.floor(dist / 350));
+  if (newBiome !== biomeIdx) {
+    biomeIdx = newBiome;
+    showBiomeBanner(BIOMES[biomeIdx].name);
+    playSfx('power');
+  }
+  const b = BIOMES[biomeIdx];
+
+  baseSpeed = Math.min(38, 22 + dist * 0.009);
+  if (feverActive > 0) {
+    feverActive -= dt;
+    speed = baseSpeed * 1.3;
+  } else {
+    speed = baseSpeed;
+  }
+
+  dist += speed * dt;
+  runCycle += speed * dt * 0.52;
+
+  // 走る足音の3D空間再生
+  const stepPhase = Math.floor(runCycle / Math.PI);
+  if (!isJumping && slideTimer <= 0 && stepPhase !== lastStepPhase) {
+    lastStepPhase = stepPhase;
+    playSfx('step', (stepPhase % 2 === 0 ? -0.2 : 0.2) + visualX * 0.25);
+  }
+
+  if (magnetTimer > 0) magnetTimer -= dt;
+  if (stumbleTimer > 0) stumbleTimer -= dt;
+  if (gazeSteerCooldown > 0) gazeSteerCooldown -= dt;
+  actionRoll *= 0.88;
+  shakeAmt *= 0.85;
+
+  const totalYaw = (gyroEnabled ? headYaw : 0) + manualYaw;
+  const totalPitch = (gyroEnabled ? headPitch : 0) + manualPitch;
+  const totalRoll = (gyroEnabled ? headRoll : 0) + actionRoll;
+
+  // 2眼VRゴーグル装着時：頭を左右に大きく向けるとハンズフリーでレーン移動＆ターン！
+  if (vrStereo && gazeSteerCooldown <= 0) {
+    if (totalYaw < -0.26) {
+      handleAction('left');
+      gazeSteerCooldown = 0.42;
+    } else if (totalYaw > 0.26) {
+      handleAction('right');
+      gazeSteerCooldown = 0.42;
+    }
+  }
+
+  visualX += (lane - visualX) * Math.min(1, dt * 16);
+  if (isJumping) {
+    py += vy * dt;
+    vy -= 44 * dt;
+    if (py <= 0) {
+      py = 0; vy = 0; isJumping = false; shakeAmt = 3.5;
+    }
+  }
+  if (slideTimer > 0) slideTimer -= dt;
+
+  // コーナー判定
+  if (!turnCorner && dist >= nextCornerDist) {
+    const dirs = ['left', 'right', 'both'];
+    const d = dirs[Math.floor(Math.random() * dirs.length)];
+    turnCorner = { z: 135, dir: d, resolved: false };
+    nextCornerDist = dist + 240 + Math.random() * 80;
+  }
+
+  if (turnCorner) {
+    turnCorner.z -= speed * dt;
+    const prompt = document.getElementById('turn-prompt');
+    if (turnCorner.z < 40 && turnCorner.z > 0 && !turnCorner.resolved) {
+      prompt.style.display = 'block';
+      prompt.textContent = turnCorner.dir === 'left' ? '◀ 左へ曲がれ！' : (turnCorner.dir === 'right' ? '右へ曲がれ！ ▶' : '◀ 分かれ道！左右へ ▶');
+    } else {
+      prompt.style.display = 'none';
+    }
+    if (turnCorner.z <= -2 && !turnCorner.resolved) {
+      prompt.style.display = 'none';
+      triggerGameOver();
+      return;
+    }
+  }
+
+  // オブジェクト進行＆3D空間オーディオ付き判定
+  for (let i = objects.length - 1; i >= 0; i--) {
+    const o = objects[i];
+    o.z -= speed * dt;
+
+    if (o.type === 'coin' && !o.hit && (magnetTimer > 0 || feverActive > 0) && o.z < 24 && o.z > -1) {
+      o.lane += (visualX - o.lane) * Math.min(1, dt * 12);
+      o.y += (py + 0.6 - o.y) * Math.min(1, dt * 12);
+    }
+
+    if (!o.hit && o.z < 1.5 && o.z > -1.2) {
+      const sameLane = Math.abs(o.lane - visualX) < 0.56;
+      const pan = (o.lane - visualX) * 0.5;
+      if (o.type === 'coin' && sameLane && Math.abs(o.y - (py + 0.6)) < 1.4) {
+        o.hit = true;
+        coins++;
+        playSfx('coin', pan);
+        spawnParticles(o.lane * 2.2, o.y, o.z, '#ffe66d', 7);
+        if (feverActive <= 0) {
+          fever = Math.min(100, fever + 5);
+          if (fever >= 100) {
+            feverActive = 6.5;
+            fever = 0;
+            playSfx('power', 0);
+            showBiomeBanner('🔥 FEVER RUSH!! 障害物破壊無敵！');
+          }
+        }
+      } else if ((o.type === 'magnet' || o.type === 'shield') && sameLane) {
+        o.hit = true;
+        playSfx('power', pan);
+        spawnParticles(o.lane * 2.2, o.y, o.z, '#72efdd', 12);
+        if (o.type === 'magnet') magnetTimer = 10;
+        if (o.type === 'shield') shieldActive = true;
+      } else if (['pillar', 'low_bar', 'high_gate', 'pit'].includes(o.type)) {
+        let hitObstacle = false;
+        if (o.type === 'low_bar' && py < 1.15) hitObstacle = true;
+        else if (o.type === 'high_gate' && slideTimer <= 0 && py < 1.8) hitObstacle = true;
+        else if (o.type === 'pillar' && sameLane && py < 2.3) hitObstacle = true;
+        else if (o.type === 'pit' && sameLane && py < 0.35) hitObstacle = true;
+
+        if (hitObstacle) {
+          o.hit = true;
+          shakeAmt = 11;
+          if (feverActive > 0) {
+            playSfx('crash', pan);
+            spawnParticles(visualX * 2.2, 1.2, o.z, '#ff9f1c', 18);
+          } else if (shieldActive) {
+            shieldActive = false;
+            playSfx('power', 0);
+            spawnParticles(visualX * 2.2, 1.2, o.z, '#4cc9f0', 18);
+          } else if (o.type === 'pit') {
+            triggerGameOver();
+            return;
+          } else if (stumbleTimer <= 0) {
+            stumbleTimer = 4.5;
+            playSfx('crash', pan);
+            spawnParticles(visualX * 2.2, 1, o.z, '#ff595e', 14);
+          } else {
+            triggerGameOver();
+            return;
+          }
+        }
+      }
+    }
+
+    if (o.z < -5) objects.splice(i, 1);
+  }
+
+  let maxZ = 0;
+  for (let i = 0; i < objects.length; i++) if (objects[i].z > maxZ) maxZ = objects[i].z;
+  if (!turnCorner && maxZ < 145) spawnRow(Math.max(45, maxZ + 18));
+
+  // 空気中の塵スクロール
+  for (const d of ambientDust) {
+    d.z -= speed * dt * 1.1;
+    if (d.z < -1) {
+      d.z = 75;
+      d.x = (Math.random() - 0.5) * 14;
+      d.y = Math.random() * 5.5;
+    }
+  }
+
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+    p.vy -= 12 * dt; p.life -= dt;
+    if (p.life <= 0) particles.splice(i, 1);
+  }
+
+  const headBobY = isJumping ? 0 : Math.abs(Math.sin(runCycle)) * 0.14;
+  const headBobX = isJumping ? 0 : Math.cos(runCycle * 0.5) * 0.08;
+
+  ctx.clearRect(0, 0, W, H);
+  if (vrStereo) {
+    const halfW = W * 0.5;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(0, 0, halfW, H); ctx.clip();
+    renderEyeScene(-0.15, halfW, H, b, headBobY, headBobX, totalYaw, totalPitch, totalRoll);
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(halfW, 0);
+    ctx.beginPath(); ctx.rect(0, 0, halfW, H); ctx.clip();
+    renderEyeScene(0.15, halfW, H, b, headBobY, headBobX, totalYaw, totalPitch, totalRoll);
+    ctx.restore();
+
+    ctx.fillStyle = '#000';
+    ctx.fillRect(halfW - 4, 0, 8, H);
+  } else {
+    renderEyeScene(0, W, H, b, headBobY, headBobX, totalYaw, totalPitch, totalRoll);
+  }
+
+  document.getElementById('hud-score').textContent = `${Math.floor(dist)} m`;
+  document.getElementById('hud-coins').textContent = coins;
+  document.getElementById('hud-mult').textContent = feverActive > 0 ? 'x2.0 FEVER' : `x${(1 + biomeIdx * 0.5).toFixed(1)}`;
+  document.getElementById('fever-bar').style.width = feverActive > 0 ? `${(feverActive / 6.5) * 100}%` : `${fever}%`;
+
+  const buffs = [];
+  if (shieldActive) buffs.push('🛡バリア');
+  if (magnetTimer > 0) buffs.push(`🧲磁石(${Math.ceil(magnetTimer)}s)`);
+  if (stumbleTimer > 0) buffs.push('⚠️背後注意！');
+  document.getElementById('hud-buff').textContent = buffs.length ? buffs.join(' ') : '装備: なし';
+
+  requestAnimationFrame(loop);
+}
+
+function triggerGameOver() {
+  running = false;
+  playSfx('crash', 0);
+  document.getElementById('turn-prompt').style.display = 'none';
+  const finalDist = Math.floor(dist);
+  if (finalDist > bestDist) {
+    bestDist = finalDist;
+    try { localStorage.setItem('temple_best', bestDist); } catch (e) {}
+  }
+  document.getElementById('hud-best').textContent = `${bestDist} m`;
+  document.getElementById('end-dist').textContent = `${finalDist} m`;
+  document.getElementById('end-coins').textContent = coins;
+  document.getElementById('end-biome').textContent = BIOMES[biomeIdx].name;
+  document.getElementById('end-best').textContent = `${bestDist} m`;
+  document.getElementById('over-modal').style.display = 'flex';
+}
+</script>
+</body>
+</html>
