@@ -1,0 +1,1944 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>BIO-HAZARD: OUTBREAK 360 VR</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Share+Tech+Mono&display=swap');
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        body, html {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #000;
+            font-family: 'Share Tech Mono', monospace;
+            color: #d4d4d4;
+        }
+
+        #game-canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+            position: fixed;
+            top: 0;
+            left: 0;
+            z-index: 1;
+        }
+
+        /* 血しぶき・ダメージビネット */
+        #damage-vignette {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 5;
+            background: radial-gradient(circle at center, transparent 45%, rgba(130, 0, 0, 0.0) 70%, rgba(160, 0, 0, 0.85) 100%);
+            opacity: 0;
+            transition: opacity 0.15s ease-out;
+        }
+
+        /* 画面走査線・フィルムグレイン風オーバーレイ */
+        #crt-overlay {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 4;
+            background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%), radial-gradient(circle, transparent 60%, rgba(0,0,0,0.75) 100%);
+            background-size: 100% 3px, 100% 100%;
+        }
+
+        /* レティクル（照準） */
+        #crosshair {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            width: 24px;
+            height: 24px;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            z-index: 10;
+            display: none;
+        }
+        #crosshair::before, #crosshair::after {
+            content: '';
+            position: absolute;
+            background: rgba(255, 60, 60, 0.75);
+            box-shadow: 0 0 6px rgba(255, 0, 0, 0.8);
+        }
+        #crosshair::before {
+            top: 11px; left: 4px; width: 16px; height: 2px;
+        }
+        #crosshair::after {
+            top: 4px; left: 11px; width: 2px; height: 16px;
+        }
+        #crosshair.hit::before, #crosshair.hit::after {
+            background: #ff0000;
+            transform: scale(1.3);
+        }
+
+        /* バイオハザード風 サバイバルHUD */
+        #hud {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 10;
+            display: none;
+            padding: 20px;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+
+        .hud-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+        }
+
+        .status-box {
+            background: rgba(10, 12, 10, 0.75);
+            border: 1px solid rgba(100, 120, 100, 0.35);
+            border-left: 4px solid #2ecc71;
+            padding: 10px 16px;
+            border-radius: 4px;
+            backdrop-filter: blur(4px);
+            box-shadow: 0 4px 20px rgba(0,0,0,0.8);
+        }
+
+        .status-box.caution { border-left-color: #f1c40f; }
+        .status-box.danger { border-left-color: #e74c3c; animation: pulseDanger 0.8s infinite; }
+
+        @keyframes pulseDanger {
+            0%, 100% { box-shadow: 0 0 10px rgba(231, 76, 60, 0.4); }
+            50% { box-shadow: 0 0 25px rgba(231, 76, 60, 0.9); }
+        }
+
+        .ecg-label {
+            font-size: 11px;
+            letter-spacing: 2px;
+            color: #888;
+            margin-bottom: 4px;
+        }
+
+        #ecg-status-text {
+            font-size: 18px;
+            font-weight: bold;
+            color: #2ecc71;
+            text-shadow: 0 0 8px rgba(46, 204, 113, 0.6);
+        }
+
+        #ecg-canvas {
+            display: block;
+            width: 140px;
+            height: 36px;
+            margin-top: 4px;
+        }
+
+        .wave-info {
+            text-align: right;
+            background: rgba(10, 10, 10, 0.75);
+            border: 1px solid rgba(150, 30, 30, 0.4);
+            padding: 10px 16px;
+            border-radius: 4px;
+        }
+
+        .wave-title {
+            color: #c0392b;
+            font-size: 14px;
+            letter-spacing: 2px;
+        }
+
+        .kill-count {
+            font-size: 20px;
+            color: #eee;
+            margin-top: 2px;
+        }
+
+        .hud-bottom {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-end;
+        }
+
+        .ammo-box {
+            background: rgba(10, 10, 10, 0.8);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            border-right: 4px solid #c0392b;
+            padding: 12px 20px;
+            border-radius: 4px;
+            text-align: right;
+            margin-left: auto;
+        }
+
+        .weapon-name {
+            font-size: 12px;
+            color: #999;
+            letter-spacing: 1.5px;
+        }
+
+        #ammo-display {
+            font-size: 32px;
+            font-weight: bold;
+            color: #fff;
+            letter-spacing: 2px;
+        }
+
+        #ammo-display span {
+            font-size: 18px;
+            color: #888;
+        }
+
+        #reload-warning {
+            color: #e74c3c;
+            font-size: 13px;
+            font-weight: bold;
+            letter-spacing: 1px;
+            display: none;
+            animation: blink 0.6s infinite;
+        }
+
+        @keyframes blink {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.2; }
+        }
+
+        /* モバイル・タッチ用コントロールボタン */
+        #mobile-controls {
+            display: none;
+            pointer-events: auto;
+            gap: 12px;
+        }
+
+        .tactical-btn {
+            background: rgba(25, 25, 25, 0.85);
+            border: 1px solid rgba(200, 50, 50, 0.6);
+            color: #fff;
+            padding: 14px 20px;
+            border-radius: 6px;
+            font-family: 'Share Tech Mono', monospace;
+            font-size: 15px;
+            letter-spacing: 1px;
+            cursor: pointer;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.8);
+            active: transform: scale(0.95);
+        }
+
+        .tactical-btn.fire-btn {
+            background: rgba(150, 20, 20, 0.85);
+            border-color: #ff4d4d;
+            padding: 18px 28px;
+            font-weight: bold;
+        }
+
+        /* スタート画面 & ゲームオーバー画面 */
+        .overlay-screen {
+            position: fixed;
+            inset: 0;
+            z-index: 20;
+            background: radial-gradient(circle at center, rgba(20, 5, 5, 0.88) 0%, rgba(0, 0, 0, 0.98) 100%);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            padding: 24px;
+        }
+
+        .title-logo {
+            font-family: 'Cinzel', serif;
+            font-size: clamp(2.2rem, 6vw, 4.5rem);
+            font-weight: 900;
+            color: #b30000;
+            text-shadow: 0 0 25px rgba(255, 0, 0, 0.7), 0 4px 10px #000;
+            letter-spacing: 4px;
+            margin-bottom: 8px;
+        }
+
+        .subtitle {
+            font-size: clamp(0.9rem, 2.5vw, 1.2rem);
+            color: #aaa;
+            letter-spacing: 4px;
+            margin-bottom: 36px;
+            text-transform: uppercase;
+        }
+
+        .menu-buttons {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+            width: 100%;
+            max-width: 380px;
+        }
+
+        .horror-btn {
+            background: linear-gradient(180deg, rgba(60, 10, 10, 0.9) 0%, rgba(25, 5, 5, 0.95) 100%);
+            border: 1px solid #801515;
+            color: #f0f0f0;
+            padding: 16px 24px;
+            font-family: 'Cinzel', serif;
+            font-size: 1.15rem;
+            font-weight: 700;
+            letter-spacing: 2px;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.8);
+        }
+
+        .horror-btn:hover {
+            background: linear-gradient(180deg, rgba(130, 15, 15, 0.95) 0%, rgba(60, 5, 5, 0.95) 100%);
+            border-color: #ff3333;
+            box-shadow: 0 0 20px rgba(220, 20, 20, 0.6);
+            transform: translateY(-2px);
+        }
+
+        .horror-btn.vr-btn {
+            border-color: #2980b9;
+            background: linear-gradient(180deg, rgba(15, 45, 70, 0.9) 0%, rgba(5, 20, 35, 0.95) 100%);
+        }
+
+        .horror-btn.vr-btn:hover {
+            border-color: #3498db;
+            box-shadow: 0 0 20px rgba(52, 152, 219, 0.6);
+        }
+
+        .controls-guide {
+            margin-top: 32px;
+            max-width: 560px;
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            padding: 16px;
+            border-radius: 6px;
+            font-size: 0.85rem;
+            color: #999;
+            line-height: 1.7;
+        }
+
+        .controls-guide strong {
+            color: #ddd;
+        }
+
+        #gameover-screen {
+            display: none;
+        }
+
+        .death-title {
+            font-family: 'Cinzel', serif;
+            font-size: clamp(2.5rem, 7vw, 5rem);
+            color: #c00000;
+            text-shadow: 0 0 30px rgba(255, 0, 0, 0.9);
+            letter-spacing: 6px;
+            margin-bottom: 20px;
+        }
+
+        .stats-panel {
+            background: rgba(15, 15, 15, 0.85);
+            border: 1px solid #444;
+            padding: 20px 32px;
+            border-radius: 6px;
+            margin-bottom: 30px;
+            min-width: 280px;
+        }
+
+        .stat-row {
+            display: flex;
+            justify-content: space-between;
+            padding: 8px 0;
+            border-bottom: 1px solid rgba(255,255,255,0.1);
+            font-size: 1.1rem;
+        }
+        .stat-row:last-child { border-bottom: none; }
+        .stat-val { color: #e74c3c; font-weight: bold; }
+
+        /* メッセージ通知バナー */
+        #toast-msg {
+            position: fixed;
+            top: 22%;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.8);
+            border: 1px solid #900;
+            color: #ffcccc;
+            padding: 10px 24px;
+            border-radius: 4px;
+            font-size: 1rem;
+            letter-spacing: 2px;
+            z-index: 15;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.3s;
+        }
+
+        @media (max-width: 768px) {
+            #mobile-controls {
+                display: flex;
+            }
+            .hud-bottom {
+                align-items: center;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <canvas id="game-canvas"></canvas>
+    <div id="crt-overlay"></div>
+    <div id="damage-vignette"></div>
+    <div id="crosshair"></div>
+    <div id="toast-msg"></div>
+
+    <!-- サバイバルHUD -->
+    <div id="hud">
+        <div class="hud-top">
+            <div class="status-box" id="status-box">
+                <div class="ecg-label">CONDITION</div>
+                <div id="ecg-status-text">FINE</div>
+                <canvas id="ecg-canvas" width="140" height="36"></canvas>
+            </div>
+            <div class="wave-info">
+                <div class="wave-title" id="wave-label">SECTOR B4 - LAB</div>
+                <div class="kill-count">ELIMINATED: <span id="kill-count-val">0</span></div>
+            </div>
+        </div>
+
+        <div class="hud-bottom">
+            <div id="mobile-controls">
+                <button class="tactical-btn" id="btn-reload-mobile">RELOAD [R]</button>
+                <button class="tactical-btn" id="btn-gyro-mobile">GYRO: OFF</button>
+                <button class="tactical-btn fire-btn" id="btn-fire-mobile">FIRE</button>
+            </div>
+
+            <div class="ammo-box">
+                <div class="weapon-name">SAMURAI EDGE 9MM</div>
+                <div id="ammo-display">12 <span>/ ∞</span></div>
+                <div id="reload-warning">PRESS [R] TO RELOAD</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- タイトル画面 -->
+    <div id="start-screen" class="overlay-screen">
+        <div class="title-logo">BIO-HAZARD</div>
+        <div class="subtitle">OUTBREAK 360° VR SURVIVAL</div>
+
+        <div class="menu-buttons">
+            <button class="horror-btn" id="btn-start-360">ENTER NIGHTMARE (360° / PC / スマホ)</button>
+            <button class="horror-btn vr-btn" id="btn-start-vr">ENTER VR HEADSET (WebXR)</button>
+        </div>
+
+        <div class="controls-guide">
+            <strong>【操作方法 / 360度全方位サバイバル】</strong><br>
+            ・<strong>視点移動：</strong> マウス移動 / 画面スワイプ / スマホ傾け(ジャイロ) / VRヘッドセット<br>
+            ・<strong>射撃：</strong> 左クリック / 画面タップ / スペースキー / VRトリガー<br>
+            ・<strong>リロード：</strong> [R]キー / 画面下部RELOADボタン<br>
+            ※ <strong>ヘッドフォン推奨</strong>：背後や暗闇から忍び寄るゾンビの唸り声と足音を聞き分けろ！
+        </div>
+    </div>
+
+    <!-- ゲームオーバー画面 -->
+    <div id="gameover-screen" class="overlay-screen">
+        <div class="death-title">YOU ARE DEAD</div>
+        <div class="stats-panel">
+            <div class="stat-row"><span>ZOMBIES KILLED:</span> <span class="stat-val" id="stat-kills">0</span></div>
+            <div class="stat-row"><span>HEADSHOTS:</span> <span class="stat-val" id="stat-headshots">0</span></div>
+            <div class="stat-row"><span>SURVIVAL TIME:</span> <span class="stat-val" id="stat-time">00:00</span></div>
+        </div>
+        <div class="menu-buttons">
+            <button class="horror-btn" id="btn-restart">TRY AGAIN</button>
+        </div>
+    </div>
+
+    <!-- Three.js ライブラリ (r128) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <script>
+    /**
+     * ============================================================================
+     * BIO-HAZARD: OUTBREAK 360 VR
+     * 単一HTMLファイル完結型 360度VRサバイバルホラーFPS
+     * ============================================================================
+     */
+
+    // --- グローバル状態管理 ---
+    const GameState = {
+        isPlaying: false,
+        isVR: false,
+        hp: 100,
+        maxHp: 100,
+        ammo: 12,
+        maxAmmo: 12,
+        isReloading: false,
+        kills: 0,
+        headshots: 0,
+        startTime: 0,
+        wave: 1,
+        gyroEnabled: false,
+        cameraYaw: 0,
+        cameraPitch: 0,
+        recoilPitch: 0,
+        screenShake: 0,
+        lastZombieSpawn: 0,
+        spawnInterval: 4200
+    };
+
+    // --- DOM要素 ---
+    const canvas = document.getElementById('game-canvas');
+    const startScreen = document.getElementById('start-screen');
+    const gameoverScreen = document.getElementById('gameover-screen');
+    const hud = document.getElementById('hud');
+    const crosshair = document.getElementById('crosshair');
+    const damageVignette = document.getElementById('damage-vignette');
+    const toastMsg = document.getElementById('toast-msg');
+    const ammoDisplay = document.getElementById('ammo-display');
+    const reloadWarning = document.getElementById('reload-warning');
+    const statusBox = document.getElementById('status-box');
+    const ecgStatusText = document.getElementById('ecg-status-text');
+    const ecgCanvas = document.getElementById('ecg-canvas');
+    const ecgCtx = ecgCanvas.getContext('2d');
+    const killCountVal = document.getElementById('kill-count-val');
+    const waveLabel = document.getElementById('wave-label');
+
+    // ============================================================================
+    // 1. プロシージャル・ホラー音響エンジン (Web Audio API)
+    // ============================================================================
+    class HorrorAudioEngine {
+        constructor() {
+            this.ctx = null;
+            this.masterGain = null;
+            this.droneOsc = null;
+            this.heartbeatTimer = 0;
+            this.ambientTimer = 0;
+        }
+
+        init() {
+            if (this.ctx) {
+                if (this.ctx.state === 'suspended') this.ctx.resume();
+                return;
+            }
+            const AudioContext = window.AudioContext || window.webkitAudioContext;
+            this.ctx = new AudioContext();
+            this.masterGain = this.ctx.createGain();
+            this.masterGain.gain.value = 0.85;
+            this.masterGain.connect(this.ctx.destination);
+
+            this.startDarkDrone();
+        }
+
+        // 不気味な重低音アンビエントドローン
+        startDarkDrone() {
+            const osc1 = this.ctx.createOscillator();
+            const osc2 = this.ctx.createOscillator();
+            const filter = this.ctx.createBiquadFilter();
+            const gain = this.ctx.createGain();
+
+            osc1.type = 'sawtooth';
+            osc1.frequency.value = 36.71; // D1
+
+            osc2.type = 'triangle';
+            osc2.frequency.value = 38.89; // 不協和音
+
+            filter.type = 'lowpass';
+            filter.frequency.value = 110;
+
+            gain.gain.value = 0.22;
+
+            osc1.connect(filter);
+            osc2.connect(filter);
+            filter.connect(gain);
+            gain.connect(this.masterGain);
+
+            osc1.start();
+            osc2.start();
+        }
+
+        // リアルな9mmハンドガン銃声＋リバーブ残響＋薬莢音
+        playGunshot() {
+            if (!this.ctx) return;
+            const now = this.ctx.currentTime;
+
+            // 1. 爆発的なノイズバースト
+            const bufferSize = this.ctx.sampleRate * 0.45;
+            const noiseBuffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+            const data = noiseBuffer.getChannelData(0);
+            for (let i = 0; i < bufferSize; i++) {
+                data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (this.ctx.sampleRate * 0.08));
+            }
+
+            const noise = this.ctx.createBufferSource();
+            noise.buffer = noiseBuffer;
+
+            const filter = this.ctx.createBiquadFilter();
+            filter.type = 'bandpass';
+            filter.frequency.setValueAtTime(1200, now);
+            filter.frequency.exponentialRampToValueAtTime(180, now + 0.35);
+            filter.Q.value = 0.8;
+
+            const noiseGain = this.ctx.createGain();
+            noiseGain.gain.setValueAtTime(1.4, now);
+            noiseGain.gain.exponentialRampToValueAtTime(0.01, now + 0.42);
+
+            noise.connect(filter);
+            filter.connect(noiseGain);
+            noiseGain.connect(this.masterGain);
+            noise.start(now);
+
+            // 2. 低音のパンチ（銃撃の衝撃波）
+            const punchOsc = this.ctx.createOscillator();
+            const punchGain = this.ctx.createGain();
+            punchOsc.type = 'sine';
+            punchOsc.frequency.setValueAtTime(180, now);
+            punchOsc.frequency.exponentialRampToValueAtTime(32, now + 0.14);
+
+            punchGain.gain.setValueAtTime(1.5, now);
+            punchGain.gain.exponentialRampToValueAtTime(0.01, now + 0.16);
+
+            punchOsc.connect(punchGain);
+            punchGain.connect(this.masterGain);
+            punchOsc.start(now);
+            punchOsc.stop(now + 0.17);
+
+            // 3. 金属の薬莢が床に落ちる音（少し遅れて鳴る）
+            setTimeout(() => this.playShellCasing(), 320);
+        }
+
+        playShellCasing() {
+            if (!this.ctx || !GameState.isPlaying) return;
+            const now = this.ctx.currentTime;
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(4200 + Math.random() * 600, now);
+            gain.gain.setValueAtTime(0.06, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+            osc.connect(gain);
+            gain.connect(this.masterGain);
+            osc.start(now);
+            osc.stop(now + 0.07);
+        }
+
+        // 弾切れカチッ音
+        playEmptyClick() {
+            if (!this.ctx) return;
+            const now = this.ctx.currentTime;
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'square';
+            osc.frequency.setValueAtTime(1800, now);
+            osc.frequency.exponentialRampToValueAtTime(600, now + 0.03);
+            gain.gain.setValueAtTime(0.25, now);
+            gain.gain.exponentialRampToValueAtTime(0.01, now + 0.04);
+            osc.connect(gain);
+            gain.connect(this.masterGain);
+            osc.start(now);
+            osc.stop(now + 0.04);
+        }
+
+        // リロード音（マガジン抜去＋装填スライド音）
+        playReload() {
+            if (!this.ctx) return;
+            const now = this.ctx.currentTime;
+            // カチャッ（マガジン挿入）
+            const click = (time, freq1, freq2) => {
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(freq1, time);
+                osc.frequency.exponentialRampToValueAtTime(freq2, time + 0.07);
+                gain.gain.setValueAtTime(0.35, time);
+                gain.gain.exponentialRampToValueAtTime(0.01, time + 0.08);
+                osc.connect(gain);
+                gain.connect(this.masterGain);
+                osc.start(time);
+                osc.stop(time + 0.09);
+            };
+            click(now + 0.15, 700, 300);
+            click(now + 0.55, 900, 1400);
+            click(now + 0.85, 1600, 800);
+        }
+
+        // ゾンビの唸り声・咆哮（距離減衰付き）
+        playZombieGroan(distance = 5, isScream = false) {
+            if (!this.ctx) return;
+            const now = this.ctx.currentTime;
+            const vol = Math.max(0.05, Math.min(0.65, 1.8 / (distance + 1)));
+
+            const osc = this.ctx.createOscillator();
+            const sub = this.ctx.createOscillator();
+            const filter = this.ctx.createBiquadFilter();
+            const gain = this.ctx.createGain();
+
+            osc.type = 'sawtooth';
+            sub.type = 'square';
+
+            const baseFreq = isScream ? 190 + Math.random() * 60 : 75 + Math.random() * 35;
+            osc.frequency.setValueAtTime(baseFreq, now);
+            osc.frequency.linearRampToValueAtTime(baseFreq * 0.65, now + 0.9);
+
+            sub.frequency.setValueAtTime(baseFreq * 0.51, now);
+            sub.frequency.linearRampToValueAtTime(baseFreq * 0.35, now + 0.9);
+
+            filter.type = 'bandpass';
+            filter.frequency.setValueAtTime(isScream ? 650 : 320, now);
+            filter.Q.value = 3.0;
+
+            gain.gain.setValueAtTime(0.01, now);
+            gain.gain.linearRampToValueAtTime(vol, now + 0.15);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 1.1);
+
+            osc.connect(filter);
+            sub.connect(filter);
+            filter.connect(gain);
+            gain.connect(this.masterGain);
+
+            osc.start(now);
+            sub.start(now);
+            osc.stop(now + 1.15);
+            sub.stop(now + 1.15);
+        }
+
+        // ジャンプスケア用ホラーストリングス不協和音
+        playJumpScareSting() {
+            if (!this.ctx) return;
+            const now = this.ctx.currentTime;
+            const freqs = [880, 932.33, 1244.51, 1760];
+            freqs.forEach(f => {
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(f, now);
+                osc.frequency.exponentialRampToValueAtTime(f * 0.85, now + 0.8);
+
+                gain.gain.setValueAtTime(0.22, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.85);
+
+                osc.connect(gain);
+                gain.connect(this.masterGain);
+                osc.start(now);
+                osc.stop(now + 0.9);
+            });
+        }
+
+        // 肉弾ヒット音・ヘッドショット破裂音
+        playFleshImpact(isHeadshot = false) {
+            if (!this.ctx) return;
+            const now = this.ctx.currentTime;
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = isHeadshot ? 'sawtooth' : 'sine';
+            osc.frequency.setValueAtTime(isHeadshot ? 320 : 140, now);
+            osc.frequency.exponentialRampToValueAtTime(35, now + 0.12);
+
+            gain.gain.setValueAtTime(isHeadshot ? 0.65 : 0.4, now);
+            gain.gain.exponentialRampToValueAtTime(0.01, now + 0.14);
+
+            osc.connect(gain);
+            gain.connect(this.masterGain);
+            osc.start(now);
+            osc.stop(now + 0.15);
+        }
+
+        // プレイヤー被弾時の痛み＋心臓鼓動
+        playPlayerHurt() {
+            if (!this.ctx) return;
+            const now = this.ctx.currentTime;
+            this.playZombieGroan(1.2, true);
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(110, now);
+            osc.frequency.exponentialRampToValueAtTime(40, now + 0.35);
+            gain.gain.setValueAtTime(0.7, now);
+            gain.gain.exponentialRampToValueAtTime(0.01, now + 0.38);
+            osc.connect(gain);
+            gain.connect(this.masterGain);
+            osc.start(now);
+            osc.stop(now + 0.4);
+        }
+
+        // 心臓の鼓動（ドクン、ドクン）
+        playHeartbeat(intensity = 0.5) {
+            if (!this.ctx) return;
+            const now = this.ctx.currentTime;
+            const beat = (delay, vol) => {
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(58, now + delay);
+                osc.frequency.exponentialRampToValueAtTime(28, now + delay + 0.14);
+                gain.gain.setValueAtTime(vol * intensity, now + delay);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + delay + 0.16);
+                osc.connect(gain);
+                gain.connect(this.masterGain);
+                osc.start(now + delay);
+                osc.stop(now + delay + 0.18);
+            };
+            beat(0, 0.7);
+            beat(0.18, 0.45);
+        }
+
+        // 遠い金属パイプの軋み音（恐怖演出）
+        playDistantCreak() {
+            if (!this.ctx) return;
+            const now = this.ctx.currentTime;
+            const osc = this.ctx.createOscillator();
+            const filter = this.ctx.createBiquadFilter();
+            const gain = this.ctx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(240 + Math.random() * 120, now);
+            osc.frequency.linearRampToValueAtTime(160 + Math.random() * 80, now + 1.6);
+
+            filter.type = 'bandpass';
+            filter.frequency.value = 520;
+            filter.Q.value = 8;
+
+            gain.gain.setValueAtTime(0.001, now);
+            gain.gain.linearRampToValueAtTime(0.12, now + 0.5);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 1.8);
+
+            osc.connect(filter);
+            filter.connect(gain);
+            gain.connect(this.masterGain);
+            osc.start(now);
+            osc.stop(now + 1.85);
+        }
+
+        update(dt, minZombieDist) {
+            if (!this.ctx || !GameState.isPlaying) return;
+
+            // ゾンビの接近度やHPに応じて心拍数が上昇
+            const dangerFactor = Math.max(
+                1 - (GameState.hp / GameState.maxHp),
+                minZombieDist < 7 ? (7 - minZombieDist) / 7 : 0
+            );
+
+            if (dangerFactor > 0.15) {
+                const interval = Math.max(0.45, 1.3 - dangerFactor * 0.85);
+                this.heartbeatTimer += dt;
+                if (this.heartbeatTimer >= interval) {
+                    this.heartbeatTimer = 0;
+                    this.playHeartbeat(0.35 + dangerFactor * 0.65);
+                }
+            }
+
+            // ランダムな環境恐怖音
+            this.ambientTimer += dt;
+            if (this.ambientTimer > 9 + Math.random() * 8) {
+                this.ambientTimer = 0;
+                this.playDistantCreak();
+            }
+        }
+    }
+
+    const audio = new HorrorAudioEngine();
+
+    // ============================================================================
+    // 2. プロシージャル・リアルホラーテクスチャ生成 (Canvas 2D -> Three.js Texture)
+    // ============================================================================
+    function createProceduralTextures() {
+        // 1. 血と汚れにまみれたコンクリートの壁テクスチャ
+        const wallCanvas = document.createElement('canvas');
+        wallCanvas.width = 512;
+        wallCanvas.height = 512;
+        const wCtx = wallCanvas.getContext('2d');
+
+        wCtx.fillStyle = '#252826';
+        wCtx.fillRect(0, 0, 512, 512);
+
+        // コンクリートのザラつきとカビ
+        for (let i = 0; i < 6000; i++) {
+            const x = Math.random() * 512;
+            const y = Math.random() * 512;
+            const v = 25 + Math.floor(Math.random() * 35);
+            wCtx.fillStyle = `rgba(${v}, ${v + 3}, ${v}, 0.35)`;
+            wCtx.fillRect(x, y, 3, 3);
+        }
+
+        // タイル目地
+        wCtx.strokeStyle = 'rgba(10, 12, 10, 0.7)';
+        wCtx.lineWidth = 3;
+        for (let y = 0; y < 512; y += 64) {
+            wCtx.beginPath(); wCtx.moveTo(0, y); wCtx.lineTo(512, y); wCtx.stroke();
+        }
+        for (let x = 0; x < 512; x += 128) {
+            wCtx.beginPath(); wCtx.moveTo(x, 0); wCtx.lineTo(x, 512); wCtx.stroke();
+        }
+
+        // 錆び・血痕の垂れ跡
+        for (let i = 0; i < 18; i++) {
+            const x = Math.random() * 512;
+            const y = Math.random() * 400;
+            const r = 10 + Math.random() * 35;
+            const grad = wCtx.createRadialGradient(x, y, 2, x, y, r);
+            grad.addColorStop(0, 'rgba(95, 10, 10, 0.75)');
+            grad.addColorStop(1, 'rgba(60, 5, 5, 0)');
+            wCtx.fillStyle = grad;
+            wCtx.beginPath(); wCtx.arc(x, y, r, 0, Math.PI * 2); wCtx.fill();
+
+            // 垂れる血の筋
+            wCtx.fillStyle = 'rgba(85, 8, 8, 0.6)';
+            wCtx.fillRect(x - 2, y, 4, 40 + Math.random() * 90);
+        }
+
+        const wallTex = new THREE.CanvasTexture(wallCanvas);
+        wallTex.wrapS = THREE.RepeatWrapping;
+        wallTex.wrapT = THREE.RepeatWrapping;
+        wallTex.repeat.set(8, 2);
+
+        // 2. 濡れて血痕のついた床テクスチャ
+        const floorCanvas = document.createElement('canvas');
+        floorCanvas.width = 512;
+        floorCanvas.height = 512;
+        const fCtx = floorCanvas.getContext('2d');
+        fCtx.fillStyle = '#181918';
+        fCtx.fillRect(0, 0, 512, 512);
+
+        for (let i = 0; i < 8000; i++) {
+            const x = Math.random() * 512;
+            const y = Math.random() * 512;
+            const v = 15 + Math.floor(Math.random() * 25);
+            fCtx.fillStyle = `rgba(${v}, ${v}, ${v}, 0.4)`;
+            fCtx.fillRect(x, y, 4, 4);
+        }
+        // 引きずった血痕
+        for (let i = 0; i < 8; i++) {
+            fCtx.strokeStyle = 'rgba(105, 8, 8, 0.55)';
+            fCtx.lineWidth = 12 + Math.random() * 18;
+            fCtx.beginPath();
+            fCtx.moveTo(Math.random() * 512, Math.random() * 512);
+            fCtx.bezierCurveTo(Math.random()*512, Math.random()*512, Math.random()*512, Math.random()*512, Math.random()*512, Math.random()*512);
+            fCtx.stroke();
+        }
+        const floorTex = new THREE.CanvasTexture(floorCanvas);
+        floorTex.wrapS = THREE.RepeatWrapping;
+        floorTex.wrapT = THREE.RepeatWrapping;
+        floorTex.repeat.set(10, 10);
+
+        // 3. ゾンビの腐敗した皮膚＋血管＋血糊テクスチャ
+        const skinCanvas = document.createElement('canvas');
+        skinCanvas.width = 256;
+        skinCanvas.height = 256;
+        const sCtx = skinCanvas.getContext('2d');
+        sCtx.fillStyle = '#6c756b'; // 青白い死体色
+        sCtx.fillRect(0, 0, 256, 256);
+
+        // 腐敗斑点と黒ずんだ血管
+        for (let i = 0; i < 500; i++) {
+            sCtx.fillStyle = Math.random() > 0.5 ? 'rgba(40, 48, 38, 0.35)' : 'rgba(130, 135, 120, 0.25)';
+            sCtx.beginPath();
+            sCtx.arc(Math.random() * 256, Math.random() * 256, 2 + Math.random() * 8, 0, Math.PI * 2);
+            sCtx.fill();
+        }
+        // 血管網
+        sCtx.strokeStyle = 'rgba(55, 15, 25, 0.65)';
+        sCtx.lineWidth = 1.2;
+        for (let i = 0; i < 35; i++) {
+            sCtx.beginPath();
+            let vx = Math.random() * 256, vy = Math.random() * 256;
+            sCtx.moveTo(vx, vy);
+            for (let j = 0; j < 5; j++) {
+                vx += (Math.random() - 0.5) * 40;
+                vy += (Math.random() - 0.5) * 40;
+                sCtx.lineTo(vx, vy);
+            }
+            sCtx.stroke();
+        }
+        // 裂傷と鮮血
+        for (let i = 0; i < 12; i++) {
+            sCtx.fillStyle = 'rgba(135, 10, 10, 0.85)';
+            sCtx.beginPath();
+            sCtx.ellipse(Math.random()*256, Math.random()*256, 6 + Math.random()*12, 2 + Math.random()*5, Math.random()*Math.PI, 0, Math.PI*2);
+            sCtx.fill();
+        }
+        const zombieSkinTex = new THREE.CanvasTexture(skinCanvas);
+
+        // 4. 血まみれの研究員白衣・作業服テクスチャ
+        const clothCanvas = document.createElement('canvas');
+        clothCanvas.width = 256;
+        clothCanvas.height = 256;
+        const cCtx = clothCanvas.getContext('2d');
+        cCtx.fillStyle = '#8b8e88'; // 汚れた白衣グレー
+        cCtx.fillRect(0, 0, 256, 256);
+        for (let i = 0; i < 1200; i++) {
+            cCtx.fillStyle = 'rgba(35, 30, 25, 0.25)';
+            cCtx.fillRect(Math.random()*256, Math.random()*256, 4, 4);
+        }
+        for (let i = 0; i < 20; i++) {
+            cCtx.fillStyle = 'rgba(120, 8, 8, 0.8)';
+            cCtx.beginPath();
+            cCtx.arc(Math.random()*256, Math.random()*256, 8 + Math.random()*24, 0, Math.PI*2);
+            cCtx.fill();
+        }
+        const zombieClothTex = new THREE.CanvasTexture(clothCanvas);
+
+        return { wallTex, floorTex, zombieSkinTex, zombieClothTex };
+    }
+
+    // ============================================================================
+    // 3. Three.js 360度VRホラー空間の構築
+    // ============================================================================
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.xr.enabled = true;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x020203);
+    // 濃密な暗闇のフォグ（懐中電灯の光だけが切り裂く恐怖空間）
+    scene.fog = new THREE.FogExp2(0x030404, 0.068);
+
+    // プレイヤーリグ（360度視点・VR対応）
+    const playerRig = new THREE.Group();
+    playerRig.position.set(0, 1.65, 0);
+    scene.add(playerRig);
+
+    const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 60);
+    playerRig.add(camera);
+
+    const textures = createProceduralTextures();
+
+    // --- 廃墟化した地下バイオ研究所の構築 ---
+    function buildHorrorEnvironment() {
+        const envGroup = new THREE.Group();
+
+        // 床
+        const floorGeo = new THREE.PlaneGeometry(46, 46);
+        const floorMat = new THREE.MeshStandardMaterial({
+            map: textures.floorTex,
+            roughness: 0.45,
+            metalness: 0.2
+        });
+        const floor = new THREE.Mesh(floorGeo, floorMat);
+        floor.rotation.x = -Math.PI / 2;
+        floor.receiveShadow = true;
+        envGroup.add(floor);
+
+        // 天井
+        const ceilMat = new THREE.MeshStandardMaterial({
+            color: 0x111312,
+            roughness: 0.9
+        });
+        const ceiling = new THREE.Mesh(floorGeo, ceilMat);
+        ceiling.rotation.x = Math.PI / 2;
+        ceiling.position.y = 4.2;
+        envGroup.add(ceiling);
+
+        // 360度取り囲む廃墟の壁と柱（ゾンビが暗闇の奥から出現する通路構造）
+        const wallMat = new THREE.MeshStandardMaterial({
+            map: textures.wallTex,
+            bumpMap: textures.wallTex,
+            bumpScale: 0.04,
+            roughness: 0.75,
+            metalness: 0.1
+        });
+
+        const radius = 21;
+        const segments = 16;
+        for (let i = 0; i < segments; i++) {
+            const angle = (i / segments) * Math.PI * 2;
+            // 4方向は暗い通路の入り口として少し奥行きを持たせる
+            const isAlcove = (i % 4 === 0);
+            const dist = isAlcove ? radius + 3 : radius;
+
+            const wallW = (2 * Math.PI * dist) / segments + 0.5;
+            const wall = new THREE.Mesh(new THREE.BoxGeometry(wallW, 4.4, 0.8), wallMat);
+            wall.position.set(Math.sin(angle) * dist, 2.1, Math.cos(angle) * dist);
+            wall.rotation.y = angle;
+            wall.receiveShadow = true;
+            envGroup.add(wall);
+
+            // 錆びた鉄柱・パイプ
+            const pillar = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.28, 0.32, 4.2, 10),
+                new THREE.MeshStandardMaterial({ color: 0x2a1d18, roughness: 0.6, metalness: 0.7 })
+            );
+            const pDist = radius - 1.2;
+            pillar.position.set(Math.sin(angle + 0.2) * pDist, 2.1, Math.cos(angle + 0.2) * pDist);
+            pillar.castShadow = true;
+            pillar.receiveShadow = true;
+            envGroup.add(pillar);
+        }
+
+        // 研究所の破壊された培養カプセルやバリケード残骸（360度周囲に配置）
+        const glassMat = new THREE.MeshStandardMaterial({
+            color: 0x1a3a2a,
+            transparent: true,
+            opacity: 0.35,
+            roughness: 0.1,
+            metalness: 0.8
+        });
+        const metalMat = new THREE.MeshStandardMaterial({ color: 0x222524, roughness: 0.5, metalness: 0.8 });
+
+        for (let i = 0; i < 6; i++) {
+            const ang = (i / 6) * Math.PI * 2 + 0.4;
+            const dist = 7.5 + (i % 2) * 3.5;
+            const podGroup = new THREE.Group();
+            podGroup.position.set(Math.sin(ang) * dist, 0, Math.cos(ang) * dist);
+
+            const base = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.95, 0.5, 16), metalMat);
+            base.position.y = 0.25;
+            base.castShadow = true;
+            base.receiveShadow = true;
+            podGroup.add(base);
+
+            const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 2.4, 16, 1, true), glassMat);
+            glass.position.y = 1.6;
+            podGroup.add(glass);
+
+            const top = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.85, 0.4, 16), metalMat);
+            top.position.y = 2.9;
+            podGroup.add(top);
+
+            envGroup.add(podGroup);
+        }
+
+        scene.add(envGroup);
+    }
+
+    buildHorrorEnvironment();
+
+    // --- ライティング（不気味な点滅蛍光灯 ＋ 非常回転赤色灯 ＋ タクティカル懐中電灯） ---
+    const ambientLight = new THREE.AmbientLight(0x111518, 0.35);
+    scene.add(ambientLight);
+
+    // 点滅する天井蛍光灯
+    const flickerLight = new THREE.PointLight(0xaaccbb, 0.7, 16);
+    flickerLight.position.set(0, 3.8, -4);
+    scene.add(flickerLight);
+
+    // 非常用赤色灯（バイオハザードの警報ランプ演出）
+    const emergencyLight = new THREE.PointLight(0xff1100, 1.1, 18);
+    emergencyLight.position.set(5, 3.6, 5);
+    scene.add(emergencyLight);
+
+    // プレイヤーの武器マウント型タクティカル懐中電灯（これが恐怖の要！）
+    const flashlight = new THREE.SpotLight(0xfff6e5, 3.8, 28, Math.PI / 5.2, 0.45, 1.1);
+    flashlight.position.set(0.18, -0.15, -0.2);
+    flashlight.castShadow = true;
+    flashlight.shadow.mapSize.width = 1024;
+    flashlight.shadow.mapSize.height = 1024;
+    flashlight.shadow.camera.near = 0.2;
+    flashlight.shadow.camera.far = 26;
+
+    const flashlightTarget = new THREE.Object3D();
+    flashlightTarget.position.set(0, -0.1, -10);
+    camera.add(flashlight);
+    camera.add(flashlightTarget);
+    flashlight.target = flashlightTarget;
+
+    // --- 3Dハンドガンモデル（サムライエッジ風） ---
+    const gunGroup = new THREE.Group();
+    const gunBodyMat = new THREE.MeshStandardMaterial({ color: 0x1c1e20, roughness: 0.3, metalness: 0.85 });
+    const gunSilverMat = new THREE.MeshStandardMaterial({ color: 0x9aa0a6, roughness: 0.25, metalness: 0.9 });
+    const gripMat = new THREE.MeshStandardMaterial({ color: 0x3b2314, roughness: 0.8 });
+
+    const slide = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.055, 0.26), gunSilverMat);
+    slide.position.set(0, 0.02, -0.05);
+    gunGroup.add(slide);
+
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.035, 0.24), gunBodyMat);
+    frame.position.set(0, -0.015, -0.04);
+    gunGroup.add(frame);
+
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.13, 0.055), gripMat);
+    grip.position.set(0, -0.08, 0.04);
+    grip.rotation.x = 0.25;
+    gunGroup.add(grip);
+
+    // マズルフラッシュ（発砲時の閃光）
+    const muzzleLight = new THREE.PointLight(0xffaa33, 0, 8);
+    muzzleLight.position.set(0, 0.03, -0.25);
+    gunGroup.add(muzzleLight);
+
+    const muzzleMesh = new THREE.Mesh(
+        new THREE.ConeGeometry(0.08, 0.22, 8),
+        new THREE.MeshBasicMaterial({ color: 0xffdd77, transparent: true, opacity: 0 })
+    );
+    muzzleMesh.rotation.x = -Math.PI / 2;
+    muzzleMesh.position.set(0, 0.03, -0.28);
+    gunGroup.add(muzzleMesh);
+
+    gunGroup.position.set(0.22, -0.22, -0.42);
+    camera.add(gunGroup);
+
+    // --- VRコントローラー設定（WebXR対応） ---
+    const vrController = renderer.xr.getController(0);
+    const laserGeo = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(0, 0, -18)
+    ]);
+    const laserMat = new THREE.LineBasicMaterial({ color: 0xff1111, transparent: true, opacity: 0.75 });
+    const vrLaser = new THREE.Line(laserGeo, laserMat);
+    vrController.add(vrLaser);
+    playerRig.add(vrController);
+
+    vrController.addEventListener('selectstart', () => {
+        if (GameState.isPlaying) fireWeapon();
+    });
+
+    // ============================================================================
+    // 4. 超リアル・恐怖のゾンビ生成システム
+    // ============================================================================
+    const zombies = [];
+    const bloodParticles = [];
+    const hitboxes = []; // レイキャスト判定用メッシュ配列
+
+    class Zombie {
+        constructor(type = 'shambler') {
+            this.type = type; // 'shambler', 'twitcher', 'bruiser'
+            this.isDead = false;
+            this.deathTimer = 0;
+            this.attackCooldown = 0;
+            this.staggerTimer = 0;
+            this.animOffset = Math.random() * Math.PI * 2;
+            this.hasScreamed = false;
+
+            // タイプ別ステータス
+            if (type === 'twitcher') {
+                this.hp = 60;
+                this.speed = 2.45 + Math.random() * 0.5;
+                this.scale = 0.92;
+            } else if (type === 'bruiser') {
+                this.hp = 180;
+                this.speed = 1.15;
+                this.scale = 1.22;
+            } else {
+                this.hp = 90;
+                this.speed = 1.45 + Math.random() * 0.45;
+                this.scale = 1.0;
+            }
+
+            this.group = new THREE.Group();
+            this.buildMesh();
+
+            // 360度全方位の暗闇から出現
+            const angle = Math.random() * Math.PI * 2;
+            const spawnDist = 16 + Math.random() * 4;
+            this.group.position.set(
+                Math.sin(angle) * spawnDist,
+                0,
+                Math.cos(angle) * spawnDist
+            );
+            this.group.scale.setScalar(this.scale);
+
+            scene.add(this.group);
+        }
+
+        buildMesh() {
+            const skinMat = new THREE.MeshStandardMaterial({
+                map: textures.zombieSkinTex,
+                bumpMap: textures.zombieSkinTex,
+                bumpScale: 0.03,
+                roughness: 0.65
+            });
+
+            const clothMat = new THREE.MeshStandardMaterial({
+                map: textures.zombieClothTex,
+                bumpMap: textures.zombieClothTex,
+                bumpScale: 0.02,
+                roughness: 0.85
+            });
+
+            const goreMat = new THREE.MeshStandardMaterial({
+                color: 0x6b0808,
+                roughness: 0.3,
+                metalness: 0.1
+            });
+
+            // 胴体（腐敗した白衣・作業服＋露出した肋骨ダメージ）
+            this.torso = new THREE.Group();
+            this.torso.position.y = 1.05;
+
+            const chest = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.62, 0.26), clothMat);
+            chest.castShadow = true;
+            chest.userData = { zombie: this, part: 'body' };
+            this.torso.add(chest);
+            hitboxes.push(chest);
+
+            // 胸部の裂けた肉塊
+            const wound = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 8), goreMat);
+            wound.position.set(0.08, 0.08, 0.11);
+            wound.scale.set(1.2, 1.5, 0.5);
+            this.torso.add(wound);
+
+            // 頭部（頭蓋骨の凹凸＋白濁して充血した不気味な目＋開閉する顎）
+            this.headGroup = new THREE.Group();
+            this.headGroup.position.set(0, 0.44, 0.04);
+
+            const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.155, 14, 14), skinMat);
+            cranium.scale.set(0.92, 1.12, 1.02);
+            cranium.castShadow = true;
+            cranium.userData = { zombie: this, part: 'head' };
+            this.headGroup.add(cranium);
+            hitboxes.push(cranium);
+
+            // 下顎（襲いかかる時にガクッと開く）
+            this.jaw = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.08, 0.14), skinMat);
+            this.jaw.position.set(0, -0.11, 0.03);
+            this.jaw.userData = { zombie: this, part: 'head' };
+            this.headGroup.add(this.jaw);
+            hitboxes.push(this.jaw);
+
+            // 口内の暗闇と血
+            const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.06, 0.1), goreMat);
+            mouth.position.set(0, -0.07, 0.05);
+            this.headGroup.add(mouth);
+
+            // 暗闇で微かに光る白濁した恐怖の瞳
+            const eyeMat = new THREE.MeshBasicMaterial({ color: 0xffe6cc });
+            const leftEye = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 8), eyeMat);
+            leftEye.position.set(-0.055, 0.02, 0.135);
+            const rightEye = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 8), eyeMat);
+            rightEye.position.set(0.055, 0.02, 0.135);
+            this.headGroup.add(leftEye, rightEye);
+
+            this.torso.add(this.headGroup);
+
+            // 両腕（前方に突き出してプレイヤーを掴もうとする）
+            this.leftArm = new THREE.Group();
+            this.leftArm.position.set(-0.29, 0.24, 0);
+            const lArmMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.045, 0.65, 8), skinMat);
+            lArmMesh.position.set(0, -0.25, 0.18);
+            lArmMesh.rotation.x = -Math.PI / 2.4;
+            lArmMesh.castShadow = true;
+            lArmMesh.userData = { zombie: this, part: 'body' };
+            this.leftArm.add(lArmMesh);
+            hitboxes.push(lArmMesh);
+
+            this.rightArm = new THREE.Group();
+            this.rightArm.position.set(0.29, 0.24, 0);
+            const rArmMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.045, 0.65, 8), skinMat);
+            rArmMesh.position.set(0, -0.25, 0.18);
+            rArmMesh.rotation.x = -Math.PI / 2.2;
+            rArmMesh.castShadow = true;
+            rArmMesh.userData = { zombie: this, part: 'body' };
+            this.rightArm.add(rArmMesh);
+            hitboxes.push(rArmMesh);
+
+            this.torso.add(this.leftArm, this.rightArm);
+            this.group.add(this.torso);
+
+            // 両脚（引きずりながら歩くアニメーション用）
+            const legMat = new THREE.MeshStandardMaterial({ color: 0x222624, roughness: 0.9 });
+            this.leftLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.06, 0.78, 8), legMat);
+            this.leftLeg.position.set(-0.13, 0.39, 0);
+            this.leftLeg.castShadow = true;
+            this.leftLeg.userData = { zombie: this, part: 'body' };
+            hitboxes.push(this.leftLeg);
+
+            this.rightLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.06, 0.78, 8), legMat);
+            this.rightLeg.position.set(0.13, 0.39, 0);
+            this.rightLeg.castShadow = true;
+            this.rightLeg.userData = { zombie: this, part: 'body' };
+            hitboxes.push(this.rightLeg);
+
+            this.group.add(this.leftLeg, this.rightLeg);
+        }
+
+        takeDamage(amount, isHeadshot, hitPoint) {
+            if (this.isDead) return;
+
+            this.hp -= amount;
+            this.staggerTimer = 0.28;
+
+            // 血しぶきパーティクル生成
+            spawnBloodSplash(hitPoint, isHeadshot ? 24 : 10);
+
+            if (isHeadshot) {
+                audio.playFleshImpact(true);
+                // ヘッドショット時は頭部が激しく仰け反る
+                this.headGroup.rotation.x = -0.6;
+            } else {
+                audio.playFleshImpact(false);
+            }
+
+            if (this.hp <= 0) {
+                this.die(isHeadshot);
+            }
+        }
+
+        die(isHeadshot) {
+            this.isDead = true;
+            GameState.kills++;
+            if (isHeadshot) {
+                GameState.headshots++;
+                this.headGroup.visible = false; // ヘッドショットで頭部破壊演出
+            }
+            killCountVal.textContent = GameState.kills;
+
+            // ウェーブ進行で恐怖度アップ
+            if (GameState.kills % 6 === 0) {
+                GameState.wave++;
+                GameState.spawnInterval = Math.max(1800, GameState.spawnInterval - 450);
+                waveLabel.textContent = `SECTOR B4 - DANGER LV.${GameState.wave}`;
+                showToast(`WARNING: INFECTION LEVEL ${GameState.wave} RISING`);
+            }
+
+            // ヒットボックスから除外
+            this.group.traverse(child => {
+                const idx = hitboxes.indexOf(child);
+                if (idx !== -1) hitboxes.splice(idx, 1);
+            });
+        }
+
+        update(dt, elapsed) {
+            if (this.isDead) {
+                this.deathTimer += dt;
+                // 後ろに倒れ込むラグドール風アニメーション
+                if (this.group.rotation.x > -Math.PI / 2) {
+                    this.group.rotation.x -= dt * 3.8;
+                    this.group.position.y = Math.max(0.15, this.group.position.y - dt * 0.4);
+                }
+                return this.deathTimer < 4.0;
+            }
+
+            // プレイヤー方向を向く
+            const targetPos = new THREE.Vector3(playerRig.position.x, 0, playerRig.position.z);
+            const dir = new THREE.Vector3().subVectors(targetPos, this.group.position);
+            const dist = dir.length();
+            dir.normalize();
+
+            const targetAngle = Math.atan2(dir.x, dir.z);
+            this.group.rotation.y = targetAngle;
+
+            // 懐中電灯が初めて当たった時や至近距離でジャンプスケア咆哮
+            if (!this.hasScreamed && dist < 8.5) {
+                const camDir = new THREE.Vector3();
+                camera.getWorldDirection(camDir);
+                const toZombie = dir.clone().negate();
+                if (camDir.dot(toZombie) > 0.78) {
+                    this.hasScreamed = true;
+                    if (Math.random() < 0.45) {
+                        audio.playJumpScareSting();
+                    }
+                    audio.playZombieGroan(dist, true);
+                }
+            }
+
+            // 被弾時の怯み（スタッガー）
+            if (this.staggerTimer > 0) {
+                this.staggerTimer -= dt;
+                this.torso.rotation.x = -0.35;
+                return true;
+            }
+
+            // 移動と不気味なゾンビアニメーション
+            const t = elapsed * (this.type === 'twitcher' ? 9 : 5) + this.animOffset;
+
+            if (dist > 1.35) {
+                this.group.position.addScaledVector(dir, this.speed * dt);
+
+                // 脚を引きずる動き
+                this.leftLeg.rotation.x = Math.sin(t) * 0.45;
+                this.rightLeg.rotation.x = -Math.sin(t) * 0.45;
+
+                // 前傾姿勢と不規則な体の揺れ
+                this.torso.rotation.x = 0.22 + Math.sin(t * 2) * 0.06;
+                this.torso.rotation.z = Math.cos(t) * 0.08;
+
+                // 首の痙攣・顎の開閉
+                this.headGroup.rotation.z = Math.sin(t * 1.7) * 0.18;
+                this.headGroup.rotation.x = Math.cos(t * 2.3) * 0.12;
+                this.jaw.rotation.x = 0.15 + Math.abs(Math.sin(t * 1.5)) * 0.28;
+
+                // 腕を伸ばして掴もうとする動き
+                this.leftArm.rotation.x = Math.sin(t * 1.5) * 0.15;
+                this.rightArm.rotation.x = -Math.sin(t * 1.5) * 0.15;
+            } else {
+                // 至近距離攻撃（噛みつき・引っ掻き）
+                this.jaw.rotation.x = 0.48;
+                this.leftArm.rotation.x = Math.sin(elapsed * 14) * 0.5;
+                this.rightArm.rotation.x = -Math.sin(elapsed * 14) * 0.5;
+
+                this.attackCooldown -= dt;
+                if (this.attackCooldown <= 0) {
+                    this.attackCooldown = 1.35;
+                    damagePlayer(this.type === 'bruiser' ? 35 : 22);
+                }
+            }
+
+            // ランダムな唸り声
+            if (Math.random() < dt * 0.28) {
+                audio.playZombieGroan(dist, false);
+            }
+
+            return true;
+        }
+    }
+
+    // 血しぶきパーティクル生成
+    function spawnBloodSplash(position, count) {
+        const bloodMat = new THREE.MeshBasicMaterial({ color: 0x8a0303 });
+        const geo = new THREE.SphereGeometry(0.032, 4, 4);
+
+        for (let i = 0; i < count; i++) {
+            const p = new THREE.Mesh(geo, bloodMat);
+            p.position.copy(position);
+            const vel = new THREE.Vector3(
+                (Math.random() - 0.5) * 3.5,
+                Math.random() * 2.5 + 0.5,
+                (Math.random() - 0.5) * 3.5
+            );
+            scene.add(p);
+            bloodParticles.push({ mesh: p, vel, life: 0.65 });
+        }
+    }
+
+    // ============================================================================
+    // 5. 戦闘・射撃・ダメージ・HUD更新システム
+    // ============================================================================
+    const raycaster = new THREE.Raycaster();
+
+    function fireWeapon() {
+        if (!GameState.isPlaying || GameState.isReloading) return;
+
+        if (GameState.ammo <= 0) {
+            audio.playEmptyClick();
+            reloadWarning.style.display = 'block';
+            showToast('OUT OF AMMO - PRESS [R] TO RELOAD');
+            return;
+        }
+
+        GameState.ammo--;
+        updateAmmoHUD();
+
+        // 銃声＋マズルフラッシュ＋リコイル演出
+        audio.playGunshot();
+        muzzleLight.intensity = 6.0;
+        muzzleMesh.material.opacity = 0.9;
+        gunGroup.position.z = -0.32;
+        gunGroup.rotation.x = 0.28;
+        GameState.recoilPitch = 0.045;
+        GameState.screenShake = 0.035;
+
+        setTimeout(() => {
+            muzzleLight.intensity = 0;
+            muzzleMesh.material.opacity = 0;
+        }, 55);
+
+        // レイキャスト判定（VRモード時はコントローラーの向き、通常時は画面中央）
+        if (renderer.xr.isPresenting) {
+            const tempMatrix = new THREE.Matrix4();
+            tempMatrix.identity().extractRotation(vrController.matrixWorld);
+            raycaster.ray.origin.setFromMatrixPosition(vrController.matrixWorld);
+            raycaster.ray.direction.set(0, 0, -1).applyMatrix4(tempMatrix);
+        } else {
+            raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+        }
+
+        const intersects = raycaster.intersectObjects(hitboxes, false);
+        if (intersects.length > 0) {
+            const hit = intersects[0];
+            const { zombie, part } = hit.object.userData;
+            if (zombie && !zombie.isDead) {
+                const isHeadshot = (part === 'head');
+                const damage = isHeadshot ? 95 : 34;
+                zombie.takeDamage(damage, isHeadshot, hit.point);
+
+                // ヒットマーカー表示
+                crosshair.classList.add('hit');
+                setTimeout(() => crosshair.classList.remove('hit'), 120);
+            }
+        }
+
+        if (GameState.ammo === 0) {
+            reloadWarning.style.display = 'block';
+        }
+    }
+
+    function reloadWeapon() {
+        if (!GameState.isPlaying || GameState.isReloading || GameState.ammo === GameState.maxAmmo) return;
+
+        GameState.isReloading = true;
+        reloadWarning.style.display = 'none';
+        audio.playReload();
+        showToast('RELOADING...');
+
+        // 銃を下に傾けるリロードモーション
+        gunGroup.rotation.x = -0.65;
+
+        setTimeout(() => {
+            GameState.ammo = GameState.maxAmmo;
+            GameState.isReloading = false;
+            gunGroup.rotation.x = 0;
+            updateAmmoHUD();
+        }, 1050);
+    }
+
+    function damagePlayer(amount) {
+        if (!GameState.isPlaying) return;
+
+        GameState.hp = Math.max(0, GameState.hp - amount);
+        audio.playPlayerHurt();
+        GameState.screenShake = 0.14;
+
+        // 画面端の血しぶきビネットを強く表示
+        damageVignette.style.opacity = '1';
+        setTimeout(() => {
+            if (GameState.hp > 35) damageVignette.style.opacity = '0.25';
+        }, 400);
+
+        updateHealthHUD();
+
+        if (GameState.hp <= 0) {
+            triggerGameOver();
+        }
+    }
+
+    function updateAmmoHUD() {
+        ammoDisplay.innerHTML = `${GameState.ammo} <span>/ ∞</span>`;
+    }
+
+    function updateHealthHUD() {
+        statusBox.classList.remove('caution', 'danger');
+        if (GameState.hp > 60) {
+            ecgStatusText.textContent = 'FINE';
+            ecgStatusText.style.color = '#2ecc71';
+            damageVignette.style.opacity = '0';
+        } else if (GameState.hp > 30) {
+            ecgStatusText.textContent = 'CAUTION';
+            ecgStatusText.style.color = '#f1c40f';
+            statusBox.classList.add('caution');
+            damageVignette.style.opacity = '0.35';
+        } else {
+            ecgStatusText.textContent = 'DANGER';
+            ecgStatusText.style.color = '#e74c3c';
+            statusBox.classList.add('danger');
+            damageVignette.style.opacity = '0.75';
+        }
+    }
+
+    // バイオハザード風心電図（ECG）波形アニメーション
+    let ecgX = 0;
+    function drawECG(elapsed) {
+        ecgCtx.fillStyle = 'rgba(10, 12, 10, 0.25)';
+        ecgCtx.fillRect(0, 0, ecgCanvas.width, ecgCanvas.height);
+
+        const color = GameState.hp > 60 ? '#2ecc71' : (GameState.hp > 30 ? '#f1c40f' : '#e74c3c');
+        const speed = GameState.hp > 60 ? 1.5 : (GameState.hp > 30 ? 2.4 : 3.6);
+
+        ecgCtx.strokeStyle = color;
+        ecgCtx.lineWidth = 2;
+        ecgCtx.beginPath();
+
+        const prevX = ecgX;
+        ecgX = (ecgX + speed) % ecgCanvas.width;
+
+        const phase = (ecgX / ecgCanvas.width) * Math.PI * 2;
+        let y = 18;
+        if (Math.sin(phase * 3) > 0.85) {
+            y = 18 - Math.sin(phase * 18) * 14;
+        }
+
+        if (ecgX > prevX) {
+            ecgCtx.moveTo(prevX, 18);
+            ecgCtx.lineTo(ecgX, y);
+            ecgCtx.stroke();
+        }
+    }
+
+    let toastTimeout = null;
+    function showToast(text) {
+        toastMsg.textContent = text;
+        toastMsg.style.opacity = '1';
+        clearTimeout(toastTimeout);
+        toastTimeout = setTimeout(() => {
+            toastMsg.style.opacity = '0';
+        }, 2000);
+    }
+
+    // ============================================================================
+    // 6. 360度全方位カメラ操作（マウスPointerLock / タッチドラッグ / ジャイロ）
+    // ============================================================================
+    let isDragging = false;
+    let prevTouchX = 0;
+    let prevTouchY = 0;
+
+    // PC: PointerLock によるシームレスな360度視点移動
+    document.addEventListener('mousemove', (e) => {
+        if (!GameState.isPlaying || renderer.xr.isPresenting) return;
+        if (document.pointerLockElement === canvas) {
+            const sensitivity = 0.0022;
+            GameState.cameraYaw -= e.movementX * sensitivity;
+            GameState.cameraPitch -= e.movementY * sensitivity;
+            GameState.cameraPitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, GameState.cameraPitch));
+        }
+    });
+
+    canvas.addEventListener('mousedown', (e) => {
+        if (!GameState.isPlaying || renderer.xr.isPresenting) return;
+        if (document.pointerLockElement !== canvas && canvas.requestPointerLock) {
+            canvas.requestPointerLock();
+        }
+        if (e.button === 0) {
+            fireWeapon();
+        }
+    });
+
+    // スマホ・タブレット: タッチスワイプで360度回転
+    canvas.addEventListener('touchstart', (e) => {
+        if (!GameState.isPlaying) return;
+        if (e.touches.length === 1) {
+            isDragging = true;
+            prevTouchX = e.touches[0].clientX;
+            prevTouchY = e.touches[0].clientY;
+        }
+    }, { passive: true });
+
+    canvas.addEventListener('touchmove', (e) => {
+        if (!GameState.isPlaying || !isDragging) return;
+        const touch = e.touches[0];
+        const dx = touch.clientX - prevTouchX;
+        const dy = touch.clientY - prevTouchY;
+        prevTouchX = touch.clientX;
+        prevTouchY = touch.clientY;
+
+        GameState.cameraYaw -= dx * 0.0055;
+        GameState.cameraPitch -= dy * 0.0055;
+        GameState.cameraPitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, GameState.cameraPitch));
+    }, { passive: true });
+
+    canvas.addEventListener('touchend', () => {
+        isDragging = false;
+    });
+
+    // スマホ・ジャイロスコープ（360度VR風ヘッドトラッキング）
+    window.addEventListener('deviceorientation', (e) => {
+        if (!GameState.isPlaying || !GameState.gyroEnabled || renderer.xr.isPresenting) return;
+        if (e.alpha !== null && e.beta !== null) {
+            const alphaRad = THREE.MathUtils.degToRad(e.alpha);
+            const betaRad = THREE.MathUtils.degToRad(e.beta - 90);
+            GameState.cameraYaw = alphaRad;
+            GameState.cameraPitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, betaRad));
+        }
+    });
+
+    // キーボード操作
+    window.addEventListener('keydown', (e) => {
+        if (!GameState.isPlaying) return;
+        if (e.code === 'KeyR') reloadWeapon();
+        if (e.code === 'Space') fireWeapon();
+    });
+
+    // モバイル用HUDボタン
+    document.getElementById('btn-fire-mobile').addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        fireWeapon();
+    });
+    document.getElementById('btn-reload-mobile').addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        reloadWeapon();
+    });
+    document.getElementById('btn-gyro-mobile').addEventListener('click', async () => {
+        if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+            try {
+                const res = await DeviceOrientationEvent.requestPermission();
+                if (res === 'granted') {
+                    GameState.gyroEnabled = !GameState.gyroEnabled;
+                }
+            } catch (err) {
+                showToast('GYRO PERMISSION DENIED');
+            }
+        } else {
+            GameState.gyroEnabled = !GameState.gyroEnabled;
+        }
+        document.getElementById('btn-gyro-mobile').textContent = `GYRO: ${GameState.gyroEnabled ? 'ON' : 'OFF'}`;
+    });
+
+    // ============================================================================
+    // 7. ゲーム開始・終了・WebXR VR起動制御
+    // ============================================================================
+    function startGame(useVR = false) {
+        audio.init();
+        audio.playJumpScareSting();
+
+        // 既存ゾンビのクリーンアップ
+        zombies.forEach(z => scene.remove(z.group));
+        zombies.length = 0;
+        hitboxes.length = 0;
+
+        // ステータス初期化
+        GameState.isPlaying = true;
+        GameState.hp = 100;
+        GameState.ammo = 12;
+        GameState.isReloading = false;
+        GameState.kills = 0;
+        GameState.headshots = 0;
+        GameState.wave = 1;
+        GameState.spawnInterval = 4200;
+        GameState.startTime = performance.now();
+        GameState.lastZombieSpawn = performance.now();
+
+        killCountVal.textContent = '0';
+        waveLabel.textContent = 'SECTOR B4 - LAB';
+        updateAmmoHUD();
+        updateHealthHUD();
+
+        startScreen.style.display = 'none';
+        gameoverScreen.style.display = 'none';
+        hud.style.display = 'flex';
+        crosshair.style.display = 'block';
+
+        // 初期ゾンビを2体暗闇に配置
+        zombies.push(new Zombie('shambler'));
+        zombies.push(new Zombie('shambler'));
+
+        if (useVR && navigator.xr) {
+            navigator.xr.isSessionSupported('immersive-vr').then((supported) => {
+                if (supported) {
+                    navigator.xr.requestSession('immersive-vr', {
+                        optionalFeatures: ['local-floor', 'bounded-floor']
+                    }).then((session) => {
+                        renderer.xr.setSession(session);
+                        crosshair.style.display = 'none';
+                    });
+                } else {
+                    showToast('VR HEADSET NOT DETECTED - RUNNING 360° MODE');
+                }
+            });
+        } else if (canvas.requestPointerLock) {
+            canvas.requestPointerLock();
+        }
+    }
+
+    function triggerGameOver() {
+        GameState.isPlaying = false;
+        if (document.pointerLockElement) {
+            document.exitPointerLock();
+        }
+
+        const survivedSec = Math.floor((performance.now() - GameState.startTime) / 1000);
+        const mins = String(Math.floor(survivedSec / 60)).padStart(2, '0');
+        const secs = String(survivedSec % 60).padStart(2, '0');
+
+        document.getElementById('stat-kills').textContent = GameState.kills;
+        document.getElementById('stat-headshots').textContent = GameState.headshots;
+        document.getElementById('stat-time').textContent = `${mins}:${secs}`;
+
+        hud.style.display = 'none';
+        crosshair.style.display = 'none';
+        gameoverScreen.style.display = 'flex';
+    }
+
+    document.getElementById('btn-start-360').addEventListener('click', () => startGame(false));
+    document.getElementById('btn-start-vr').addEventListener('click', () => startGame(true));
+    document.getElementById('btn-restart').addEventListener('click', () => startGame(false));
+
+    // ============================================================================
+    // 8. メインレンダリング＆恐怖演出ループ
+    // ============================================================================
+    const clock = new THREE.Clock();
+
+    function animate() {
+        const dt = Math.min(clock.getDelta(), 0.1);
+        const elapsed = clock.getElapsedTime();
+
+        // 天井蛍光灯のホラー点滅演出
+        if (Math.random() < 0.08) {
+            flickerLight.intensity = Math.random() > 0.5 ? 0.9 : 0.05;
+        }
+        // 非常用赤色灯の回転明滅
+        emergencyLight.intensity = 0.8 + Math.sin(elapsed * 4.5) * 0.7;
+
+        // 懐中電灯の微かな揺れと電池接触不良風の瞬き
+        if (Math.random() < 0.015) {
+            flashlight.intensity = 1.2;
+        } else {
+            flashlight.intensity += (3.8 - flashlight.intensity) * 0.25;
+        }
+
+        if (GameState.isPlaying) {
+            // カメラ回転（非VR時は360度Yaw/Pitch + リコイル + 画面揺れ）
+            if (!renderer.xr.isPresenting) {
+                GameState.recoilPitch *= 0.85;
+                GameState.screenShake *= 0.85;
+
+                const shakeX = (Math.random() - 0.5) * GameState.screenShake;
+                const shakeY = (Math.random() - 0.5) * GameState.screenShake;
+
+                const euler = new THREE.Euler(
+                    GameState.cameraPitch + GameState.recoilPitch + shakeX,
+                    GameState.cameraYaw + shakeY,
+                    0,
+                    'YXZ'
+                );
+                camera.quaternion.setFromEuler(euler);
+            }
+
+            // 銃の反動復帰と呼吸による微細な揺れ
+            gunGroup.position.z += (-0.42 - gunGroup.position.z) * 0.2;
+            gunGroup.position.y = -0.22 + Math.sin(elapsed * 2.5) * 0.004;
+            if (!GameState.isReloading) {
+                gunGroup.rotation.x *= 0.82;
+            }
+
+            // ゾンビのスポーン管理（最大8体まで全方位から襲来）
+            const now = performance.now();
+            if (now - GameState.lastZombieSpawn > GameState.spawnInterval && zombies.length < 8) {
+                GameState.lastZombieSpawn = now;
+                const r = Math.random();
+                let type = 'shambler';
+                if (GameState.wave >= 2 && r > 0.65) type = 'twitcher';
+                if (GameState.wave >= 3 && r > 0.85) type = 'bruiser';
+                zombies.push(new Zombie(type));
+            }
+
+            // ゾンビ更新と最接近距離の計測
+            let minZombieDist = 999;
+            for (let i = zombies.length - 1; i >= 0; i--) {
+                const z = zombies[i];
+                const alive = z.update(dt, elapsed);
+                if (!z.isDead) {
+                    const d = z.group.position.distanceTo(playerRig.position);
+                    if (d < minZombieDist) minZombieDist = d;
+                }
+                if (!alive) {
+                    scene.remove(z.group);
+                    zombies.splice(i, 1);
+                }
+            }
+
+            // 血しぶきパーティクル更新
+            for (let i = bloodParticles.length - 1; i >= 0; i--) {
+                const p = bloodParticles[i];
+                p.life -= dt;
+                p.vel.y -= 9.8 * dt;
+                p.mesh.position.addScaledVector(p.vel, dt);
+                if (p.life <= 0 || p.mesh.position.y < 0.02) {
+                    scene.remove(p.mesh);
+                    bloodParticles.splice(i, 1);
+                }
+            }
+
+            audio.update(dt, minZombieDist);
+            drawECG(elapsed);
+        } else {
+            // タイトル画面でも背景の360度ホラー空間がゆっくり回転
+            camera.rotation.y = elapsed * 0.12;
+        }
+
+        renderer.render(scene, camera);
+    }
+
+    // ウィンドウリサイズ対応
+    window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // 起動時にレンダリングループ開始
+    window.onload = function () {
+        renderer.setAnimationLoop(animate);
+    };
+    </script>
+</body>
+</html>
