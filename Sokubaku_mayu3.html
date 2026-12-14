@@ -1,0 +1,1956 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>彼を管理する部屋 — Meta Quest 3 ネイティブWebXR 恋愛束縛VR</title>
+<style>
+* {
+  box-sizing: border-box;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #070508;
+  color: #fff;
+  font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif;
+}
+#gl-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+
+/* 非VR時の2DオーバーレイHUD（VR空間内でも同じUIを3Dパネル描画） */
+#hud-bar {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  z-index: 20;
+  pointer-events: none;
+}
+#hud-bar > * {
+  pointer-events: auto;
+}
+.hud-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.pill {
+  background: rgba(20, 10, 16, 0.86);
+  border: 1px solid rgba(224, 102, 130, 0.45);
+  border-radius: 999px;
+  padding: 6px 13px;
+  font-size: 12px;
+  color: #f7dce3;
+  backdrop-filter: blur(8px);
+}
+.btn {
+  background: linear-gradient(180deg, #4a1423 0%, #260911 100%);
+  border: 1px solid rgba(235, 110, 140, 0.65);
+  color: #fff0f4;
+  padding: 8px 14px;
+  border-radius: 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.6);
+  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+}
+.btn:hover {
+  transform: translateY(-1px);
+  border-color: #ff9eb5;
+  box-shadow: 0 6px 20px rgba(214, 72, 106, 0.4);
+}
+.btn.vr-enter {
+  background: linear-gradient(180deg, #6741d9 0%, #3b1d5e 100%);
+  border-color: #d0bfff;
+  color: #ffffff;
+  font-size: 13.5px;
+  padding: 9px 18px;
+  box-shadow: 0 0 22px rgba(132, 94, 247, 0.55);
+}
+.btn.danger {
+  background: linear-gradient(180deg, #5c0d1b 0%, #29050c 100%);
+  border-color: #ff5c7a;
+  color: #ffb8c6;
+}
+.btn.danger:hover {
+  background: linear-gradient(180deg, #8a1429 0%, #450914 100%);
+  color: #fff;
+}
+
+#bottom-hint {
+  position: fixed;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(18, 9, 14, 0.84);
+  border: 1px solid rgba(224, 102, 130, 0.35);
+  border-radius: 999px;
+  padding: 6px 16px;
+  font-size: 11.5px;
+  color: #dfb9c3;
+  z-index: 20;
+  pointer-events: none;
+  white-space: nowrap;
+  max-width: 94vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#toast {
+  position: fixed;
+  top: 58px;
+  left: 50%;
+  transform: translateX(-50%) translateY(-8px);
+  background: rgba(34, 14, 23, 0.95);
+  border: 1px solid #ff8fa8;
+  color: #ffe3ea;
+  padding: 7px 16px;
+  border-radius: 999px;
+  font-size: 12px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s ease, transform 0.25s ease;
+  z-index: 30;
+}
+#toast.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+</style>
+</head>
+<body>
+
+<canvas id="gl-canvas"></canvas>
+
+<!-- 上部クイック操作バー（Quest 3 VR起動・音声テスト・強制終了） -->
+<div id="hud-bar">
+  <div class="hud-group">
+    <button class="btn vr-enter" id="btn-xr" onclick="enterVR()">🥽 VRモードに入る (Meta Quest 3)</button>
+    <span class="pill" id="xr-status">VR待機中（画面内パネルも直接クリック可能）</span>
+  </div>
+  <div class="hud-group">
+    <button class="btn" id="btn-voice-toggle" onclick="toggleVoice()">🔊 声: ON</button>
+    <button class="btn" onclick="testVoice()">♪ 声テスト</button>
+    <button class="btn" id="btn-bgm-toggle" onclick="toggleBGM()">🌙 環境音: OFF</button>
+    <button class="btn danger" onclick="openForceExit()">強制終了</button>
+  </div>
+</div>
+
+<div id="bottom-hint">操作: マウスドラッグで360度見渡し ／ パネル直接クリック ／ VR時はTouchコントローラーのレーザー＆トリガー</div>
+<div id="toast"></div>
+
+<script>
+"use strict";
+
+/* ============================================================================
+ * 1. 行列演算ユーティリティ（外部ライブラリ不使用・純粋WebGL/WebXR用）
+ * ========================================================================== */
+const Mat4 = {
+  create() {
+    const out = new Float32Array(16);
+    out[0] = out[5] = out[10] = out[15] = 1;
+    return out;
+  },
+  perspective(out, fovy, aspect, near, far) {
+    const f = 1.0 / Math.tan(fovy / 2);
+    const nf = 1 / (near - far);
+    out.fill(0);
+    out[0] = f / aspect;
+    out[5] = f;
+    out[10] = (far + near) * nf;
+    out[11] = -1;
+    out[14] = 2 * far * near * nf;
+    return out;
+  },
+  fromTRS(out, pos, rotEuler, scale) {
+    const [x, y, z] = pos;
+    const [rx, ry, rz] = rotEuler;
+    const [sx, sy, sz] = scale;
+
+    const cx = Math.cos(rx), sxr = Math.sin(rx);
+    const cy = Math.cos(ry), syr = Math.sin(ry);
+    const cz = Math.cos(rz), szr = Math.sin(rz);
+
+    // ZYX Euler rotation
+    const m00 = cy * cz;
+    const m01 = cy * szr;
+    const m02 = -syr;
+
+    const m10 = sxr * syr * cz - cx * szr;
+    const m11 = sxr * syr * szr + cx * cz;
+    const m12 = sxr * cy;
+
+    const m20 = cx * syr * cz + sxr * szr;
+    const m21 = cx * syr * szr - sxr * cz;
+    const m22 = cx * cy;
+
+    out[0] = m00 * sx; out[1] = m01 * sx; out[2] = m02 * sx; out[3] = 0;
+    out[4] = m10 * sy; out[5] = m11 * sy; out[6] = m12 * sy; out[7] = 0;
+    out[8] = m20 * sz; out[9] = m21 * sz; out[10] = m22 * sz; out[11] = 0;
+    out[12] = x; out[13] = y; out[14] = z; out[15] = 1;
+    return out;
+  },
+  multiply(out, a, b) {
+    const a00 = a[0], a01 = a[1], a02 = a[2], a03 = a[3];
+    const a10 = a[4], a11 = a[5], a12 = a[6], a13 = a[7];
+    const a20 = a[8], a21 = a[9], a22 = a[10], a23 = a[11];
+    const a30 = a[12], a31 = a[13], a32 = a[14], a33 = a[15];
+
+    let b0 = b[0], b1 = b[1], b2 = b[2], b3 = b[3];
+    out[0] = b0 * a00 + b1 * a10 + b2 * a20 + b3 * a30;
+    out[1] = b0 * a01 + b1 * a11 + b2 * a21 + b3 * a31;
+    out[2] = b0 * a02 + b1 * a12 + b2 * a22 + b3 * a32;
+    out[3] = b0 * a03 + b1 * a13 + b2 * a23 + b3 * a33;
+
+    b0 = b[4]; b1 = b[5]; b2 = b[6]; b3 = b[7];
+    out[4] = b0 * a00 + b1 * a10 + b2 * a20 + b3 * a30;
+    out[5] = b0 * a01 + b1 * a11 + b2 * a21 + b3 * a31;
+    out[6] = b0 * a02 + b1 * a12 + b2 * a22 + b3 * a32;
+    out[7] = b0 * a03 + b1 * a13 + b2 * a23 + b3 * a33;
+
+    b0 = b[8]; b1 = b[9]; b2 = b[10]; b3 = b[11];
+    out[8] = b0 * a00 + b1 * a10 + b2 * a20 + b3 * a30;
+    out[9] = b0 * a01 + b1 * a11 + b2 * a21 + b3 * a31;
+    out[10] = b0 * a02 + b1 * a12 + b2 * a22 + b3 * a32;
+    out[11] = b0 * a03 + b1 * a13 + b2 * a23 + b3 * a33;
+
+    b0 = b[12]; b1 = b[13]; b2 = b[14]; b3 = b[15];
+    out[12] = b0 * a00 + b1 * a10 + b2 * a20 + b3 * a30;
+    out[13] = b0 * a01 + b1 * a11 + b2 * a21 + b3 * a31;
+    out[14] = b0 * a02 + b1 * a12 + b2 * a22 + b3 * a32;
+    out[15] = b0 * a03 + b1 * a13 + b2 * a23 + b3 * a33;
+    return out;
+  },
+  invert(out, a) {
+    const a00 = a[0], a01 = a[1], a02 = a[2], a03 = a[3];
+    const a10 = a[4], a11 = a[5], a12 = a[6], a13 = a[7];
+    const a20 = a[8], a21 = a[9], a22 = a[10], a23 = a[11];
+    const a30 = a[12], a31 = a[13], a32 = a[14], a33 = a[15];
+
+    const b00 = a00 * a11 - a01 * a10;
+    const b01 = a00 * a12 - a02 * a10;
+    const b02 = a00 * a13 - a03 * a10;
+    const b03 = a01 * a12 - a02 * a11;
+    const b04 = a01 * a13 - a03 * a11;
+    const b05 = a02 * a13 - a03 * a12;
+    const b06 = a20 * a31 - a21 * a30;
+    const b07 = a20 * a32 - a22 * a30;
+    const b08 = a20 * a33 - a23 * a30;
+    const b09 = a21 * a32 - a22 * a31;
+    const b10 = a21 * a33 - a23 * a31;
+    const b11 = a22 * a33 - a23 * a32;
+
+    let det = b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06;
+    if (!det) return null;
+    det = 1.0 / det;
+
+    out[0] = (a11 * b11 - a12 * b10 + a13 * b09) * det;
+    out[1] = (a02 * b10 - a01 * b11 - a03 * b09) * det;
+    out[2] = (a31 * b05 - a32 * b04 + a33 * b03) * det;
+    out[3] = (a22 * b04 - a21 * b05 - a23 * b03) * det;
+    out[4] = (a12 * b08 - a10 * b11 - a13 * b07) * det;
+    out[5] = (a00 * b11 - a02 * b08 + a03 * b07) * det;
+    out[6] = (a32 * b02 - a30 * b05 - a33 * b01) * det;
+    out[7] = (a20 * b05 - a22 * b02 + a23 * b01) * det;
+    out[8] = (a10 * b10 - a11 * b08 + a13 * b06) * det;
+    out[9] = (a01 * b08 - a00 * b10 - a03 * b06) * det;
+    out[10] = (a30 * b04 - a31 * b02 + a33 * b00) * det;
+    out[11] = (a21 * b02 - a20 * b04 - a23 * b00) * det;
+    out[12] = (a11 * b07 - a10 * b09 - a12 * b06) * det;
+    out[13] = (a00 * b09 - a01 * b07 + a02 * b06) * det;
+    out[14] = (a31 * b01 - a30 * b03 - a32 * b00) * det;
+    out[15] = (a20 * b03 - a21 * b01 + a22 * b00) * det;
+    return out;
+  }
+};
+
+/* ============================================================================
+ * 2. ハイブリッド音声エンジン（Quest 3 確実発声対応）
+ *    - 日本語Web Speech API が鳴る環境では日本語音声を使用
+ *    - Quest 3 等で日本語TTSが無い／無音の場合は Web Audio API フォルマント合成で
+ *      キャラクターの落ち着いた低め男性ボイスの抑揚・音節リズムを確実に再生
+ * ========================================================================== */
+let audioCtx = null;
+let voiceEnabled = true;
+let bgmPlaying = false;
+let bgmGain = null;
+let preferredJaVoice = null;
+let synthTimer = null;
+
+function ensureAudioContext() {
+  if (!audioCtx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC) audioCtx = new AC();
+  }
+  if (audioCtx && audioCtx.state === 'suspended') {
+    audioCtx.resume().catch(() => {});
+  }
+  return audioCtx;
+}
+
+function refreshVoices() {
+  if (!('speechSynthesis' in window)) return;
+  const list = window.speechSynthesis.getVoices();
+  preferredJaVoice =
+    list.find(v => v.lang && v.lang.toLowerCase().includes('ja') && /keita|ichiro|male|otoya|hattori/i.test(v.name)) ||
+    list.find(v => v.lang && v.lang.toLowerCase().includes('ja')) ||
+    null;
+}
+if ('speechSynthesis' in window) {
+  refreshVoices();
+  window.speechSynthesis.onvoiceschanged = refreshVoices;
+}
+
+// Web Audio API による男性キャラクター風フォルマント音節ボイス合成（Quest 3確実再生）
+function playFormantVoice(text, emotion = 'normal') {
+  const ctx = ensureAudioContext();
+  if (!ctx || !voiceEnabled) return;
+
+  if (synthTimer) {
+    clearTimeout(synthTimer);
+    synthTimer = null;
+  }
+
+  // セリフ部分を抽出して音節数を決定
+  const clean = text.replace(/[「」『』（）\s]/g, '');
+  const syllableCount = Math.min(26, Math.max(4, Math.ceil(clean.length * 0.65)));
+
+  // 感情別ベース周波数（低めの落ち着いた男性声帯ピッチ: 110Hz〜145Hz）
+  let basePitch = 118;
+  if (emotion === 'shy') basePitch = 132;
+  else if (emotion === 'jealous') basePitch = 104;
+  else if (emotion === 'smile') basePitch = 126;
+
+  // 母音フォルマントテーブル (F1, F2)
+  const vowels = [
+    [730, 1090], // あ
+    [390, 1990], // い
+    [300, 870],  // う
+    [530, 1840], // え
+    [570, 840]   // お
+  ];
+
+  const now = ctx.currentTime + 0.02;
+  const stepDur = 0.088;
+
+  for (let i = 0; i < syllableCount; i++) {
+    const t0 = now + i * stepDur;
+    const t1 = t0 + stepDur * 0.85;
+    const chCode = clean.charCodeAt(i % clean.length) || 0;
+    const [f1Freq, f2Freq] = vowels[chCode % vowels.length];
+
+    // 自然な日本語のイントネーション（文末に向かって少し下がる／疑問形は上がる）
+    const progress = i / syllableCount;
+    const isQuestion = text.includes('？') || text.includes('?');
+    let pitchMult = 1.0 + Math.sin(progress * Math.PI * 2.5) * 0.06 - progress * 0.1;
+    if (isQuestion && progress > 0.78) pitchMult += 0.16;
+    const f0 = basePitch * pitchMult;
+
+    // 声帯音源（ノコギリ波）
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(f0, t0);
+    osc.frequency.exponentialRampToValueAtTime(f0 * 0.96, t1);
+
+    // フォルマントフィルタ1 & 2
+    const f1 = ctx.createBiquadFilter();
+    f1.type = 'bandpass';
+    f1.frequency.setValueAtTime(f1Freq, t0);
+    f1.Q.setValueAtTime(5.5, t0);
+
+    const f2 = ctx.createBiquadFilter();
+    f2.type = 'bandpass';
+    f2.frequency.setValueAtTime(f2Freq, t0);
+    f2.Q.setValueAtTime(7.0, t0);
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t0);
+    env.gain.linearRampToValueAtTime(0.24, t0 + 0.015);
+    env.gain.exponentialRampToValueAtTime(0.0008, t1);
+
+    osc.connect(f1);
+    osc.connect(f2);
+    f1.connect(env);
+    f2.connect(env);
+    env.connect(ctx.destination);
+
+    osc.start(t0);
+    osc.stop(t1 + 0.01);
+  }
+}
+
+// UIクリック時の心地よいフィードバック音
+function playClickChime(high = false) {
+  const ctx = ensureAudioContext();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  const g = ctx.createGain();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(high ? 660 : 520, now);
+  osc.frequency.exponentialRampToValueAtTime(high ? 880 : 390, now + 0.09);
+  g.gain.setValueAtTime(0.12, now);
+  g.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+  osc.connect(g);
+  g.connect(ctx.destination);
+  osc.start(now);
+  osc.stop(now + 0.1);
+}
+
+function speakLine(text, emotion = 'normal') {
+  if (!voiceEnabled) return;
+  ensureAudioContext();
+
+  const matches = text.match(/「([^」]+)」/g);
+  const spoken = matches ? matches.map(m => m.replace(/[「」]/g, '')).join('。') : text;
+  if (!spoken) return;
+
+  let ttsStarted = false;
+
+  if ('speechSynthesis' in window && preferredJaVoice) {
+    try {
+      window.speechSynthesis.cancel();
+      const uttr = new SpeechSynthesisUtterance(spoken);
+      uttr.lang = 'ja-JP';
+      uttr.voice = preferredJaVoice;
+      uttr.pitch = emotion === 'jealous' ? 0.80 : emotion === 'shy' ? 0.94 : 0.86;
+      uttr.rate = 0.96;
+      uttr.volume = 1.0;
+      uttr.onstart = () => { ttsStarted = true; };
+      window.speechSynthesis.speak(uttr);
+    } catch (_) {}
+  }
+
+  // Quest 3 等で Web Speech API が 260ms 以内に発話開始しない場合は自動でフォルマント合成ボイスを再生
+  setTimeout(() => {
+    if (!ttsStarted) {
+      playFormantVoice(spoken, emotion);
+    }
+  }, 260);
+}
+
+function testVoice() {
+  ensureAudioContext();
+  playClickChime(true);
+  speakLine('「聞こえてる？ 君がどこにいても、俺の声がちゃんと届くようにしてるから。」', 'smile');
+  showToast('ボイスを再生しました（Quest 3 音声対応）');
+}
+
+function toggleVoice() {
+  ensureAudioContext();
+  voiceEnabled = !voiceEnabled;
+  const btn = document.getElementById('btn-voice-toggle');
+  btn.textContent = voiceEnabled ? '🔊 声: ON' : '🔇 声: OFF';
+  if (!voiceEnabled && 'speechSynthesis' in window) {
+    window.speechSynthesis.cancel();
+  } else if (voiceEnabled) {
+    speakCurrent();
+  }
+  updateAll3DTextures();
+  showToast(voiceEnabled ? 'ボイスを有効にしました' : 'ボイスをオフにしました');
+}
+
+function toggleBGM() {
+  const ctx = ensureAudioContext();
+  if (!ctx) return;
+  if (!bgmGain) {
+    bgmGain = ctx.createGain();
+    bgmGain.gain.value = 0;
+    bgmGain.connect(ctx.destination);
+    [65.41, 98.00, 130.81, 196.00].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = i % 2 === 0 ? 'sine' : 'triangle';
+      osc.frequency.value = freq;
+      g.gain.value = i === 0 ? 0.38 : 0.10;
+      osc.connect(g);
+      g.connect(bgmGain);
+      osc.start();
+    });
+  }
+  bgmPlaying = !bgmPlaying;
+  bgmGain.gain.setTargetAtTime(bgmPlaying ? 0.06 : 0, ctx.currentTime, 0.35);
+  document.getElementById('btn-bgm-toggle').textContent = bgmPlaying ? '🌙 環境音: ON' : '🌙 環境音: OFF';
+  updateAll3DTextures();
+}
+
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove('show'), 2300);
+}
+
+/* ============================================================================
+ * 3. ゲームシナリオ＆状態管理（2ルート・各7シーン・全6エンディング＋強制終了）
+ * ========================================================================== */
+const scenarios = {
+  dom: [
+    {
+      speaker: 'ト書き',
+      text: '金曜の夜23時。同棲中の恋人・蓮（れん）が帰宅した直後、テーブルに置かれた彼のスマホが立て続けに光った。',
+      expr: 'normal',
+      phoneAlert: true
+    },
+    {
+      speaker: '蓮（REN）',
+      text: '「ただいま。……ん？ どうしたの、そんなジッと俺のスマホを見て。仕事関係の連絡だよ。」',
+      expr: 'normal',
+      phoneAlert: true,
+      choices: [
+        { label: '「誰から？ 今ここでロック解除して見せて」', delta: +20, reply: '「……疑ってるの？ ほら、隠すことなんて何もないよ。君が安心するなら全部見せる。」', expr: 'shy' },
+        { label: '「女の子からの通知見えたけど。どういう関係？」', delta: +15, reply: '「あ、大学の同期のグループLINEだよ。誤解させたくないから、今すぐ通知切るね。」', expr: 'shy' },
+        { label: '「おかえり。遅かったから心配しただけ」', delta: -10, reply: '「ごめん、心配かけたね。……でも、もう少し嫉妬してくれても嬉しいんだけどな。」', expr: 'smile' }
+      ]
+    },
+    {
+      speaker: '蓮（REN）',
+      text: '「来週の土曜、昔のバイト仲間と飲みに行ってもいいかなって思ってたんだけど……やっぱり、君と家で過ごした方がいいよね？」',
+      expr: 'shy',
+      phoneAlert: false,
+      choices: [
+        { label: '「ダメ。土曜はずっと私と一緒にいて」', delta: +20, reply: '「……わかった、断るよ。君に『ダメ』って言われたら、俺もうどこにも行けない。」', expr: 'shy' },
+        { label: '「行くなら1時間おきに連絡して、位置情報も共有して」', delta: +15, reply: '「了解。今すぐ位置情報オンにするよ。君に管理されてる方が、俺も落ち着くんだ。」', expr: 'smile' },
+        { label: '「たまには息抜きしてきたら？」', delta: -15, reply: '「……そっか。君は優しいね。ちょっとだけ、拍子抜けしちゃった。」', expr: 'normal' }
+      ]
+    },
+    {
+      speaker: 'ト書き',
+      text: 'ソファで隣に座る蓮は、あなたの顔色を伺うように指先を絡めてきた。',
+      expr: 'shy',
+      phoneAlert: false
+    },
+    {
+      speaker: '蓮（REN）',
+      text: '「ねえ……俺の連絡先、君以外の異性は全部消そうか？ 君が不安になるくらいなら、俺の世界は君だけでいい。」',
+      expr: 'jealous',
+      phoneAlert: false,
+      choices: [
+        { label: '「うん、全部消して。私だけを見ていればいいの」', delta: +25, reply: '「……うん。これで俺は完全に君だけのものだね。もう絶対に離さないでよ？」', expr: 'smile' },
+        { label: '「そこまではしなくていいけど、私を一番にして」', delta: +10, reply: '「当たり前だよ。君より大切なものなんて、最初から一つもないんだから。」', expr: 'smile' },
+        { label: '「ちょっと重すぎるよ、蓮」', delta: -20, reply: '「……ごめん。君を困らせるつもりじゃなかったんだ……。」', expr: 'normal' }
+      ]
+    },
+    {
+      speaker: '蓮（REN）',
+      text: '「……なあ、最後に一つだけ聞いていい？ もし俺が、君の許可なしに誰かと笑っていたら……どうする？」',
+      expr: 'jealous',
+      phoneAlert: false
+    },
+    {
+      speaker: 'ト書き',
+      text: '彼の瞳は熱を帯び、あなたの答えを待っている。二人の関係の形が決まる瞬間だ。',
+      expr: 'smile',
+      isEnd: true
+    }
+  ],
+  sub: [
+    {
+      speaker: 'ト書き',
+      text: '夜22時。あなたが友人との食事から帰宅すると、薄暗いリビングで蓮が静かに待っていた。',
+      expr: 'normal',
+      phoneAlert: false
+    },
+    {
+      speaker: '蓮（REN）',
+      text: '「おかえり。……遅かったね。帰るって連絡から40分も経ってるから、駅まで迎えに行こうかと思ってた。」',
+      expr: 'jealous',
+      phoneAlert: false,
+      choices: [
+        { label: '「ごめんね、心配させて。もうどこにも行かないよ」', delta: +20, reply: '「……いい子だね。君が素直だと、俺も理性を保てるよ。こっちおいで。」', expr: 'smile' },
+        { label: '「駅で少し立ち話してただけだよ」', delta: +15, reply: '「立ち話？ ……誰と？ 男じゃないよね？ 君の笑顔、他の奴に見せたくないんだけど。」', expr: 'jealous' },
+        { label: '「40分くらい大げさだよ」', delta: -10, reply: '「……俺にとっては、君が見えない40分がどれだけ長いか、わかってないんだね。」', expr: 'jealous' }
+      ]
+    },
+    {
+      speaker: '蓮（REN）',
+      text: '「さっき、君のスマホに男の名前で通知が来てたよね。……職場の同僚？ 業務時間外に連絡する理由、俺にも教えてよ。」',
+      expr: 'jealous',
+      phoneAlert: true,
+      choices: [
+        { label: '「今すぐブロックするから機嫌直して」', delta: +20, reply: '「……本当に？ じゃあ俺の目の前で消して。そうしたら、たっぷり可愛がってあげる。」', expr: 'smile' },
+        { label: '「仕事の引き継ぎだけだよ。誤解しないで」', delta: +10, reply: '「君のことは信じてるよ。でも、周りの男が君を狙ってるのが許せないだけなんだ。」', expr: 'jealous' },
+        { label: '「スマホ勝手に見ないでよ」', delta: -15, reply: '「……見たくて見たんじゃない。光った画面が目に入っただけだよ。……ごめん。」', expr: 'shy' }
+      ]
+    },
+    {
+      speaker: 'ト書き',
+      text: '蓮はあなたの肩を抱き寄せ、逃がさないように腕に力を込めた。耳元で低い声が響く。',
+      expr: 'jealous',
+      phoneAlert: false
+    },
+    {
+      speaker: '蓮（REN）',
+      text: '「ねえ、お揃いのペアリングにGPSチップが入ってたら怖い？ ……冗談だよ。でも、今どこにいるかだけは常に把握させてほしい。」',
+      expr: 'smile',
+      phoneAlert: false,
+      choices: [
+        { label: '「いいよ、私の居場所は全部蓮に教える」', delta: +25, reply: '「……愛してる。君が俺の檻の中で幸せそうにしてくれるなら、俺は一生君を守り抜くよ。」', expr: 'smile' },
+        { label: '「毎日ちゃんと連絡するから、それで許して」', delta: +10, reply: '「約束だよ。1時間返信がなかったら、俺が直接探しに行くからね。」', expr: 'jealous' },
+        { label: '「それはちょっと息が詰まるかも…」', delta: -20, reply: '「……そうか。俺の愛し方、少し歪んでるのかな……。」', expr: 'shy' }
+      ]
+    },
+    {
+      speaker: '蓮（REN）',
+      text: '「……もう外の世界なんて見なくていいよ。君に必要なものは、全部俺がこの部屋に用意するから。」',
+      expr: 'jealous',
+      phoneAlert: false
+    },
+    {
+      speaker: 'ト書き',
+      text: '彼の腕の中で、甘く息苦しい夜が更けていく。二人の結末が今、確定する。',
+      expr: 'smile',
+      isEnd: true
+    }
+  ]
+};
+
+const state = {
+  screen: 'title', // 'title' | 'play' | 'end' | 'exitConfirm' | 'shutdown'
+  mode: 'dom',
+  sceneIdx: 0,
+  possess: 45,
+  speaker: '蓮（REN）',
+  storyText: '深夜のワンルーム。恋人同士の「愛」と「束縛」の境界線を確かめる短編恋愛VRシミュレーション。',
+  expr: 'normal',
+  phoneAlert: false,
+  choices: null,
+  endTag: '',
+  endTitle: '',
+  endBody: '',
+  exitWhisper: '',
+  shutdownWhisper: '',
+  hoveredBtnId: null
+};
+
+function speakCurrent() {
+  speakLine(state.storyText, state.expr);
+}
+
+function startGame(mode) {
+  playClickChime(true);
+  state.mode = mode;
+  state.sceneIdx = 0;
+  state.possess = 45;
+  state.screen = 'play';
+  loadScene();
+}
+
+function loadScene() {
+  const sc = scenarios[state.mode][state.sceneIdx];
+  state.speaker = sc.speaker;
+  state.storyText = sc.text;
+  state.expr = sc.expr || 'normal';
+  state.phoneAlert = !!sc.phoneAlert;
+  state.choices = sc.choices ? sc.choices.slice() : null;
+  updateCharacterTexture();
+  updateAll3DTextures();
+  speakLine(state.storyText, state.expr);
+}
+
+function chooseOption(idx) {
+  if (!state.choices || !state.choices[idx]) return;
+  playClickChime(true);
+  const ch = state.choices[idx];
+  state.possess = Math.max(0, Math.min(100, state.possess + ch.delta));
+  state.speaker = '蓮（REN）';
+  state.storyText = ch.reply;
+  state.expr = ch.expr || 'normal';
+  state.choices = null;
+  updateCharacterTexture();
+  updateAll3DTextures();
+  speakLine(state.storyText, state.expr);
+  const sign = ch.delta >= 0 ? `+${ch.delta}%` : `${ch.delta}%`;
+  showToast(`束縛度が変化しました（${sign}）`);
+}
+
+function nextStep() {
+  if (state.choices) return;
+  playClickChime(false);
+  const list = scenarios[state.mode];
+  if (state.sceneIdx < list.length - 1) {
+    state.sceneIdx++;
+    loadScene();
+  } else {
+    computeEnding();
+  }
+}
+
+function computeEnding() {
+  state.screen = 'end';
+  const p = state.possess;
+  let spoken = '';
+
+  if (state.mode === 'dom') {
+    if (p >= 80) {
+      state.endTag = `ENDING A-1 / 束縛度 ${p}%`;
+      state.endTitle = '完全従属：私だけのペット';
+      state.endBody = '「……スマホも、予定も、俺の心も全部君が管理して。君なしじゃもう生きられないよ。」\n蓮はあなたの言葉一つで動く、完璧で従順な恋人になった。';
+      spoken = 'スマホも、予定も、俺の心も全部君が管理して。君なしじゃもう生きられないよ。';
+      state.expr = 'smile';
+    } else if (p >= 45) {
+      state.endTag = `ENDING A-2 / 束縛度 ${p}%`;
+      state.endTitle = '甘い独占：程よいヤキモチ';
+      state.endBody = '「君がちょっとヤキモチ妬いてくれるの、すごく愛されてる実感が湧くよ。」\n適度な束縛と信頼が重なり、二人はこれまで以上に深く結ばれた。';
+      spoken = '君がちょっとヤキモチ妬いてくれるの、すごく愛されてる実感が湧くよ。';
+      state.expr = 'smile';
+    } else {
+      state.endTag = `ENDING A-3 / 束縛度 ${p}%`;
+      state.endTitle = '物足りない自由：すれ違いの予感';
+      state.endBody = '「……もう少しだけ、俺のこと縛ってくれてもいいのに。君は大人すぎるよ。」\n放任されすぎた蓮は、少し寂しそうに窓の外の夜景を見つめていた。';
+      spoken = 'もう少しだけ、俺のこと縛ってくれてもいいのに。君は大人すぎるよ。';
+      state.expr = 'shy';
+    }
+  } else {
+    if (p >= 80) {
+      state.endTag = `ENDING B-1 / 束縛度 ${p}%`;
+      state.endTitle = '甘美な監獄：二人だけの世界';
+      state.endBody = '「もう誰にも君を見せたくない。スマホの連絡先も、休日の予定も、全部俺が埋めてあげる。」\n激しい執着と甘い愛情に包まれ、あなたは彼の腕の中から出られなくなった。';
+      spoken = 'もう誰にも君を見せたくない。全部俺が埋めてあげる。';
+      state.expr = 'smile';
+    } else if (p >= 45) {
+      state.endTag = `ENDING B-2 / 束縛度 ${p}%`;
+      state.endTitle = '重めの純愛：離れられない二人';
+      state.endBody = '「心配性でごめんね。でも、それくらい君のことが好きでたまらないんだ。」\n少し重たい彼の愛情を受け入れ、二人は寄り添って眠りについた。';
+      spoken = '心配性でごめんね。でも、それくらい君のことが好きでたまらないんだ。';
+      state.expr = 'smile';
+    } else {
+      state.endTag = `ENDING B-3 / 束縛度 ${p}%`;
+      state.endTitle = '境界線の維持：大人の距離感';
+      state.endBody = '「……わかった、君の自由も尊重するよ。その代わり、俺のこと嫌いにならないでね。」\n一歩引いた蓮は、少し切なそうに微笑んであなたの手を握った。';
+      spoken = 'わかった、君の自由も尊重するよ。その代わり、俺のこと嫌いにならないでね。';
+      state.expr = 'shy';
+    }
+  }
+
+  updateCharacterTexture();
+  updateAll3DTextures();
+  speakLine(spoken, state.expr);
+}
+
+function returnToTitle() {
+  playClickChime(false);
+  if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+  state.screen = 'title';
+  state.choices = null;
+  state.expr = 'normal';
+  updateCharacterTexture();
+  updateAll3DTextures();
+}
+
+function openForceExit() {
+  playClickChime(false);
+  state.prevScreen = state.screen === 'exitConfirm' ? 'title' : state.screen;
+  state.screen = 'exitConfirm';
+  if (state.possess >= 75) {
+    state.exitWhisper = '「……逃げるの？ 勝手に終わらせるなんて、絶対に許さないよ。」';
+    state.expr = 'jealous';
+  } else if (state.mode === 'dom') {
+    state.exitWhisper = '「え、もう終わり？ まだ俺のこと、ちゃんと管理しきれてないよ……？」';
+    state.expr = 'shy';
+  } else {
+    state.exitWhisper = '「……俺を置いて、どこに行くつもり？ もう少しだけ一緒にいてよ。」';
+    state.expr = 'jealous';
+  }
+  updateCharacterTexture();
+  updateAll3DTextures();
+  speakLine(state.exitWhisper, state.expr);
+}
+
+function cancelForceExit() {
+  playClickChime(true);
+  state.screen = state.prevScreen || 'play';
+  state.expr = 'smile';
+  updateCharacterTexture();
+  updateAll3DTextures();
+  speakLine('「……戻ってきてくれたんだね。よかった、離さないから。」', 'smile');
+}
+
+function confirmForceExit() {
+  playClickChime(false);
+  state.screen = 'shutdown';
+  state.shutdownWhisper = '「……また、いつでもこの部屋に戻ってきてね。ずっと待ってるから。」';
+  updateAll3DTextures();
+  speakLine(state.shutdownWhisper, 'shy');
+}
+
+/* ============================================================================
+ * 4. 純粋WebGL 初期化（XRCompatible対応）
+ * ========================================================================== */
+const canvas = document.getElementById('gl-canvas');
+const gl = canvas.getContext('webgl2', { xrCompatible: true, antialias: true }) ||
+           canvas.getContext('webgl', { xrCompatible: true, antialias: true });
+
+const VS_SRC = `
+  attribute vec3 aPos;
+  attribute vec2 aUv;
+  uniform mat4 uProj;
+  uniform mat4 uView;
+  uniform mat4 uModel;
+  varying vec2 vUv;
+  void main() {
+    vUv = aUv;
+    gl_Position = uProj * uView * uModel * vec4(aPos, 1.0);
+  }
+`;
+
+const FS_SRC = `
+  precision mediump float;
+  varying vec2 vUv;
+  uniform sampler2D uTex;
+  uniform vec4 uColor;
+  uniform float uUseTex;
+  void main() {
+    vec4 texCol = texture2D(uTex, vUv);
+    vec4 col = mix(uColor, texCol * uColor, uUseTex);
+    if (col.a < 0.02) discard;
+    gl_FragColor = col;
+  }
+`;
+
+function compileShader(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  return s;
+}
+
+const prog = gl.createProgram();
+gl.attachShader(prog, compileShader(gl.VERTEX_SHADER, VS_SRC));
+gl.attachShader(prog, compileShader(gl.FRAGMENT_SHADER, FS_SRC));
+gl.linkProgram(prog);
+gl.useProgram(prog);
+
+const locPos = gl.getAttribLocation(prog, 'aPos');
+const locUv = gl.getAttribLocation(prog, 'aUv');
+const locProj = gl.getUniformLocation(prog, 'uProj');
+const locView = gl.getUniformLocation(prog, 'uView');
+const locModel = gl.getUniformLocation(prog, 'uModel');
+const locTex = gl.getUniformLocation(prog, 'uTex');
+const locColor = gl.getUniformLocation(prog, 'uColor');
+const locUseTex = gl.getUniformLocation(prog, 'uUseTex');
+
+// 単位クワッド（中心原点・幅1・高さ1）
+const quadBuf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
+  -0.5, -0.5, 0,  0, 1,
+   0.5, -0.5, 0,  1, 1,
+  -0.5,  0.5, 0,  0, 0,
+   0.5,  0.5, 0,  1, 0
+]), gl.STATIC_DRAW);
+
+gl.enableVertexAttribArray(locPos);
+gl.vertexAttribPointer(locPos, 3, gl.FLOAT, false, 20, 0);
+gl.enableVertexAttribArray(locUv);
+gl.vertexAttribPointer(locUv, 2, gl.FLOAT, false, 20, 12);
+
+// 1x1 白テクスチャ（単色描画用）
+const whiteTex = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D, whiteTex);
+gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]));
+
+function createCanvasTexture(w, h) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  return { canvas: c, ctx, tex };
+}
+
+function uploadCanvasTexture(obj) {
+  gl.bindTexture(gl.TEXTURE_2D, obj.tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, obj.canvas);
+}
+
+/* ============================================================================
+ * 5. 3D空間オブジェクトのテクスチャ描画（夜景窓・床・キャラクター・空間UI）
+ * ========================================================================== */
+// 5-1. 夜景窓テクスチャ
+const windowTexObj = createCanvasTexture(512, 512);
+(function drawNightWindow() {
+  const { ctx, canvas: c } = windowTexObj;
+  const g = ctx.createLinearGradient(0, 0, 0, c.height);
+  g.addColorStop(0, '#0f162b');
+  g.addColorStop(0.6, '#2b1b36');
+  g.addColorStop(1, '#61273f');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, c.width, c.height);
+
+  // 月
+  ctx.save();
+  ctx.shadowColor = '#ffccd8';
+  ctx.shadowBlur = 28;
+  ctx.fillStyle = '#fff5f7';
+  ctx.beginPath();
+  ctx.arc(380, 110, 34, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // ビル群と夜景ライト
+  const buildings = [
+    [20, 310, 75, 202], [105, 270, 85, 242], [200, 330, 70, 182],
+    [280, 250, 95, 262], [385, 295, 105, 217]
+  ];
+  buildings.forEach(([bx, by, bw, bh]) => {
+    ctx.fillStyle = '#0d0a12';
+    ctx.fillRect(bx, by, bw, bh);
+    for (let wy = by + 16; wy < c.height - 16; wy += 24) {
+      for (let wx = bx + 12; wx < bx + bw - 12; wx += 20) {
+        if ((wx + wy) % 3 === 0) {
+          ctx.fillStyle = (wx % 2 === 0) ? '#ffd584' : '#ff9eb5';
+          ctx.fillRect(wx, wy, 7, 10);
+        }
+      }
+    }
+  });
+
+  // 窓枠
+  ctx.strokeStyle = '#1b1017';
+  ctx.lineWidth = 22;
+  ctx.strokeRect(0, 0, c.width, c.height);
+  ctx.beginPath();
+  ctx.moveTo(c.width / 2, 0);
+  ctx.lineTo(c.width / 2, c.height);
+  ctx.moveTo(0, c.height * 0.55);
+  ctx.lineTo(c.width, c.height * 0.55);
+  ctx.stroke();
+  uploadCanvasTexture(windowTexObj);
+})();
+
+// 5-2. 床フローリングテクスチャ
+const floorTexObj = createCanvasTexture(512, 512);
+(function drawFloor() {
+  const { ctx, canvas: c } = floorTexObj;
+  ctx.fillStyle = '#140b11';
+  ctx.fillRect(0, 0, c.width, c.height);
+  for (let y = 0; y < c.height; y += 64) {
+    ctx.fillStyle = (y / 64) % 2 === 0 ? '#1b0f17' : '#160c13';
+    ctx.fillRect(0, y, c.width, 62);
+    ctx.fillStyle = 'rgba(255,255,255,0.03)';
+    ctx.fillRect(0, y + 62, c.width, 2);
+  }
+  const rg = ctx.createRadialGradient(256, 256, 20, 256, 256, 240);
+  rg.addColorStop(0, 'rgba(180, 56, 86, 0.28)');
+  rg.addColorStop(1, 'rgba(5, 3, 5, 0.75)');
+  ctx.fillStyle = rg;
+  ctx.fillRect(0, 0, c.width, c.height);
+  uploadCanvasTexture(floorTexObj);
+})();
+
+// 5-3. キャラクター（蓮：黒髪赤茶ハイライト・額の傷跡・市松模様羽織・揺れる耳飾り・表情変化）
+const charTexObj = createCanvasTexture(768, 1152);
+function updateCharacterTexture() {
+  const { ctx, canvas: c } = charTexObj;
+  ctx.clearRect(0, 0, c.width, c.height);
+  const expr = state.expr || 'normal';
+
+  ctx.save();
+  ctx.scale(1.92, 1.8); // 400x640 座標系を 768x1152 にスケーリング
+
+  // 後ろ髪
+  ctx.fillStyle = '#131018';
+  ctx.beginPath();
+  ctx.moveTo(134, 118);
+  ctx.quadraticCurveTo(112, 162, 124, 212);
+  ctx.quadraticCurveTo(146, 198, 156, 178);
+  ctx.lineTo(244, 178);
+  ctx.quadraticCurveTo(254, 198, 276, 212);
+  ctx.quadraticCurveTo(288, 162, 266, 118);
+  ctx.closePath();
+  ctx.fill();
+
+  // スラックス
+  ctx.fillStyle = '#17151c';
+  ctx.strokeStyle = '#0b0a0e';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(148, 430); ctx.lineTo(140, 615); ctx.lineTo(186, 615); ctx.lineTo(197, 450); ctx.closePath();
+  ctx.fill(); ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(203, 450); ctx.lineTo(214, 615); ctx.lineTo(260, 615); ctx.lineTo(252, 430); ctx.closePath();
+  ctx.fill(); ctx.stroke();
+
+  // インナー
+  const innerG = ctx.createLinearGradient(0, 245, 0, 445);
+  innerG.addColorStop(0, '#221e2b');
+  innerG.addColorStop(1, '#110f16');
+  ctx.fillStyle = innerG;
+  ctx.beginPath();
+  ctx.moveTo(132, 252);
+  ctx.quadraticCurveTo(200, 242, 268, 252);
+  ctx.lineTo(276, 436);
+  ctx.quadraticCurveTo(200, 448, 124, 436);
+  ctx.closePath();
+  ctx.fill(); ctx.stroke();
+
+  // ベルト
+  ctx.fillStyle = '#e8e2e6';
+  ctx.fillRect(128, 406, 144, 16);
+  ctx.fillStyle = '#8f7c84';
+  ctx.fillRect(192, 404, 16, 20);
+
+  // 市松模様パターン作成
+  const patCanvas = document.createElement('canvas');
+  patCanvas.width = 24; patCanvas.height = 24;
+  const pctx = patCanvas.getContext('2d');
+  pctx.fillStyle = '#193d35'; pctx.fillRect(0, 0, 24, 24);
+  pctx.fillStyle = '#131219'; pctx.fillRect(0, 0, 12, 12); pctx.fillRect(12, 12, 12, 12);
+  const checkPat = ctx.createPattern(patCanvas, 'repeat');
+
+  // 和モダン羽織（左右＆袖）
+  ctx.fillStyle = checkPat;
+  ctx.strokeStyle = '#0c0b10';
+  ctx.lineWidth = 2.8;
+  // 左身頃
+  ctx.beginPath();
+  ctx.moveTo(124, 248); ctx.lineTo(182, 262); ctx.lineTo(174, 446); ctx.lineTo(110, 434); ctx.lineTo(106, 300); ctx.closePath();
+  ctx.fill(); ctx.stroke();
+  // 右身頃
+  ctx.beginPath();
+  ctx.moveTo(276, 248); ctx.lineTo(218, 262); ctx.lineTo(226, 446); ctx.lineTo(290, 434); ctx.lineTo(294, 300); ctx.closePath();
+  ctx.fill(); ctx.stroke();
+  // 左袖
+  ctx.beginPath();
+  ctx.moveTo(124, 252); ctx.quadraticCurveTo(92, 302, 94, 395); ctx.lineTo(130, 400); ctx.lineTo(138, 315); ctx.closePath();
+  ctx.fill(); ctx.stroke();
+  // 右袖
+  ctx.beginPath();
+  ctx.moveTo(276, 252); ctx.quadraticCurveTo(308, 302, 306, 395); ctx.lineTo(270, 400); ctx.lineTo(262, 315); ctx.closePath();
+  ctx.fill(); ctx.stroke();
+
+  // 肌グラデーション
+  const skinG = ctx.createLinearGradient(0, 74, 0, 265);
+  skinG.addColorStop(0, '#ffe7db');
+  skinG.addColorStop(0.7, '#f5cebe');
+  skinG.addColorStop(1, '#dfa997');
+
+  // 両手
+  ctx.fillStyle = skinG;
+  ctx.beginPath(); ctx.moveTo(98, 395); ctx.quadraticCurveTo(96, 418, 110, 425); ctx.quadraticCurveTo(122, 422, 125, 398); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(302, 395); ctx.quadraticCurveTo(304, 418, 290, 425); ctx.quadraticCurveTo(278, 422, 275, 398); ctx.fill();
+
+  // 首・白襟
+  ctx.beginPath();
+  ctx.moveTo(179, 206); ctx.lineTo(179, 258); ctx.quadraticCurveTo(200, 272, 221, 258); ctx.lineTo(221, 206); ctx.fill();
+  ctx.fillStyle = '#f5eff2';
+  ctx.beginPath();
+  ctx.moveTo(168, 248); ctx.lineTo(200, 278); ctx.lineTo(232, 248); ctx.lineTo(222, 242); ctx.lineTo(200, 266); ctx.lineTo(178, 242); ctx.closePath();
+  ctx.fill();
+
+  // 耳＆花札風耳飾り
+  ctx.fillStyle = '#f2c4b2';
+  ctx.beginPath(); ctx.moveTo(144, 152); ctx.quadraticCurveTo(132, 150, 134, 170); ctx.quadraticCurveTo(136, 186, 147, 184); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(256, 152); ctx.quadraticCurveTo(268, 150, 266, 170); ctx.quadraticCurveTo(264, 186, 253, 184); ctx.fill();
+
+  [138, 262].forEach(ex => {
+    ctx.strokeStyle = '#e8d4a5'; ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.moveTo(ex, 178); ctx.lineTo(ex, 190); ctx.stroke();
+    ctx.fillStyle = '#f7f2eb'; ctx.strokeStyle = '#9e3b4e'; ctx.lineWidth = 1.4;
+    ctx.fillRect(ex - 7, 189, 14, 22); ctx.strokeRect(ex - 7, 189, 14, 22);
+    ctx.fillStyle = '#c93b56';
+    ctx.beginPath(); ctx.arc(ex, 196, 3, 0, Math.PI * 2); ctx.fill();
+  });
+
+  // 顔輪郭
+  ctx.fillStyle = skinG;
+  ctx.strokeStyle = '#9e6d60';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(144, 118);
+  ctx.quadraticCurveTo(144, 74, 200, 74);
+  ctx.quadraticCurveTo(256, 74, 256, 118);
+  ctx.lineTo(253, 166);
+  ctx.quadraticCurveTo(248, 196, 200, 222);
+  ctx.quadraticCurveTo(152, 196, 147, 166);
+  ctx.closePath();
+  ctx.fill(); ctx.stroke();
+
+  // 額の傷跡
+  ctx.strokeStyle = 'rgba(181, 75, 88, 0.85)';
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.moveTo(214, 96); ctx.lineTo(224, 105); ctx.lineTo(219, 111); ctx.lineTo(229, 118);
+  ctx.stroke();
+
+  // 頬の赤み
+  const blushAlpha = expr === 'shy' ? 0.88 : expr === 'smile' ? 0.65 : 0.34;
+  ctx.fillStyle = `rgba(235, 95, 118, ${0.42 * blushAlpha})`;
+  ctx.beginPath(); ctx.ellipse(163, 173, 12, 5.5, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(237, 173, 12, 5.5, 0, 0, Math.PI * 2); ctx.fill();
+
+  // 眉
+  ctx.strokeStyle = '#24191e';
+  ctx.lineWidth = 3.2;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  if (expr === 'jealous') {
+    ctx.moveTo(156, 140); ctx.quadraticCurveTo(171, 144, 186, 148);
+    ctx.moveTo(244, 140); ctx.quadraticCurveTo(229, 144, 214, 148);
+  } else if (expr === 'shy') {
+    ctx.moveTo(156, 141); ctx.quadraticCurveTo(171, 143, 186, 146);
+    ctx.moveTo(244, 141); ctx.quadraticCurveTo(229, 143, 214, 146);
+  } else {
+    ctx.moveTo(156, 143); ctx.quadraticCurveTo(171, 138, 186, 144);
+    ctx.moveTo(244, 143); ctx.quadraticCurveTo(229, 138, 214, 144);
+  }
+  ctx.stroke();
+
+  // 両目（赤ワイン〜ローズのグラデーション瞳）
+  const irisG = ctx.createLinearGradient(0, 149, 0, 165);
+  irisG.addColorStop(0, '#3d1422');
+  irisG.addColorStop(0.55, '#9c2e48');
+  irisG.addColorStop(1, '#eb7d96');
+
+  [[171, 172, 169], [229, 228, 225]].forEach(([cx, ix, hx], side) => {
+    ctx.fillStyle = '#fff9fa';
+    ctx.beginPath();
+    if (side === 0) {
+      ctx.moveTo(156, 157); ctx.quadraticCurveTo(171, 147, 186, 157); ctx.quadraticCurveTo(172, 167, 156, 157);
+    } else {
+      ctx.moveTo(244, 157); ctx.quadraticCurveTo(229, 147, 214, 157); ctx.quadraticCurveTo(228, 167, 244, 157);
+    }
+    ctx.fill();
+
+    ctx.fillStyle = irisG;
+    ctx.beginPath(); ctx.ellipse(ix, 157, 7.6, 8.1, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#1a090e';
+    ctx.beginPath(); ctx.arc(ix, 157, 3.6, 0, Math.PI * 2); ctx.fill();
+
+    // 瞳ハイライト（執着時は少し暗く）
+    ctx.fillStyle = expr === 'jealous' ? 'rgba(255,255,255,0.45)' : '#ffffff';
+    ctx.beginPath(); ctx.arc(hx, 153.5, 2.4, 0, Math.PI * 2); ctx.fill();
+
+    ctx.strokeStyle = '#181216'; ctx.lineWidth = 3.6;
+    ctx.beginPath();
+    if (side === 0) {
+      ctx.moveTo(154, 157); ctx.quadraticCurveTo(171, 145, 187, 157);
+    } else {
+      ctx.moveTo(246, 157); ctx.quadraticCurveTo(229, 145, 213, 157);
+    }
+    ctx.stroke();
+  });
+
+  // 鼻＆口元
+  ctx.strokeStyle = '#b57a6c'; ctx.lineWidth = 1.7;
+  ctx.beginPath(); ctx.moveTo(199, 161); ctx.lineTo(197, 178); ctx.lineTo(201, 180); ctx.stroke();
+
+  ctx.strokeStyle = '#9e5358'; ctx.lineWidth = 2.3;
+  ctx.beginPath();
+  if (expr === 'smile') {
+    ctx.moveTo(189, 194); ctx.quadraticCurveTo(200, 203, 211, 194);
+  } else if (expr === 'jealous') {
+    ctx.moveTo(191, 198); ctx.quadraticCurveTo(200, 194, 209, 198);
+  } else {
+    ctx.moveTo(190, 196); ctx.quadraticCurveTo(200, 199, 210, 196);
+  }
+  ctx.stroke();
+
+  // 前髪（黒髪＋赤茶ハイライト）
+  const hairG = ctx.createLinearGradient(0, 52, 0, 152);
+  hairG.addColorStop(0, '#191620');
+  hairG.addColorStop(0.65, '#2b1b28');
+  hairG.addColorStop(1, '#5e283b');
+  ctx.fillStyle = hairG;
+  ctx.strokeStyle = '#0d0a10';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(136, 150);
+  ctx.quadraticCurveTo(125, 100, 156, 68);
+  ctx.quadraticCurveTo(182, 50, 206, 54);
+  ctx.quadraticCurveTo(234, 52, 252, 72);
+  ctx.quadraticCurveTo(274, 102, 264, 152);
+  ctx.quadraticCurveTo(258, 128, 249, 112);
+  ctx.lineTo(244, 148); ctx.quadraticCurveTo(236, 125, 227, 108);
+  ctx.lineTo(216, 146); ctx.quadraticCurveTo(209, 122, 201, 104);
+  ctx.lineTo(191, 145); ctx.quadraticCurveTo(184, 122, 175, 106);
+  ctx.lineTo(162, 146); ctx.quadraticCurveTo(155, 125, 148, 112);
+  ctx.quadraticCurveTo(142, 128, 136, 150);
+  ctx.closePath();
+  ctx.fill(); ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(235, 130, 155, 0.38)';
+  ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(158, 92); ctx.quadraticCurveTo(172, 86, 184, 93); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(214, 92); ctx.quadraticCurveTo(228, 86, 240, 93); ctx.stroke();
+
+  ctx.restore();
+  uploadCanvasTexture(charTexObj);
+}
+updateCharacterTexture();
+
+/* ============================================================================
+ * 6. 空間内3DインタラクティブUIパネル（メインパネル＆常設コントロールパネル）
+ * ========================================================================== */
+const mainPanelTex = createCanvasTexture(1024, 680);
+const sidePanelTex = createCanvasTexture(512, 560);
+
+// クリック判定用のボタン領域リスト（UV座標 0..1）
+let mainPanelButtons = [];
+let sidePanelButtons = [];
+
+function drawRoundedRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function wrapJapaneseText(ctx, text, maxWidth) {
+  const paragraphs = text.split('\n');
+  const lines = [];
+  paragraphs.forEach(p => {
+    let line = '';
+    for (let i = 0; i < p.length; i++) {
+      const test = line + p[i];
+      if (ctx.measureText(test).width > maxWidth && line.length > 0) {
+        lines.push(line);
+        line = p[i];
+      } else {
+        line = test;
+      }
+    }
+    if (line) lines.push(line);
+  });
+  return lines;
+}
+
+function renderMainPanelTexture() {
+  const { ctx, canvas: c } = mainPanelTex;
+  const W = c.width, H = c.height;
+  mainPanelButtons = [];
+
+  ctx.clearRect(0, 0, W, H);
+
+  // パネル背景（半透明ダークワイン）
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, 'rgba(28, 13, 21, 0.92)');
+  bg.addColorStop(1, 'rgba(13, 6, 10, 0.96)');
+  ctx.fillStyle = bg;
+  drawRoundedRect(ctx, 12, 12, W - 24, H - 24, 32);
+  ctx.fill();
+
+  ctx.strokeStyle = 'rgba(230, 100, 130, 0.65)';
+  ctx.lineWidth = 4;
+  ctx.stroke();
+
+  function addBtn(id, x, y, w, h, label, sub, style = 'normal', action) {
+    const hovered = state.hoveredBtnId === id;
+    drawRoundedRect(ctx, x, y, w, h, 18);
+    if (style === 'danger') {
+      ctx.fillStyle = hovered ? '#8c162b' : '#4a0b16';
+      ctx.strokeStyle = hovered ? '#ff9eb5' : '#e04865';
+    } else if (style === 'primary') {
+      ctx.fillStyle = hovered ? '#b83254' : '#7d1e37';
+      ctx.strokeStyle = hovered ? '#ffd6e0' : '#ff8fa8';
+    } else {
+      ctx.fillStyle = hovered ? '#5c1b2e' : '#330e19';
+      ctx.strokeStyle = hovered ? '#ffb3c6' : 'rgba(230, 100, 130, 0.55)';
+    }
+    ctx.lineWidth = hovered ? 4 : 2.5;
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#fff2f5';
+    ctx.font = sub ? 'bold 26px sans-serif' : 'bold 25px sans-serif';
+    ctx.textAlign = sub ? 'left' : 'center';
+    ctx.textBaseline = 'middle';
+    if (sub) {
+      ctx.fillText(label, x + 28, y + h * 0.36);
+      ctx.fillStyle = '#d9b8c1';
+      ctx.font = '20px sans-serif';
+      ctx.fillText(sub, x + 28, y + h * 0.72);
+    } else {
+      ctx.fillText(label, x + w / 2, y + h / 2);
+    }
+
+    mainPanelButtons.push({
+      id,
+      u0: x / W, v0: y / H,
+      u1: (x + w) / W, v1: (y + h) / H,
+      action
+    });
+  }
+
+  if (state.screen === 'title') {
+    ctx.fillStyle = '#eb7c96';
+    ctx.font = 'bold 20px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('ROMANTIC POSSESSIVENESS VR SIMULATION', W / 2, 68);
+
+    ctx.fillStyle = '#fff0f4';
+    ctx.font = 'bold 44px sans-serif';
+    ctx.fillText('彼を管理する部屋', W / 2, 124);
+
+    ctx.fillStyle = '#dfc4cc';
+    ctx.font = '22px sans-serif';
+    ctx.fillText('深夜のワンルーム。恋人同士の「愛」と「束縛」の境界線を確かめる短編VRノベル。', W / 2, 178);
+    ctx.fillText('どちらの立場で始めますか？（レーザー＆トリガー、または直接クリック）', W / 2, 212);
+
+    addBtn(
+      'mode_dom', 64, 255, W - 128, 125,
+      '① あなたが彼を束縛する（管理・独占ルート）',
+      '彼のスマホ通知や予定をチェックし、「私だけを見て」と彼を自分色に染める',
+      'primary',
+      () => startGame('dom')
+    );
+
+    addBtn(
+      'mode_sub', 64, 402, W - 128, 125,
+      '② 彼に激しく束縛される（重愛・執着ルート）',
+      '最初は優しい恋人・蓮が嫉妬と独占欲を露わにし、あなたのすべてを縛ろうとする',
+      'normal',
+      () => startGame('sub')
+    );
+
+    addBtn('title_exit', W / 2 - 140, 555, 280, 74, '強制終了', null, 'danger', () => openForceExit());
+
+  } else if (state.screen === 'play') {
+    const total = scenarios[state.mode].length;
+    const modeTitle = state.mode === 'dom' ? '立場: 彼を束縛する' : '立場: 彼に束縛される';
+
+    // 上部ステータスバー
+    ctx.fillStyle = '#eb7c96';
+    ctx.font = 'bold 22px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(`${modeTitle}   |   SCENE ${state.sceneIdx + 1} / ${total}`, 48, 58);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#ffd6e0';
+    ctx.fillText(`束縛度 ${state.possess}%`, W - 48, 58);
+
+    // 束縛度ゲージ
+    ctx.fillStyle = 'rgba(255,255,255,0.14)';
+    drawRoundedRect(ctx, 48, 78, W - 96, 14, 7);
+    ctx.fill();
+    ctx.fillStyle = '#ff6b8e';
+    drawRoundedRect(ctx, 48, 78, Math.max(14, (W - 96) * (state.possess / 100)), 14, 7);
+    ctx.fill();
+
+    // 話者名
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#ff9eb5';
+    ctx.font = 'bold 26px sans-serif';
+    ctx.fillText(state.speaker, 48, 134);
+
+    // 本文テキスト
+    ctx.fillStyle = '#fff5f7';
+    ctx.font = '27px sans-serif';
+    const lines = wrapJapaneseText(ctx, state.storyText, W - 96);
+    lines.forEach((ln, i) => {
+      ctx.fillText(ln, 48, 182 + i * 38);
+    });
+
+    // 選択肢または進行ボタン
+    if (state.choices) {
+      state.choices.forEach((ch, idx) => {
+        addBtn(
+          `choice_${idx}`,
+          48,
+          335 + idx * 96,
+          W - 96,
+          82,
+          ch.label,
+          null,
+          'normal',
+          () => chooseOption(idx)
+        );
+      });
+    } else {
+      const isLast = state.sceneIdx === total - 1;
+      addBtn(
+        'btn_next',
+        W / 2 - 210,
+        490,
+        420,
+        96,
+        isLast ? '結末を見る' : '次へ進む ▶',
+        null,
+        'primary',
+        () => nextStep()
+      );
+    }
+
+  } else if (state.screen === 'end') {
+    ctx.fillStyle = '#eb7c96';
+    ctx.font = 'bold 23px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(state.endTag, W / 2, 74);
+
+    ctx.fillStyle = '#ffd6e0';
+    ctx.font = 'bold 38px sans-serif';
+    ctx.fillText(state.endTitle, W / 2, 134);
+
+    ctx.fillStyle = '#f5dce2';
+    ctx.font = '26px sans-serif';
+    const lines = wrapJapaneseText(ctx, state.endBody, W - 110);
+    lines.forEach((ln, i) => {
+      ctx.fillText(ln, W / 2, 210 + i * 42);
+    });
+
+    addBtn('end_retry', 90, 490, 460, 92, '別のルート・選択を試す', null, 'primary', () => returnToTitle());
+    addBtn('end_exit', 580, 490, 354, 92, '強制終了', null, 'danger', () => openForceExit());
+
+  } else if (state.screen === 'exitConfirm') {
+    ctx.fillStyle = '#ff6b86';
+    ctx.font = 'bold 22px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('FORCE EXIT // 強制終了確認', W / 2, 82);
+
+    ctx.fillStyle = '#ffd6e0';
+    ctx.font = 'bold 38px sans-serif';
+    ctx.fillText('本当に終了しますか？', W / 2, 146);
+
+    ctx.fillStyle = '#ffe3ea';
+    ctx.font = '28px sans-serif';
+    const lines = wrapJapaneseText(ctx, state.exitWhisper, W - 120);
+    lines.forEach((ln, i) => {
+      ctx.fillText(ln, W / 2, 235 + i * 44);
+    });
+
+    addBtn('exit_yes', 90, 470, 390, 96, '本当に終了する', null, 'danger', () => confirmForceExit());
+    addBtn('exit_no', 520, 470, 414, 96, '部屋に戻る', null, 'primary', () => cancelForceExit());
+
+  } else if (state.screen === 'shutdown') {
+    ctx.fillStyle = '#8a4b5a';
+    ctx.font = 'bold 22px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('SESSION TERMINATED // 接続切断', W / 2, 110);
+
+    ctx.fillStyle = '#e8c5ce';
+    ctx.font = '28px sans-serif';
+    const lines = wrapJapaneseText(ctx, state.shutdownWhisper, W - 120);
+    lines.forEach((ln, i) => {
+      ctx.fillText(ln, W / 2, 230 + i * 44);
+    });
+
+    addBtn('reboot_btn', W / 2 - 210, 450, 420, 96, '部屋を再起動する', null, 'primary', () => returnToTitle());
+  }
+
+  uploadCanvasTexture(mainPanelTex);
+}
+
+// 右側空間コントロールパネル（VR空間内でも常に「声再生」「VR終了」「強制終了」を押せるパネル）
+function renderSidePanelTexture() {
+  const { ctx, canvas: c } = sidePanelTex;
+  const W = c.width, H = c.height;
+  sidePanelButtons = [];
+
+  ctx.clearRect(0, 0, W, H);
+
+  ctx.fillStyle = 'rgba(22, 10, 17, 0.90)';
+  drawRoundedRect(ctx, 10, 10, W - 20, H - 20, 28);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(230, 100, 130, 0.55)';
+  ctx.lineWidth = 3.5;
+  ctx.stroke();
+
+  ctx.fillStyle = '#eb7c96';
+  ctx.font = 'bold 21px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('VR CONTROL MENU', W / 2, 54);
+
+  function addSideBtn(id, y, h, label, style, action) {
+    const hovered = state.hoveredBtnId === id;
+    const x = 34, w = W - 68;
+    drawRoundedRect(ctx, x, y, w, h, 16);
+    if (style === 'danger') {
+      ctx.fillStyle = hovered ? '#8c162b' : '#4a0b16';
+      ctx.strokeStyle = '#ff6b86';
+    } else if (style === 'vr') {
+      ctx.fillStyle = hovered ? '#5f3dc4' : '#3b1d5e';
+      ctx.strokeStyle = '#d0bfff';
+    } else {
+      ctx.fillStyle = hovered ? '#5c1b2e' : '#2e0d17';
+      ctx.strokeStyle = 'rgba(230, 100, 130, 0.55)';
+    }
+    ctx.lineWidth = hovered ? 4 : 2.5;
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#fff0f4';
+    ctx.font = 'bold 24px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, x + w / 2, y + h / 2);
+
+    sidePanelButtons.push({
+      id,
+      u0: x / W, v0: y / H,
+      u1: (x + w) / W, v1: (y + h) / H,
+      action
+    });
+  }
+
+  addSideBtn('side_replay', 86, 76, '🔊 声をもう一度聞く', 'normal', () => speakCurrent());
+  addSideBtn('side_voice', 176, 76, voiceEnabled ? '声読み上げ: ON' : '声読み上げ: OFF', 'normal', () => toggleVoice());
+  addSideBtn('side_bgm', 266, 76, bgmPlaying ? '🌙 環境音: ON' : '🌙 環境音: OFF', 'normal', () => toggleBGM());
+  addSideBtn('side_title', 356, 76, 'モード選択へ戻る', 'normal', () => returnToTitle());
+  addSideBtn('side_exit', 448, 84, '強制終了', 'danger', () => openForceExit());
+
+  uploadCanvasTexture(sidePanelTex);
+}
+
+function updateAll3DTextures() {
+  renderMainPanelTexture();
+  renderSidePanelTexture();
+}
+updateAll3DTextures();
+
+/* ============================================================================
+ * 7. 3D空間レイアウト定義＆レイキャスト（マウス／Touchコントローラー共通）
+ * ========================================================================== */
+// プレイヤー視点高さ（立位/座位の平均 1.45m）
+const EYE_HEIGHT = 1.45;
+
+// インタラクティブパネルの3D配置
+const PANEL_MAIN = {
+  pos: [0.0, 1.08, -1.55],
+  rot: [-0.14, 0.0, 0.0],
+  scale: [1.56, 1.04, 1.0],
+  texObj: mainPanelTex,
+  getButtons: () => mainPanelButtons
+};
+
+const PANEL_SIDE = {
+  pos: [1.18, 1.38, -1.42],
+  rot: [0.0, -0.58, 0.0],
+  scale: [0.64, 0.70, 1.0],
+  texObj: sidePanelTex,
+  getButtons: () => sidePanelButtons
+};
+
+const INTERACTIVE_PANELS = [PANEL_MAIN, PANEL_SIDE];
+
+// 光線（レイ）と3Dクワッドの交差判定（ボタンヒット＆レーザー長計算）
+function intersectRayWithPanel(rayOrigin, rayDir, panel) {
+  const model = Mat4.create();
+  Mat4.fromTRS(model, panel.pos, panel.rot, panel.scale);
+  const invModel = Mat4.invert(Mat4.create(), model);
+  if (!invModel) return null;
+
+  // レイをパネルのローカル空間へ変換
+  const ox = invModel[0] * rayOrigin[0] + invModel[4] * rayOrigin[1] + invModel[8] * rayOrigin[2] + invModel[12];
+  const oy = invModel[1] * rayOrigin[0] + invModel[5] * rayOrigin[1] + invModel[9] * rayOrigin[2] + invModel[13];
+  const oz = invModel[2] * rayOrigin[0] + invModel[6] * rayOrigin[1] + invModel[10] * rayOrigin[2] + invModel[14];
+
+  const dx = invModel[0] * rayDir[0] + invModel[4] * rayDir[1] + invModel[8] * rayDir[2];
+  const dy = invModel[1] * rayDir[0] + invModel[5] * rayDir[1] + invModel[9] * rayDir[2];
+  const dz = invModel[2] * rayDir[0] + invModel[6] * rayDir[1] + invModel[10] * rayDir[2];
+
+  if (Math.abs(dz) < 1e-5) return null;
+  const t = -oz / dz;
+  if (t <= 0.05 || t > 10.0) return null;
+
+  const lx = ox + dx * t;
+  const ly = oy + dy * t;
+  if (lx < -0.5 || lx > 0.5 || ly < -0.5 || ly > 0.5) return null;
+
+  // UV座標へ変換（上が v=0, 下が v=1）
+  const u = lx + 0.5;
+  const v = 0.5 - ly;
+
+  // ワールド空間でのヒット距離と座標
+  const hitWorld = [
+    rayOrigin[0] + rayDir[0] * t,
+    rayOrigin[1] + rayDir[1] * t,
+    rayOrigin[2] + rayDir[2] * t
+  ];
+  const dist = Math.hypot(hitWorld[0] - rayOrigin[0], hitWorld[1] - rayOrigin[1], hitWorld[2] - rayOrigin[2]);
+
+  const btns = panel.getButtons();
+  let hitBtn = null;
+  for (let i = 0; i < btns.length; i++) {
+    const b = btns[i];
+    if (u >= b.u0 && u <= b.u1 && v >= b.v0 && v <= b.v1) {
+      hitBtn = b;
+      break;
+    }
+  }
+
+  return { dist, hitWorld, hitBtn };
+}
+
+function castRayScene(rayOrigin, rayDir) {
+  let closest = null;
+  for (const p of INTERACTIVE_PANELS) {
+    const res = intersectRayWithPanel(rayOrigin, rayDir, p);
+    if (res && (!closest || res.dist < closest.dist)) {
+      closest = res;
+    }
+  }
+  return closest;
+}
+
+/* ============================================================================
+ * 8. 非VRカメラ操作（マウスドラッグ360度視点回転＆直接クリック）
+ * ========================================================================== */
+let camYaw = 0;
+let camPitch = -0.05;
+let isDragging = false;
+let dragMoved = false;
+let lastMouseX = 0, lastMouseY = 0;
+
+function getScreenRay(clientX, clientY) {
+  const rect = canvas.getBoundingClientRect();
+  const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
+  const ndcY = 1 - ((clientY - rect.top) / rect.height) * 2;
+
+  const aspect = rect.width / Math.max(1, rect.height);
+  const fovy = 62 * Math.PI / 180;
+  const tanHalf = Math.tan(fovy / 2);
+
+  // カメラ空間のレイ方向
+  const vx = ndcX * aspect * tanHalf;
+  const vy = ndcY * tanHalf;
+  const vz = -1.0;
+
+  // カメラ回転行列（Yaw -> Pitch）でワールド空間へ変換
+  const camMat = Mat4.create();
+  Mat4.fromTRS(camMat, [0, EYE_HEIGHT, 0.35], [camPitch, camYaw, 0], [1, 1, 1]);
+
+  let wx = camMat[0] * vx + camMat[4] * vy + camMat[8] * vz;
+  let wy = camMat[1] * vx + camMat[5] * vy + camMat[9] * vz;
+  let wz = camMat[2] * vx + camMat[6] * vy + camMat[10] * vz;
+  const len = Math.hypot(wx, wy, wz) || 1;
+  wx /= len; wy /= len; wz /= len;
+
+  return {
+    origin: [camMat[12], camMat[13], camMat[14]],
+    dir: [wx, wy, wz]
+  };
+}
+
+canvas.addEventListener('pointerdown', e => {
+  ensureAudioContext();
+  isDragging = true;
+  dragMoved = false;
+  lastMouseX = e.clientX;
+  lastMouseY = e.clientY;
+});
+
+window.addEventListener('pointermove', e => {
+  if (xrSession) return;
+  if (isDragging) {
+    const dx = e.clientX - lastMouseX;
+    const dy = e.clientY - lastMouseY;
+    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) dragMoved = true;
+    camYaw += dx * 0.0042;
+    camPitch = Math.max(-1.1, Math.min(1.1, camPitch + dy * 0.0042));
+    lastMouseX = e.clientX;
+    lastMouseY = e.clientY;
+  }
+
+  const ray = getScreenRay(e.clientX, e.clientY);
+  const hit = castRayScene(ray.origin, ray.dir);
+  const newHover = hit && hit.hitBtn ? hit.hitBtn.id : null;
+  if (newHover !== state.hoveredBtnId) {
+    state.hoveredBtnId = newHover;
+    canvas.style.cursor = newHover ? 'pointer' : 'grab';
+    updateAll3DTextures();
+  }
+});
+
+window.addEventListener('pointerup', e => {
+  if (!isDragging) return;
+  isDragging = false;
+  if (xrSession) return;
+  if (!dragMoved) {
+    const ray = getScreenRay(e.clientX, e.clientY);
+    const hit = castRayScene(ray.origin, ray.dir);
+    if (hit && hit.hitBtn && hit.hitBtn.action) {
+      hit.hitBtn.action();
+    }
+  }
+});
+
+/* ============================================================================
+ * 9. Meta Quest 3 ネイティブ WebXR セッション管理＆Touchコントローラー入力
+ * ========================================================================== */
+let xrSession = null;
+let xrRefSpace = null;
+const controllerLasers = []; // 毎フレーム描画するコントローラーレーザー情報
+
+async function enterVR() {
+  ensureAudioContext();
+  if (!navigator.xr) {
+    showToast('このブラウザはWebXRに未対応です（Meta Quest 3ブラウザで開いてください）');
+    return;
+  }
+  try {
+    const supported = await navigator.xr.isSessionSupported('immersive-vr');
+    if (!supported) {
+      showToast('VRヘッドセットが検出されませんでした（PC/スマホではこのまま3D画面で遊べます）');
+      return;
+    }
+    const session = await navigator.xr.requestSession('immersive-vr', {
+      optionalFeatures: ['local-floor', 'bounded-floor']
+    });
+    xrSession = session;
+
+    await gl.makeXRCompatible();
+    const xrLayer = new XRWebGLLayer(session, gl);
+    session.updateRenderState({ baseLayer: xrLayer });
+
+    try {
+      xrRefSpace = await session.requestReferenceSpace('local-floor');
+    } catch (_) {
+      xrRefSpace = await session.requestReferenceSpace('local');
+    }
+
+    // Meta Quest 3 Touch コントローラーのトリガー（selectstart）イベント
+    session.addEventListener('selectstart', ev => {
+      ensureAudioContext();
+      if (!ev.frame || !xrRefSpace) return;
+      const pose = ev.frame.getPose(ev.inputSource.targetRaySpace, xrRefSpace);
+      if (!pose) return;
+      const m = pose.transform.matrix;
+      const origin = [m[12], m[13], m[14]];
+      const dir = [-m[8], -m[9], -m[10]];
+      const hit = castRayScene(origin, dir);
+      if (hit && hit.hitBtn && hit.hitBtn.action) {
+        hit.hitBtn.action();
+      }
+    });
+
+    session.addEventListener('end', () => {
+      xrSession = null;
+      xrRefSpace = null;
+      document.getElementById('xr-status').textContent = 'VR終了（通常3D表示）';
+      requestAnimationFrame(renderNonVRFrame);
+    });
+
+    document.getElementById('xr-status').textContent = '🥽 Meta Quest 3 VR没入中！';
+    session.requestAnimationFrame(renderXRFrame);
+  } catch (err) {
+    showToast('VR起動エラー: ' + (err && err.message ? err.message : '権限を確認してください'));
+  }
+}
+
+/* ============================================================================
+ * 10. 3Dシーン描画関数（部屋・夜景・キャラクター・空間UI・レーザーポインター）
+ * ========================================================================== */
+const particles = Array.from({ length: 28 }, (_, i) => ({
+  x: (Math.random() - 0.5) * 4.2,
+  y: 0.4 + Math.random() * 2.2,
+  z: -0.4 - Math.random() * 2.6,
+  speed: 0.15 + Math.random() * 0.25,
+  phase: i * 0.7
+}));
+
+const modelMat = Mat4.create();
+
+function drawQuad(projMat, viewMat, pos, rot, scale, tex, color = [1, 1, 1, 1], useTex = 1.0) {
+  Mat4.fromTRS(modelMat, pos, rot, scale);
+  gl.uniformMatrix4fv(locProj, false, projMat);
+  gl.uniformMatrix4fv(locView, false, viewMat);
+  gl.uniformMatrix4fv(locModel, false, modelMat);
+  gl.uniform4fv(locColor, color);
+  gl.uniform1f(locUseTex, useTex);
+
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, tex || whiteTex);
+  gl.uniform1i(locTex, 0);
+
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+}
+
+function renderScene3D(projMat, viewMat, timeSec) {
+  // 1. 深夜のモダンワンルーム（壁・天井・床）
+  // 正面壁
+  drawQuad(projMat, viewMat, [0, 1.5, -3.2], [0, 0, 0], [6.4, 3.4, 1], null, [0.14, 0.08, 0.12, 1], 0.0);
+  // 背面壁（360度振り返ったとき用）
+  drawQuad(projMat, viewMat, [0, 1.5, 2.6], [0, Math.PI, 0], [6.4, 3.4, 1], null, [0.09, 0.05, 0.08, 1], 0.0);
+  // 左壁
+  drawQuad(projMat, viewMat, [-3.2, 1.5, -0.3], [0, Math.PI / 2, 0], [5.8, 3.4, 1], null, [0.11, 0.06, 0.09, 1], 0.0);
+  // 右壁
+  drawQuad(projMat, viewMat, [3.2, 1.5, -0.3], [0, -Math.PI / 2, 0], [5.8, 3.4, 1], null, [0.11, 0.06, 0.09, 1], 0.0);
+  // 天井
+  drawQuad(projMat, viewMat, [0, 3.1, -0.3], [Math.PI / 2, 0, 0], [6.4, 5.8, 1], null, [0.06, 0.04, 0.06, 1], 0.0);
+  // 床（フローリングテクスチャ）
+  drawQuad(projMat, viewMat, [0, 0.0, -0.3], [-Math.PI / 2, 0, 0], [6.4, 5.8, 1], floorTexObj.tex, [1, 1, 1, 1], 1.0);
+
+  // 2. 夜景の窓＆月光アクセント
+  drawQuad(projMat, viewMat, [-1.55, 1.85, -3.16], [0, 0, 0], [1.45, 1.45, 1], windowTexObj.tex, [1, 1, 1, 1], 1.0);
+  // 窓枠の淡いワイン光
+  drawQuad(projMat, viewMat, [-1.55, 1.85, -3.17], [0, 0, 0], [1.56, 1.56, 1], null, [0.75, 0.25, 0.38, 0.45], 0.0);
+
+  // 3. ペンダント間接照明＆ローテーブル＋光るスマホ
+  drawQuad(projMat, viewMat, [0, 2.75, -1.9], [0, 0, 0], [0.02, 0.7, 1], null, [0.3, 0.18, 0.22, 1], 0.0);
+  drawQuad(projMat, viewMat, [0, 2.38, -1.9], [0, 0, 0], [0.42, 0.16, 1], null, [0.68, 0.22, 0.34, 1], 0.0);
+  // テーブル天板
+  drawQuad(projMat, viewMat, [0.75, 0.46, -1.85], [-Math.PI / 2, 0, 0], [0.95, 0.65, 1], null, [0.16, 0.09, 0.13, 1], 0.0);
+  // テーブル上のスマホ（通知時にローズピンクに発光）
+  const pulse = state.phoneAlert ? (0.65 + 0.35 * Math.sin(timeSec * 8.0)) : 0.25;
+  const phoneCol = state.phoneAlert ? [1.0, 0.38 * pulse + 0.3, 0.56 * pulse + 0.3, 1.0] : [0.35, 0.55, 0.85, 0.85];
+  drawQuad(projMat, viewMat, [0.68, 0.47, -1.78], [-Math.PI / 2, 0.25, 0], [0.14, 0.26, 1], null, phoneCol, 0.0);
+
+  // 4. キャラクター（蓮）3Dパネル（呼吸モーション付き）
+  const breatheY = Math.sin(timeSec * 1.8) * 0.012;
+  drawQuad(
+    projMat, viewMat,
+    [0.0, 1.24 + breatheY, -2.15],
+    [0, 0, 0],
+    [1.38, 2.07 + breatheY * 1.5, 1],
+    charTexObj.tex,
+    [1, 1, 1, 1],
+    1.0
+  );
+
+  // 5. 浮遊する光の粒子
+  for (let i = 0; i < particles.length; i++) {
+    const p = particles[i];
+    const py = ((p.y + timeSec * p.speed) % 2.4) + 0.2;
+    const px = p.x + Math.sin(timeSec * 0.9 + p.phase) * 0.14;
+    drawQuad(projMat, viewMat, [px, py, p.z], [0, 0, 0], [0.022, 0.022, 1], null, [1.0, 0.78, 0.85, 0.55], 0.0);
+  }
+
+  // 6. 空間内フローティングUIパネル（メイン＆サイドコントロール）
+  drawQuad(projMat, viewMat, PANEL_MAIN.pos, PANEL_MAIN.rot, PANEL_MAIN.scale, mainPanelTex.tex, [1, 1, 1, 1], 1.0);
+  drawQuad(projMat, viewMat, PANEL_SIDE.pos, PANEL_SIDE.rot, PANEL_SIDE.scale, sidePanelTex.tex, [1, 1, 1, 1], 1.0);
+
+  // 7. Meta Quest 3 Touch コントローラーのレーザーポインター＆ヒットマーカー描画
+  for (let i = 0; i < controllerLasers.length; i++) {
+    const lz = controllerLasers[i];
+    // レーザー光線（細いクワッド）
+    drawQuad(projMat, viewMat, lz.midPos, lz.rot, [0.008, 0.008, lz.length], null, [1.0, 0.48, 0.66, 0.92], 0.0);
+    // ヒットポイントの輝き
+    if (lz.hitPoint) {
+      drawQuad(projMat, viewMat, lz.hitPoint, [0, 0, 0], [0.036, 0.036, 1], null, [1.0, 0.88, 0.92, 1.0], 0.0);
+    }
+  }
+}
+
+/* ============================================================================
+ * 11. メインレンダリングループ（非VR & Meta Quest 3 WebXR 両眼ステレオ）
+ * ========================================================================== */
+function resizeCanvasIfNeeded() {
+  if (xrSession) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.floor(window.innerWidth * dpr);
+  const h = Math.floor(window.innerHeight * dpr);
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+  }
+}
+
+function renderNonVRFrame(nowMs) {
+  if (xrSession) return;
+  resizeCanvasIfNeeded();
+
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.clearColor(0.03, 0.02, 0.03, 1.0);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.enable(gl.DEPTH_TEST);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+  const proj = Mat4.create();
+  Mat4.perspective(proj, 62 * Math.PI / 180, canvas.width / Math.max(1, canvas.height), 0.05, 30.0);
+
+  const camWorld = Mat4.create();
+  Mat4.fromTRS(camWorld, [0, EYE_HEIGHT, 0.35], [camPitch, camYaw, 0], [1, 1, 1]);
+  const view = Mat4.invert(Mat4.create(), camWorld);
+
+  controllerLasers.length = 0;
+  renderScene3D(proj, view, nowMs * 0.001);
+
+  requestAnimationFrame(renderNonVRFrame);
+}
+
+function renderXRFrame(nowMs, frame) {
+  const session = frame.session;
+  session.requestAnimationFrame(renderXRFrame);
+
+  const pose = frame.getViewerPose(xrRefSpace);
+  if (!pose) return;
+
+  // 左右 Touch コントローラーの姿勢取得＆パネルへのレイキャスト判定
+  controllerLasers.length = 0;
+  let xrHoveredBtn = null;
+
+  for (const source of session.inputSources) {
+    if (!source.targetRaySpace) continue;
+    const rayPose = frame.getPose(source.targetRaySpace, xrRefSpace);
+    if (!rayPose) continue;
+
+    const m = rayPose.transform.matrix;
+    const origin = [m[12], m[13], m[14]];
+    const dir = [-m[8], -m[9], -m[10]];
+
+    const hit = castRayScene(origin, dir);
+    const length = hit ? hit.dist : 2.5;
+    if (hit && hit.hitBtn) {
+      xrHoveredBtn = hit.hitBtn.id;
+    }
+
+    // コントローラーから伸びるレーザーの中点と向きを計算
+    const yaw = Math.atan2(-dir[0], -dir[2]);
+    const pitch = Math.asin(Math.max(-1, Math.min(1, dir[1])));
+    controllerLasers.push({
+      midPos: [
+        origin[0] + dir[0] * (length * 0.5),
+        origin[1] + dir[1] * (length * 0.5),
+        origin[2] + dir[2] * (length * 0.5)
+      ],
+      rot: [pitch, yaw, 0],
+      length,
+      hitPoint: hit ? hit.hitWorld : null
+    });
+  }
+
+  if (xrHoveredBtn !== state.hoveredBtnId) {
+    state.hoveredBtnId = xrHoveredBtn;
+    updateAll3DTextures();
+  }
+
+  const layer = session.renderState.baseLayer;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer);
+  gl.clearColor(0.03, 0.02, 0.03, 1.0);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.enable(gl.DEPTH_TEST);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+  // Meta Quest 3 両眼ステレオレンダリング（左目・右目それぞれのビューポートと射影行列）
+  for (const view of pose.views) {
+    const vp = layer.getViewport(view);
+    gl.viewport(vp.x, vp.y, vp.width, vp.height);
+    renderScene3D(view.projectionMatrix, view.transform.inverse.matrix, nowMs * 0.001);
+  }
+}
+
+requestAnimationFrame(renderNonVRFrame);
+</script>
+</body>
+</html>
