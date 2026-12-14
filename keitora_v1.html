@@ -1,0 +1,2486 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>軽トラ大砲 VS 巨大怪獣 - WebXR 2Pマルチプレイ</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.2/peerjs.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@500;700;900&family=Orbitron:wght@700;900&display=swap');
+
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #60c5ff;
+            font-family: 'Noto Sans JP', sans-serif;
+            color: #ffffff;
+        }
+        #game-canvas {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            display: block;
+            z-index: 1;
+        }
+        .font-tech {
+            font-family: 'Orbitron', sans-serif;
+        }
+        .hud-panel {
+            background: rgba(15, 23, 42, 0.78);
+            backdrop-filter: blur(8px);
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+        }
+        .btn-action {
+            transition: transform 0.12s ease, background-color 0.15s ease;
+            touch-action: manipulation;
+        }
+        .btn-action:active {
+            transform: scale(0.95);
+        }
+        #damage-overlay {
+            pointer-events: none;
+            background: radial-gradient(circle, transparent 48%, rgba(239, 68, 68, 0.78) 100%);
+            opacity: 0;
+            transition: opacity 0.15s ease-out;
+        }
+        #crosshair {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            width: 52px;
+            height: 52px;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            z-index: 12;
+            display: none;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 3D WebGL / WebXR Canvas -->
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Damage Flash Overlay -->
+    <div id="damage-overlay" class="fixed inset-0 z-10"></div>
+
+    <!-- Gunner Crosshair -->
+    <div id="crosshair">
+        <svg viewBox="0 0 64 64" class="w-full h-full opacity-90">
+            <circle cx="32" cy="32" r="24" fill="none" stroke="#facc15" stroke-width="2.5" stroke-dasharray="6 4"/>
+            <circle cx="32" cy="32" r="3.5" fill="#ef4444"/>
+            <line x1="32" y1="2" x2="32" y2="14" stroke="#facc15" stroke-width="2.5"/>
+            <line x1="32" y1="50" x2="32" y2="62" stroke="#facc15" stroke-width="2.5"/>
+            <line x1="2" y1="32" x2="14" y2="32" stroke="#facc15" stroke-width="2.5"/>
+            <line x1="50" y1="32" x2="62" y2="32" stroke="#facc15" stroke-width="2.5"/>
+        </svg>
+    </div>
+
+    <!-- In-Game HUD -->
+    <div id="hud-container" class="fixed inset-0 z-20 pointer-events-none hidden flex flex-col justify-between p-3 sm:p-5">
+        <!-- Top Status -->
+        <div class="w-full max-w-4xl mx-auto flex flex-col gap-2">
+            <!-- Monster HP -->
+            <div class="hud-panel rounded-2xl p-2.5 sm:p-3">
+                <div class="flex justify-between items-center mb-1">
+                    <div class="flex items-center gap-2">
+                        <span class="bg-rose-500 text-white text-xs font-black px-2 py-0.5 rounded-full">BOSS</span>
+                        <span class="font-black text-sm sm:text-base text-amber-100">巨大怪獣「ガイラドン」</span>
+                        <span id="monster-state-badge" class="text-xs font-bold px-2 py-0.5 rounded-full bg-rose-500/30 text-rose-200 border border-rose-400/50">追跡中</span>
+                    </div>
+                    <span id="monster-hp-text" class="font-tech text-sm sm:text-base font-bold text-amber-300">1000 / 1000</span>
+                </div>
+                <div class="w-full h-3.5 bg-slate-900/90 rounded-full overflow-hidden border border-slate-700">
+                    <div id="monster-hp-bar" class="h-full bg-gradient-to-r from-rose-600 via-amber-500 to-yellow-300 transition-all duration-150" style="width: 100%;"></div>
+                </div>
+            </div>
+
+            <!-- Sub Bar -->
+            <div class="flex flex-wrap justify-between items-center gap-2 pointer-events-auto">
+                <div class="flex items-center gap-2">
+                    <div class="hud-panel rounded-xl px-3 py-1.5 flex items-center gap-2">
+                        <span class="text-xs text-slate-300">TIME</span>
+                        <span id="game-timer" class="font-tech font-bold text-amber-300 text-sm sm:text-base">00:00.0</span>
+                    </div>
+                    <div id="role-indicator" class="hud-panel rounded-xl px-3 py-1.5 flex items-center gap-2 border-l-4 border-sky-400">
+                        <span id="role-label" class="text-xs font-bold text-sky-300">🚚 中央運転席（ドライバー）</span>
+                    </div>
+                    <div id="net-badge" class="hud-panel rounded-xl px-2.5 py-1.5 text-xs font-bold text-emerald-300 hidden">
+                        🟢 P2P接続中
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-2">
+                    <button id="btn-switch-role" class="btn-action bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs sm:text-sm px-3 py-2 rounded-xl shadow-lg border border-indigo-400/50">
+                        🔄 座席切替 [Cキー]
+                    </button>
+                    <button id="btn-mute" class="btn-action hud-panel hover:bg-slate-800 text-white text-xs sm:text-sm px-3 py-2 rounded-xl">
+                        🔊 BGM/SE
+                    </button>
+                    <button id="btn-vr-ingame" class="btn-action bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs sm:text-sm px-3.5 py-2 rounded-xl shadow-lg border border-emerald-300">
+                        🥽 VRゴーグルに入る (WebXR)
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Bottom Gauges & Touch/Mouse Controls -->
+        <div class="w-full max-w-5xl mx-auto flex flex-col gap-2">
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <!-- Truck HP -->
+                <div class="hud-panel rounded-xl p-2.5">
+                    <div class="flex justify-between text-xs mb-1">
+                        <span class="text-slate-200 font-bold">軽トラ耐久</span>
+                        <span id="truck-hp-text" class="font-tech font-bold text-emerald-400">100%</span>
+                    </div>
+                    <div class="w-full h-2.5 bg-slate-900 rounded-full overflow-hidden">
+                        <div id="truck-hp-bar" class="h-full bg-gradient-to-r from-emerald-500 to-lime-300 transition-all duration-150" style="width: 100%;"></div>
+                    </div>
+                </div>
+
+                <!-- Speed -->
+                <div class="hud-panel rounded-xl p-2.5 flex items-center justify-between">
+                    <div>
+                        <div class="text-xs text-slate-300 font-bold">SPEED</div>
+                        <div class="font-tech text-lg sm:text-xl font-black text-white">
+                            <span id="speed-val">0</span> <span class="text-xs font-normal text-slate-300">km/h</span>
+                        </div>
+                    </div>
+                    <div id="gear-badge" class="font-tech font-black text-sm px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-600 text-sky-400">
+                        D
+                    </div>
+                </div>
+
+                <!-- Horn -->
+                <div class="hud-panel rounded-xl p-2.5">
+                    <div class="flex justify-between text-xs mb-1">
+                        <span class="text-amber-300 font-bold">📣 クラクション</span>
+                        <span id="horn-status-text" class="font-bold text-amber-300">OK!</span>
+                    </div>
+                    <div class="w-full h-2.5 bg-slate-900 rounded-full overflow-hidden">
+                        <div id="horn-cooldown-bar" class="h-full bg-gradient-to-r from-amber-500 to-yellow-300 transition-all duration-75" style="width: 100%;"></div>
+                    </div>
+                </div>
+
+                <!-- Cannon -->
+                <div class="hud-panel rounded-xl p-2.5">
+                    <div class="flex justify-between text-xs mb-1">
+                        <span class="text-rose-300 font-bold">💣 大砲装填</span>
+                        <span id="cannon-status-text" class="font-bold text-emerald-400">装填完了！</span>
+                    </div>
+                    <div class="w-full h-2.5 bg-slate-900 rounded-full overflow-hidden">
+                        <div id="cannon-reload-bar" class="h-full bg-gradient-to-r from-rose-500 to-amber-300 transition-all duration-75" style="width: 100%;"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Interactive On-Screen Controls -->
+            <div class="flex justify-between items-end gap-2 pointer-events-auto pt-1">
+                <div class="flex items-center gap-2">
+                    <button id="touch-left" class="btn-action hud-panel w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex items-center justify-center text-2xl font-black active:bg-sky-600/50">◀</button>
+                    <button id="touch-right" class="btn-action hud-panel w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex items-center justify-center text-2xl font-black active:bg-sky-600/50">▶</button>
+                    <button id="btn-horn" class="btn-action bg-amber-400 hover:bg-amber-300 text-slate-950 font-black h-14 sm:h-16 px-4 sm:px-5 rounded-2xl shadow-lg flex flex-col items-center justify-center border-2 border-yellow-100">
+                        <span class="text-base sm:text-lg leading-none">📣 プップー!</span>
+                        <span class="text-[10px] font-bold mt-1">[H / Space]</span>
+                    </button>
+                </div>
+
+                <div class="flex items-center gap-2">
+                    <button id="btn-fire" class="btn-action bg-rose-600 hover:bg-rose-500 text-white font-black h-14 sm:h-16 px-4 sm:px-6 rounded-2xl shadow-lg flex flex-col items-center justify-center border-2 border-rose-300">
+                        <span class="text-base sm:text-lg leading-none">🔥 大砲発射</span>
+                        <span class="text-[10px] font-bold mt-1">[Click / Enter]</span>
+                    </button>
+                    <div class="flex flex-col gap-1.5">
+                        <button id="touch-gas" class="btn-action hud-panel w-16 sm:w-20 h-9 rounded-xl font-bold text-xs bg-emerald-950/80 border border-emerald-400/60 text-emerald-300 active:bg-emerald-600 active:text-white">▲ アクセル</button>
+                        <button id="touch-brake" class="btn-action hud-panel w-16 sm:w-20 h-9 rounded-xl font-bold text-xs bg-rose-950/80 border border-rose-400/60 text-rose-300 active:bg-rose-600 active:text-white">▼ ブレーキ</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Title / Lobby Screen Overlay -->
+    <div id="title-screen" class="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-5 bg-slate-950/45 backdrop-blur-sm overflow-y-auto">
+        <div class="max-w-2xl w-full hud-panel rounded-3xl p-5 sm:p-7 border border-white/25 shadow-2xl text-center my-auto">
+            <div class="inline-block px-3 py-1 rounded-full bg-amber-400/25 border border-amber-300/60 text-amber-200 text-xs font-black tracking-widest mb-2">
+                WebXR 2P CO-OP VR ACTION
+            </div>
+            <h1 class="text-2xl sm:text-4xl font-black tracking-tight mb-1.5 bg-gradient-to-r from-yellow-200 via-white to-sky-200 bg-clip-text text-transparent">
+                軽トラ大砲 VS 巨大怪獣
+            </h1>
+            <p class="text-slate-200 text-xs sm:text-sm mb-4">
+                中央1人乗りコックピットの軽トラ＆荷台大砲で怪獣を迎え撃て！<br class="hidden sm:inline">
+                2台のMeta Questで通信協力、または1人で視点切替プレイが可能！
+            </p>
+
+            <!-- Immediate Solo / Preview Start Button -->
+            <div class="mb-4">
+                <button id="btn-start-solo" class="btn-action w-full bg-gradient-to-r from-amber-400 via-orange-500 to-rose-500 hover:from-amber-300 hover:to-rose-400 text-slate-950 font-black py-3.5 px-5 rounded-2xl shadow-xl text-base sm:text-lg border-2 border-yellow-200">
+                    🚀 テスト出撃（1人用 / PC・VRプレビュー）
+                </button>
+            </div>
+
+            <!-- 2-Player Meta Quest P2P Multiplayer Panel -->
+            <div class="bg-slate-900/80 rounded-2xl p-4 border border-slate-700/80 mb-4 text-left">
+                <div class="text-xs font-black text-sky-300 mb-2.5 flex items-center justify-between">
+                    <span>🥽 2台のMeta Questで協力マルチプレイ（WebRTC P2P）</span>
+                    <span id="p2p-status-text" class="text-slate-400 font-normal">待機中</span>
+                </div>
+
+                <!-- Step 1: Role Buttons -->
+                <div id="lobby-role-select" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button id="btn-host-room" class="btn-action bg-sky-600 hover:bg-sky-500 text-white font-black py-3 px-4 rounded-xl shadow-md text-sm flex flex-col items-center">
+                        <span>🚚 部屋を作る（1P: 運転手）</span>
+                        <span class="text-[11px] font-normal text-sky-100 mt-0.5">4桁の合言葉を発行します</span>
+                    </button>
+                    <button id="btn-join-room-open" class="btn-action bg-rose-600 hover:bg-rose-500 text-white font-black py-3 px-4 rounded-xl shadow-md text-sm flex flex-col items-center">
+                        <span>💣 部屋に入る（2P: 大砲役）</span>
+                        <span class="text-[11px] font-normal text-rose-100 mt-0.5">合言葉を入力して荷台へ参加</span>
+                    </button>
+                </div>
+
+                <!-- Host Waiting View -->
+                <div id="lobby-host-panel" class="hidden text-center pt-1">
+                    <div class="text-xs text-slate-300 mb-1">2P（大砲役）のMeta Questでこの4桁を入力してください</div>
+                    <div id="host-room-code" class="font-tech text-4xl font-black tracking-widest text-amber-300 bg-slate-950 py-2.5 px-6 rounded-xl inline-block border border-amber-400/50 mb-3">
+                        ----
+                    </div>
+                    <div class="flex gap-2 justify-center">
+                        <button id="btn-host-enter-vr" class="btn-action bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black py-2.5 px-5 rounded-xl text-sm">
+                            🥽 先に運転席へ入って待つ
+                        </button>
+                        <button id="btn-lobby-back-1" class="btn-action bg-slate-700 hover:bg-slate-600 text-white font-bold py-2.5 px-4 rounded-xl text-xs">
+                            戻る
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Guest VR Keypad View -->
+                <div id="lobby-guest-panel" class="hidden text-center pt-1">
+                    <div class="text-xs text-slate-300 mb-1.5">ホストの4桁の部屋番号を入力</div>
+                    <div id="guest-code-display" class="font-tech text-3xl font-black tracking-widest text-amber-300 bg-slate-950 py-2 px-6 rounded-xl inline-block border border-slate-600 mb-2.5 min-w-[160px]">
+                        ____
+                    </div>
+                    <div class="grid grid-cols-5 gap-1.5 max-w-xs mx-auto mb-2.5" id="vr-keypad">
+                        <button class="keypad-btn btn-action bg-slate-800 hover:bg-slate-700 font-tech font-bold py-2.5 rounded-lg text-base" data-num="1">1</button>
+                        <button class="keypad-btn btn-action bg-slate-800 hover:bg-slate-700 font-tech font-bold py-2.5 rounded-lg text-base" data-num="2">2</button>
+                        <button class="keypad-btn btn-action bg-slate-800 hover:bg-slate-700 font-tech font-bold py-2.5 rounded-lg text-base" data-num="3">3</button>
+                        <button class="keypad-btn btn-action bg-slate-800 hover:bg-slate-700 font-tech font-bold py-2.5 rounded-lg text-base" data-num="4">4</button>
+                        <button class="keypad-btn btn-action bg-slate-800 hover:bg-slate-700 font-tech font-bold py-2.5 rounded-lg text-base" data-num="5">5</button>
+                        <button class="keypad-btn btn-action bg-slate-800 hover:bg-slate-700 font-tech font-bold py-2.5 rounded-lg text-base" data-num="6">6</button>
+                        <button class="keypad-btn btn-action bg-slate-800 hover:bg-slate-700 font-tech font-bold py-2.5 rounded-lg text-base" data-num="7">7</button>
+                        <button class="keypad-btn btn-action bg-slate-800 hover:bg-slate-700 font-tech font-bold py-2.5 rounded-lg text-base" data-num="8">8</button>
+                        <button class="keypad-btn btn-action bg-slate-800 hover:bg-slate-700 font-tech font-bold py-2.5 rounded-lg text-base" data-num="9">9</button>
+                        <button class="keypad-btn btn-action bg-slate-800 hover:bg-slate-700 font-tech font-bold py-2.5 rounded-lg text-base" data-num="0">0</button>
+                    </div>
+                    <div class="flex gap-2 justify-center">
+                        <button id="btn-guest-clear" class="btn-action bg-slate-700 hover:bg-slate-600 text-white font-bold py-2 px-3 rounded-xl text-xs">クリア</button>
+                        <button id="btn-guest-connect" class="btn-action bg-rose-500 hover:bg-rose-400 text-white font-black py-2 px-5 rounded-xl text-sm">💣 接続して荷台へ出撃！</button>
+                        <button id="btn-lobby-back-2" class="btn-action bg-slate-700 hover:bg-slate-600 text-white font-bold py-2 px-3 rounded-xl text-xs">戻る</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Controls Summary -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-left text-[11px] bg-slate-950/60 p-3 rounded-2xl border border-slate-800">
+                <div>
+                    <div class="font-black text-sky-400 mb-0.5">🚚 運転手（中央コックピット）</div>
+                    <div class="text-slate-300">・PC: <b>W/S</b> アクセル・ブレーキ / <b>A/D</b> ハンドル / <b>H</b> クラクション</div>
+                    <div class="text-slate-300">・VR: <b>右トリガー</b> アクセル / <b>左トリガー</b> ブレーキ / <b>A・Bボタンorハンドル中央タッチ</b> クラクション</div>
+                </div>
+                <div>
+                    <div class="font-black text-rose-400 mb-0.5">💣 大砲役（荷台ビッグキャノン）</div>
+                    <div class="text-slate-300">・PC: <b>マウス・矢印キー</b> 照準 / <b>クリック・Enter</b> 発射 / <b>C</b> 座席切替</div>
+                    <div class="text-slate-300">・VR: <b>スティックorグリップ操作</b> 照準 / <b>右トリガー・Aボタン</b> 発射</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Result Screen Overlay -->
+    <div id="result-screen" class="fixed inset-0 z-40 hidden flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-md">
+        <div class="max-w-md w-full hud-panel rounded-3xl p-7 border border-white/25 text-center shadow-2xl">
+            <div id="result-badge" class="inline-block px-3 py-1 rounded-full text-xs font-black tracking-widest mb-2 bg-emerald-500/20 text-emerald-300 border border-emerald-400/40">
+                MISSION COMPLETE
+            </div>
+            <h2 id="result-title" class="text-3xl font-black mb-2 text-white">巨大怪獣 討伐成功！</h2>
+            <p id="result-desc" class="text-slate-200 text-sm mb-5">軽トラと大砲の連携で見事怪獣を撃破した！</p>
+            <div class="bg-slate-900/90 rounded-2xl p-4 mb-5 border border-slate-800 flex justify-around">
+                <div>
+                    <div class="text-xs text-slate-400">討伐タイム</div>
+                    <div id="result-time" class="font-tech text-xl font-bold text-amber-300">01:12.4</div>
+                </div>
+                <div>
+                    <div class="text-xs text-slate-400">軽トラ残存耐久</div>
+                    <div id="result-hp" class="font-tech text-xl font-bold text-emerald-400">90%</div>
+                </div>
+            </div>
+            <button id="btn-retry" class="btn-action w-full bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-slate-950 font-black py-3.5 px-6 rounded-2xl text-lg shadow-lg">
+                🔄 もう一度出撃する
+            </button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * 1. PROCEDURAL POP BGM & REALISTIC SFX (WEB AUDIO API)
+         * ============================================================================
+         */
+        class SoundEngine {
+            constructor() {
+                this.ctx = null;
+                this.isMuted = false;
+                this.isPlayingBGM = false;
+                this.engineOsc1 = null;
+                this.engineOsc2 = null;
+                this.engineGain = null;
+                this.bgmInterval = null;
+                this.beatStep = 0;
+            }
+
+            init() {
+                try {
+                    if (!this.ctx) {
+                        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                        if (!AudioCtx) return;
+                        this.ctx = new AudioCtx();
+                        this.setupEngineSound();
+                    }
+                    if (this.ctx && this.ctx.state === 'suspended') {
+                        this.ctx.resume();
+                    }
+                } catch (e) {
+                    console.warn('Audio init skipped:', e);
+                }
+            }
+
+            toggleMute() {
+                this.isMuted = !this.isMuted;
+                if (this.ctx) {
+                    if (this.isMuted) this.ctx.suspend();
+                    else this.ctx.resume();
+                }
+                return this.isMuted;
+            }
+
+            setupEngineSound() {
+                if (!this.ctx) return;
+                this.engineOsc1 = this.ctx.createOscillator();
+                this.engineOsc2 = this.ctx.createOscillator();
+                const filter = this.ctx.createBiquadFilter();
+                this.engineGain = this.ctx.createGain();
+
+                this.engineOsc1.type = 'sawtooth';
+                this.engineOsc2.type = 'triangle';
+                this.engineOsc1.frequency.value = 46;
+                this.engineOsc2.frequency.value = 92;
+
+                filter.type = 'lowpass';
+                filter.frequency.value = 210;
+                this.engineGain.gain.value = 0.04;
+
+                this.engineOsc1.connect(filter);
+                this.engineOsc2.connect(filter);
+                filter.connect(this.engineGain);
+                this.engineGain.connect(this.ctx.destination);
+
+                this.engineOsc1.start();
+                this.engineOsc2.start();
+            }
+
+            updateEngine(speedRatio, isGas) {
+                if (!this.ctx || !this.engineOsc1 || this.isMuted) return;
+                const now = this.ctx.currentTime;
+                const freq = 42 + Math.abs(speedRatio) * 68 + (isGas ? 14 : 0);
+                this.engineOsc1.frequency.setTargetAtTime(freq, now, 0.08);
+                this.engineOsc2.frequency.setTargetAtTime(freq * 1.98, now, 0.08);
+                this.engineGain.gain.setTargetAtTime(0.04 + Math.abs(speedRatio) * 0.055, now, 0.1);
+            }
+
+            // 軽トラの陽気な二連クラクション「プップー！」
+            playHorn() {
+                this.init();
+                if (!this.ctx || this.isMuted) return;
+                const now = this.ctx.currentTime;
+                [440, 554.37].forEach((f) => {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    const filter = this.ctx.createBiquadFilter();
+
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(f, now);
+                    osc.frequency.linearRampToValueAtTime(f * 0.98, now + 0.34);
+
+                    filter.type = 'bandpass';
+                    filter.frequency.value = 1150;
+                    filter.Q.value = 2.0;
+
+                    gain.gain.setValueAtTime(0.001, now);
+                    gain.gain.linearRampToValueAtTime(0.18, now + 0.02);
+                    gain.gain.setValueAtTime(0.16, now + 0.26);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+
+                    osc.connect(filter);
+                    filter.connect(gain);
+                    gain.connect(this.ctx.destination);
+
+                    osc.start(now);
+                    osc.stop(now + 0.38);
+                });
+            }
+
+            playCannonFire() {
+                this.init();
+                if (!this.ctx || this.isMuted) return;
+                const now = this.ctx.currentTime;
+
+                const sub = this.ctx.createOscillator();
+                const subGain = this.ctx.createGain();
+                sub.type = 'sine';
+                sub.frequency.setValueAtTime(150, now);
+                sub.frequency.exponentialRampToValueAtTime(26, now + 0.55);
+                subGain.gain.setValueAtTime(0.6, now);
+                subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
+                sub.connect(subGain);
+                subGain.connect(this.ctx.destination);
+                sub.start(now);
+                sub.stop(now + 0.65);
+
+                const bufSize = Math.floor(this.ctx.sampleRate * 0.75);
+                const buf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
+                const data = buf.getChannelData(0);
+                for (let i = 0; i < bufSize; i++) {
+                    data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (this.ctx.sampleRate * 0.22));
+                }
+                const noise = this.ctx.createBufferSource();
+                noise.buffer = buf;
+
+                const filter = this.ctx.createBiquadFilter();
+                filter.type = 'lowpass';
+                filter.frequency.setValueAtTime(1900, now);
+                filter.frequency.exponentialRampToValueAtTime(160, now + 0.75);
+
+                const nGain = this.ctx.createGain();
+                nGain.gain.setValueAtTime(0.65, now);
+                nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.75);
+
+                noise.connect(filter);
+                filter.connect(nGain);
+                nGain.connect(this.ctx.destination);
+                noise.start(now);
+            }
+
+            playReload() {
+                if (!this.ctx || this.isMuted) return;
+                const now = this.ctx.currentTime;
+                [0, 0.13].forEach((offset, idx) => {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(idx === 0 ? 360 : 640, now + offset);
+                    osc.frequency.exponentialRampToValueAtTime(140, now + offset + 0.08);
+                    gain.gain.setValueAtTime(0.12, now + offset);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.09);
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(now + offset);
+                    osc.stop(now + offset + 0.1);
+                });
+            }
+
+            playMonsterRoar(isScared = false) {
+                if (!this.ctx || this.isMuted) return;
+                const now = this.ctx.currentTime;
+                const dur = isScared ? 0.6 : 1.1;
+
+                const osc1 = this.ctx.createOscillator();
+                const osc2 = this.ctx.createOscillator();
+                const filter = this.ctx.createBiquadFilter();
+                const gain = this.ctx.createGain();
+
+                osc1.type = 'sawtooth';
+                osc2.type = 'triangle';
+
+                if (isScared) {
+                    osc1.frequency.setValueAtTime(110, now);
+                    osc1.frequency.linearRampToValueAtTime(240, now + 0.14);
+                    osc1.frequency.exponentialRampToValueAtTime(75, now + dur);
+                    osc2.frequency.setValueAtTime(115, now);
+                    osc2.frequency.linearRampToValueAtTime(255, now + 0.14);
+                } else {
+                    osc1.frequency.setValueAtTime(82, now);
+                    osc1.frequency.linearRampToValueAtTime(56, now + dur * 0.6);
+                    osc1.frequency.exponentialRampToValueAtTime(38, now + dur);
+                    osc2.frequency.setValueAtTime(86, now);
+                    osc2.frequency.linearRampToValueAtTime(52, now + dur);
+                }
+
+                filter.type = 'lowpass';
+                filter.frequency.setValueAtTime(480, now);
+                filter.frequency.linearRampToValueAtTime(180, now + dur);
+
+                gain.gain.setValueAtTime(0.01, now);
+                gain.gain.linearRampToValueAtTime(0.28, now + 0.1);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+                osc1.connect(filter);
+                osc2.connect(filter);
+                filter.connect(gain);
+                gain.connect(this.ctx.destination);
+
+                osc1.start(now);
+                osc2.start(now);
+                osc1.stop(now + dur);
+                osc2.stop(now + dur);
+            }
+
+            playExplosion() {
+                if (!this.ctx || this.isMuted) return;
+                const now = this.ctx.currentTime;
+                const bufSize = Math.floor(this.ctx.sampleRate * 0.55);
+                const buf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
+                const data = buf.getChannelData(0);
+                for (let i = 0; i < bufSize; i++) {
+                    data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (this.ctx.sampleRate * 0.16));
+                }
+                const noise = this.ctx.createBufferSource();
+                noise.buffer = buf;
+
+                const filter = this.ctx.createBiquadFilter();
+                filter.type = 'lowpass';
+                filter.frequency.value = 680;
+
+                const gain = this.ctx.createGain();
+                gain.gain.setValueAtTime(0.5, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+
+                noise.connect(filter);
+                filter.connect(gain);
+                gain.connect(this.ctx.destination);
+                noise.start(now);
+            }
+
+            // 明るく軽快なポップ・アドベンチャーBGM
+            startBGM() {
+                this.init();
+                if (!this.ctx || this.isPlayingBGM) return;
+                this.isPlayingBGM = true;
+                this.beatStep = 0;
+
+                const bassNotes = [130.81, 164.81, 196.00, 164.81, 146.83, 174.61, 220.00, 196.00];
+                const leadNotes = [523.25, 0, 659.25, 587.33, 523.25, 392.00, 440.00, 493.88];
+
+                this.bgmInterval = setInterval(() => {
+                    if (this.isMuted || !this.isPlayingBGM || !this.ctx) return;
+                    const now = this.ctx.currentTime;
+                    const step = this.beatStep % 8;
+
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(bassNotes[step], now);
+
+                    const filter = this.ctx.createBiquadFilter();
+                    filter.type = 'lowpass';
+                    filter.frequency.setValueAtTime(520, now);
+
+                    gain.gain.setValueAtTime(0.09, now);
+                    gain.gain.exponentialRampToValueAtTime(0.005, now + 0.19);
+
+                    osc.connect(filter);
+                    filter.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(now);
+                    osc.stop(now + 0.21);
+
+                    if (leadNotes[step] > 0) {
+                        const lead = this.ctx.createOscillator();
+                        const lGain = this.ctx.createGain();
+                        lead.type = 'sine';
+                        lead.frequency.setValueAtTime(leadNotes[step], now);
+                        lGain.gain.setValueAtTime(0.06, now);
+                        lGain.gain.exponentialRampToValueAtTime(0.002, now + 0.19);
+                        lead.connect(lGain);
+                        lGain.connect(this.ctx.destination);
+                        lead.start(now);
+                        lead.stop(now + 0.21);
+                    }
+
+                    this.beatStep++;
+                }, 205);
+            }
+
+            stopBGM() {
+                this.isPlayingBGM = false;
+                if (this.bgmInterval) {
+                    clearInterval(this.bgmInterval);
+                    this.bgmInterval = null;
+                }
+            }
+        }
+
+        const sound = new SoundEngine();
+
+        /**
+         * ============================================================================
+         * 2. PROCEDURAL POP TEXTURES (GRASSLAND, CANNON STRIPES & MONSTER SKIN)
+         * ============================================================================
+         */
+        function createGroundTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 512;
+            canvas.height = 512;
+            const ctx = canvas.getContext('2d');
+
+            ctx.fillStyle = '#58b347';
+            ctx.fillRect(0, 0, 512, 512);
+
+            for (let i = 0; i < 6500; i++) {
+                const x = Math.random() * 512;
+                const y = Math.random() * 512;
+                const r = Math.random() * 4 + 2;
+                const shade = Math.random();
+                if (shade < 0.45) ctx.fillStyle = 'rgba(116, 207, 74, 0.55)';
+                else if (shade < 0.85) ctx.fillStyle = 'rgba(68, 156, 56, 0.45)';
+                else if (shade < 0.94) ctx.fillStyle = '#fef08a';
+                else ctx.fillStyle = '#fbcfe8';
+                ctx.beginPath();
+                ctx.arc(x, y, r, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            ctx.strokeStyle = 'rgba(245, 222, 179, 0.65)';
+            ctx.lineWidth = 22;
+            ctx.beginPath();
+            ctx.moveTo(128, 0); ctx.lineTo(128, 512);
+            ctx.moveTo(384, 0); ctx.lineTo(384, 512);
+            ctx.stroke();
+
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.wrapS = THREE.RepeatWrapping;
+            tex.wrapT = THREE.RepeatWrapping;
+            tex.repeat.set(60, 60);
+            return tex;
+        }
+
+        function createMonsterSkinTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 256;
+            canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+
+            ctx.fillStyle = '#6d28d9';
+            ctx.fillRect(0, 0, 256, 256);
+
+            for (let y = 0; y < 256; y += 20) {
+                for (let x = 0; x < 256; x += 20) {
+                    const offset = (y / 20) % 2 === 0 ? 0 : 10;
+                    ctx.fillStyle = Math.random() > 0.45 ? '#8b5cf6' : '#5b21b6';
+                    ctx.beginPath();
+                    ctx.arc(x + offset, y, 8, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.strokeStyle = '#4c1d95';
+                    ctx.lineWidth = 2;
+                    ctx.stroke();
+                }
+            }
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.wrapS = THREE.RepeatWrapping;
+            tex.wrapT = THREE.RepeatWrapping;
+            tex.repeat.set(4, 4);
+            return tex;
+        }
+
+        function createCannonBarrelTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 256;
+            canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+
+            ctx.fillStyle = '#2563eb';
+            ctx.fillRect(0, 0, 256, 256);
+
+            ctx.fillStyle = '#facc15';
+            ctx.fillRect(0, 28, 256, 36);
+            ctx.fillRect(0, 192, 256, 32);
+
+            ctx.fillStyle = '#ef4444';
+            for (let x = -64; x < 320; x += 48) {
+                ctx.beginPath();
+                ctx.moveTo(x, 28);
+                ctx.lineTo(x + 24, 28);
+                ctx.lineTo(x + 8, 64);
+                ctx.lineTo(x - 16, 64);
+                ctx.closePath();
+                ctx.fill();
+            }
+
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        /**
+         * ============================================================================
+         * 3. THREE.JS SCENE, POP COUNTRYSIDE, CENTRAL-SEAT KEI TRUCK & VR RIG
+         * ============================================================================
+         */
+        const canvas = document.getElementById('game-canvas');
+        const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.xr.enabled = true;
+        renderer.xr.setReferenceSpaceType('local');
+
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x60c5ff);
+        scene.fog = new THREE.FogExp2(0x87d7ff, 0.0032);
+
+        const desktopCamera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.1, 600);
+
+        // VR Rig (ヘッドセット＆両手コントローラー)
+        const vrRig = new THREE.Group();
+        const vrCamera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.08, 600);
+        vrRig.add(vrCamera);
+
+        // Lighting
+        const hemiLight = new THREE.HemisphereLight(0xffffff, 0x65a30d, 0.95);
+        scene.add(hemiLight);
+
+        const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.35);
+        dirLight.position.set(85, 145, 65);
+        dirLight.castShadow = true;
+        dirLight.shadow.mapSize.width = 2048;
+        dirLight.shadow.mapSize.height = 2048;
+        dirLight.shadow.camera.near = 10;
+        dirLight.shadow.camera.far = 360;
+        const shadowBound = 115;
+        dirLight.shadow.camera.left = -shadowBound;
+        dirLight.shadow.camera.right = shadowBound;
+        dirLight.shadow.camera.top = shadowBound;
+        dirLight.shadow.camera.bottom = -shadowBound;
+        scene.add(dirLight);
+
+        // Ground
+        const ground = new THREE.Mesh(
+            new THREE.PlaneGeometry(1300, 1300),
+            new THREE.MeshStandardMaterial({ map: createGroundTexture(), roughness: 0.85, metalness: 0.02 })
+        );
+        ground.rotation.x = -Math.PI / 2;
+        ground.receiveShadow = true;
+        scene.add(ground);
+
+        // Pop Environment
+        const envObjects = [];
+        function buildJapaneseCountryside() {
+            const hillColors = [0x4ade80, 0x22c55e, 0x86efac];
+            for (let i = 0; i < 30; i++) {
+                const angle = (i / 30) * Math.PI * 2;
+                const dist = 240 + Math.random() * 85;
+                const radius = 52 + Math.random() * 42;
+                const height = 65 + Math.random() * 75;
+                const hillMat = new THREE.MeshStandardMaterial({
+                    color: hillColors[i % hillColors.length],
+                    roughness: 0.85
+                });
+                const mtn = new THREE.Mesh(new THREE.ConeGeometry(radius, height, 12), hillMat);
+                mtn.position.set(Math.cos(angle) * dist, height / 2 - 2, Math.sin(angle) * dist);
+                scene.add(mtn);
+            }
+
+            // ふわふわの白い雲
+            const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 });
+            for (let c = 0; c < 22; c++) {
+                const cloud = new THREE.Group();
+                const angle = (c / 22) * Math.PI * 2;
+                const dist = 90 + Math.random() * 160;
+                for (let p = 0; p < 4; p++) {
+                    const puff = new THREE.Mesh(new THREE.SphereGeometry(5 + Math.random() * 4, 10, 10), cloudMat);
+                    puff.position.set((p - 1.5) * 4.5, Math.random() * 2, (Math.random() - 0.5) * 3);
+                    cloud.add(puff);
+                }
+                cloud.position.set(Math.cos(angle) * dist, 55 + Math.random() * 25, Math.sin(angle) * dist);
+                scene.add(cloud);
+            }
+
+            const trunkMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.85 });
+            const leafPalette = [0x22c55e, 0x16a34a, 0x84cc16, 0xfacc15];
+            const rockMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.75, flatShading: true });
+
+            for (let i = 0; i < 85; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const dist = 32 + Math.random() * 185;
+                const x = Math.cos(angle) * dist;
+                const z = Math.sin(angle) * dist;
+
+                if (Math.random() > 0.32) {
+                    const tree = new THREE.Group();
+                    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.4, 3.8, 8), trunkMat);
+                    trunk.position.y = 1.9;
+                    trunk.castShadow = true;
+                    tree.add(trunk);
+
+                    const leafMat = new THREE.MeshStandardMaterial({
+                        color: leafPalette[Math.floor(Math.random() * leafPalette.length)],
+                        roughness: 0.75
+                    });
+                    const crown1 = new THREE.Mesh(new THREE.SphereGeometry(2.3, 10, 10), leafMat);
+                    crown1.position.y = 4.8;
+                    crown1.castShadow = true;
+                    tree.add(crown1);
+
+                    const crown2 = new THREE.Mesh(new THREE.SphereGeometry(1.6, 10, 10), leafMat);
+                    crown2.position.set(0.7, 6.4, 0.3);
+                    crown2.castShadow = true;
+                    tree.add(crown2);
+
+                    tree.position.set(x, 0, z);
+                    scene.add(tree);
+                    envObjects.push({ x, z, r: 1.2 });
+                } else {
+                    const r = 1.4 + Math.random() * 2.1;
+                    const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 1), rockMat);
+                    rock.position.set(x, r * 0.6, z);
+                    rock.rotation.set(Math.random(), Math.random(), Math.random());
+                    rock.castShadow = true;
+                    rock.receiveShadow = true;
+                    scene.add(rock);
+                    envObjects.push({ x, z, r: r * 0.9 });
+                }
+            }
+        }
+        buildJapaneseCountryside();
+
+        /**
+         * ============================================================================
+         * 4. POP & STYLIZED KEI TRUCK (CENTRAL 1-SEAT COCKPIT) + TOY-LIKE CANNON
+         * ============================================================================
+         */
+        const truckRoot = new THREE.Group();
+        scene.add(truckRoot);
+
+        const truckBodyGroup = new THREE.Group();
+        truckBodyGroup.position.y = 0.44;
+        truckRoot.add(truckBodyGroup);
+
+        const sunnyYellowMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.28, metalness: 0.12 });
+        const creamWhiteMat = new THREE.MeshStandardMaterial({ color: 0xfffbeb, roughness: 0.3, metalness: 0.1 });
+        const popBlueMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.35, metalness: 0.15 });
+        const darkTrimMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55, metalness: 0.3 });
+        const glassMat = new THREE.MeshStandardMaterial({
+            color: 0xbae6fd,
+            roughness: 0.08,
+            metalness: 0.1,
+            transparent: true,
+            opacity: 0.24
+        });
+        const cockpitMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 });
+
+        // シャーシ
+        const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.2, 3.4), darkTrimMat);
+        chassis.position.set(0, 0.1, 0);
+        chassis.castShadow = true;
+        truckBodyGroup.add(chassis);
+
+        // キャビン（中央1人乗りコックピット仕様・助手席なし）
+        const cabinGroup = new THREE.Group();
+        cabinGroup.position.set(0, 0.2, 0.96);
+        truckBodyGroup.add(cabinGroup);
+
+        const cabLower = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.64, 1.28), sunnyYellowMat);
+        cabLower.position.set(0, 0.32, 0);
+        cabLower.castShadow = true;
+        cabinGroup.add(cabLower);
+
+        const frontStripe = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.14, 1.31), popBlueMat);
+        frontStripe.position.set(0, 0.44, 0);
+        cabinGroup.add(frontStripe);
+
+        const bumper = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 1.56, 12), creamWhiteMat);
+        bumper.rotation.z = Math.PI / 2;
+        bumper.position.set(0, 0.12, 0.66);
+        cabinGroup.add(bumper);
+
+        // 丸目ヘッドライト
+        const headLightMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+        const chromeRingMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, metalness: 0.8, roughness: 0.2 });
+        [-0.48, 0.48].forEach(lx => {
+            const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.08, 16), chromeRingMat);
+            ring.rotation.x = Math.PI / 2;
+            ring.position.set(lx, 0.36, 0.64);
+            cabinGroup.add(ring);
+
+            const hl = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.09, 16), headLightMat);
+            hl.rotation.x = Math.PI / 2;
+            hl.position.set(lx, 0.36, 0.645);
+            cabinGroup.add(hl);
+        });
+
+        // ピラー
+        const pillarGeo = new THREE.BoxGeometry(0.065, 0.72, 0.065);
+        [
+            [-0.71, 0.96, 0.56], [0.71, 0.96, 0.56],
+            [-0.71, 0.96, -0.58], [0.71, 0.96, -0.58]
+        ].forEach(pos => {
+            const p = new THREE.Mesh(pillarGeo, creamWhiteMat);
+            p.position.set(...pos);
+            cabinGroup.add(p);
+        });
+
+        // ツートンルーフ
+        const roof = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.1, 1.28), creamWhiteMat);
+        roof.position.set(0, 1.34, -0.02);
+        roof.castShadow = true;
+        cabinGroup.add(roof);
+
+        const roofVisor = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.07, 0.22), sunnyYellowMat);
+        roofVisor.position.set(0, 1.31, 0.65);
+        roofVisor.rotation.x = 0.25;
+        cabinGroup.add(roofVisor);
+
+        // フロントガラス & リア小窓
+        const windshield = new THREE.Mesh(new THREE.PlaneGeometry(1.34, 0.65), glassMat);
+        windshield.position.set(0, 0.96, 0.6);
+        windshield.rotation.x = -0.14;
+        cabinGroup.add(windshield);
+
+        const rearWindow = new THREE.Mesh(new THREE.PlaneGeometry(1.14, 0.48), glassMat);
+        rearWindow.position.set(0, 1.0, -0.61);
+        rearWindow.rotation.y = Math.PI;
+        cabinGroup.add(rearWindow);
+
+        // サイドミラー
+        [-0.86, 0.86].forEach(mx => {
+            const mirrorArm = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.035, 0.035), chromeRingMat);
+            mirrorArm.position.set(mx * 0.92, 0.8, 0.48);
+            cabinGroup.add(mirrorArm);
+
+            const mirrorHousing = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.07, 14), sunnyYellowMat);
+            mirrorHousing.rotation.x = Math.PI / 2;
+            mirrorHousing.position.set(mx, 0.84, 0.48);
+            cabinGroup.add(mirrorHousing);
+        });
+
+        // ダッシュボード（中央コックピットレイアウト X = 0）
+        const dashboard = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.24, 0.34), cockpitMat);
+        dashboard.position.set(0, 0.56, 0.42);
+        cabinGroup.add(dashboard);
+
+        // ダッシュボード中央の3Dクラクションチャージバー
+        const dashHornBg = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.045, 0.02), darkTrimMat);
+        dashHornBg.position.set(0, 0.71, 0.42);
+        dashHornBg.rotation.x = -0.4;
+        cabinGroup.add(dashHornBg);
+
+        const dashHornFill = new THREE.Mesh(
+            new THREE.BoxGeometry(0.34, 0.036, 0.025),
+            new THREE.MeshBasicMaterial({ color: 0xfacc15 })
+        );
+        dashHornFill.position.set(0, 0.71, 0.422);
+        dashHornFill.rotation.x = -0.4;
+        cabinGroup.add(dashHornFill);
+
+        // ステアリングホイール（中央配置 X = 0、助手席なし）
+        const steeringPivot = new THREE.Group();
+        steeringPivot.position.set(0, 0.69, 0.25);
+        steeringPivot.rotation.x = -0.55;
+        cabinGroup.add(steeringPivot);
+
+        const steeringRim = new THREE.Mesh(new THREE.TorusGeometry(0.185, 0.026, 10, 24), darkTrimMat);
+        steeringPivot.add(steeringRim);
+
+        const steeringSpoke = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.04, 0.022), chromeRingMat);
+        steeringPivot.add(steeringSpoke);
+
+        // 中央の赤いクラクションボタン（VRの手で直接タッチ可能）
+        const hornPadMesh = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.078, 0.078, 0.042, 16),
+            new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0x991b1b, roughness: 0.25 })
+        );
+        hornPadMesh.rotation.x = Math.PI / 2;
+        steeringPivot.add(hornPadMesh);
+
+        // 足元ペダル（中央シート正面）
+        const gasPedal = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.14, 0.02), popBlueMat);
+        gasPedal.position.set(0.11, 0.34, 0.48);
+        gasPedal.rotation.x = -0.35;
+        cabinGroup.add(gasPedal);
+
+        const brakePedal = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.12, 0.02), new THREE.MeshStandardMaterial({ color: 0xef4444 }));
+        brakePedal.position.set(-0.11, 0.35, 0.48);
+        brakePedal.rotation.x = -0.35;
+        cabinGroup.add(brakePedal);
+
+        // 中央のシングルバケットシート（X = 0、助手席なし）
+        const driverSeat = new THREE.Group();
+        driverSeat.position.set(0, 0.42, -0.18);
+        cabinGroup.add(driverSeat);
+
+        const seatCushion = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.16, 0.5), popBlueMat);
+        driverSeat.add(seatCushion);
+
+        const seatBack = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.56, 0.14), popBlueMat);
+        seatBack.position.set(0, 0.3, -0.2);
+        seatBack.rotation.x = -0.12;
+        driverSeat.add(seatBack);
+
+        const headrest = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, 0.12), sunnyYellowMat);
+        headrest.position.set(0, 0.64, -0.24);
+        driverSeat.add(headrest);
+
+        // 荷台
+        const bedGroup = new THREE.Group();
+        bedGroup.position.set(0, 0.22, -0.68);
+        truckBodyGroup.add(bedGroup);
+
+        const bedFloor = new THREE.Mesh(
+            new THREE.BoxGeometry(1.52, 0.1, 2.02),
+            new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.75, metalness: 0.2 })
+        );
+        bedFloor.receiveShadow = true;
+        bedFloor.castShadow = true;
+        bedGroup.add(bedFloor);
+
+        const sideGateGeo = new THREE.BoxGeometry(0.07, 0.38, 2.02);
+        const leftGate = new THREE.Mesh(sideGateGeo, sunnyYellowMat);
+        leftGate.position.set(-0.73, 0.23, 0);
+        leftGate.castShadow = true;
+        bedGroup.add(leftGate);
+
+        const rightGate = new THREE.Mesh(sideGateGeo, sunnyYellowMat);
+        rightGate.position.set(0.73, 0.23, 0);
+        rightGate.castShadow = true;
+        bedGroup.add(rightGate);
+
+        const rearGate = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.38, 0.07), sunnyYellowMat);
+        rearGate.position.set(0, 0.23, -0.98);
+        rearGate.castShadow = true;
+        bedGroup.add(rearGate);
+
+        // チャンキーなオフロードタイヤ＋ホワイトリボン＆赤いポップホイールリム
+        const wheels = [];
+        const wheelGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.26, 18);
+        wheelGeo.rotateZ(Math.PI / 2);
+        const tireMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
+        const whitewallGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.27, 16);
+        whitewallGeo.rotateZ(Math.PI / 2);
+        const rimGeo = new THREE.CylinderGeometry(0.16, 0.16, 0.28, 14);
+        rimGeo.rotateZ(Math.PI / 2);
+        const redRimMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.3, metalness: 0.3 });
+
+        [
+            [-0.72, 0.36, 1.05], [0.72, 0.36, 1.05],
+            [-0.72, 0.36, -1.05], [0.72, 0.36, -1.05]
+        ].forEach(pos => {
+            const wPivot = new THREE.Group();
+            wPivot.position.set(...pos);
+            const wMesh = new THREE.Mesh(wheelGeo, tireMat);
+            wMesh.castShadow = true;
+            wPivot.add(wMesh);
+
+            wPivot.add(new THREE.Mesh(whitewallGeo, creamWhiteMat));
+            wPivot.add(new THREE.Mesh(rimGeo, redRimMat));
+
+            truckRoot.add(wPivot);
+            wheels.push(wPivot);
+        });
+
+        // 荷台のポップ＆トイ風ビッグキャノン
+        const cannonBase = new THREE.Group();
+        cannonBase.position.set(0, 0.08, -0.15);
+        bedGroup.add(cannonBase);
+
+        const cannonBarrelMat = new THREE.MeshStandardMaterial({
+            map: createCannonBarrelTexture(),
+            roughness: 0.3,
+            metalness: 0.35
+        });
+        const goldBandMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.25, metalness: 0.75 });
+        const woodCarriageMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.6 });
+
+        const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.48, 0.24, 16), popBlueMat);
+        pedestal.position.y = 0.12;
+        pedestal.castShadow = true;
+        cannonBase.add(pedestal);
+
+        const cannonYawGroup = new THREE.Group();
+        cannonYawGroup.position.y = 0.34;
+        cannonBase.add(cannonYawGroup);
+
+        [-0.26, 0.26].forEach(cx => {
+            const cheek = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.38, 0.38), woodCarriageMat);
+            cheek.position.set(cx, 0.1, 0);
+            cannonYawGroup.add(cheek);
+
+            const sideWheel = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.06, 14), redRimMat);
+            sideWheel.rotation.z = Math.PI / 2;
+            sideWheel.position.set(cx + (cx > 0 ? 0.06 : -0.06), -0.02, -0.05);
+            cannonYawGroup.add(sideWheel);
+
+            const hubCap = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.07, 12), goldBandMat);
+            hubCap.rotation.z = Math.PI / 2;
+            hubCap.position.set(cx + (cx > 0 ? 0.06 : -0.06), -0.02, -0.05);
+            cannonYawGroup.add(hubCap);
+        });
+
+        const cannonPitchGroup = new THREE.Group();
+        cannonPitchGroup.position.y = 0.24;
+        cannonYawGroup.add(cannonPitchGroup);
+
+        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.21, 1.5, 20), cannonBarrelMat);
+        barrel.rotation.x = -Math.PI / 2;
+        barrel.position.z = -0.5;
+        barrel.castShadow = true;
+        cannonPitchGroup.add(barrel);
+
+        const breechSphere = new THREE.Mesh(new THREE.SphereGeometry(0.21, 16, 16), cannonBarrelMat);
+        breechSphere.position.z = 0.24;
+        cannonPitchGroup.add(breechSphere);
+
+        const fuseCord = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.18, 6), creamWhiteMat);
+        fuseCord.position.set(0, 0.22, 0.18);
+        fuseCord.rotation.x = -0.4;
+        cannonPitchGroup.add(fuseCord);
+
+        const fuseSpark = new THREE.Mesh(
+            new THREE.SphereGeometry(0.04, 8, 8),
+            new THREE.MeshBasicMaterial({ color: 0xfef08a })
+        );
+        fuseSpark.position.set(0, 0.3, 0.14);
+        cannonPitchGroup.add(fuseSpark);
+
+        const cannonGripBar = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.028, 0.028, 0.44, 10),
+            goldBandMat
+        );
+        cannonGripBar.rotation.z = Math.PI / 2;
+        cannonGripBar.position.set(0, 0.05, 0.34);
+        cannonPitchGroup.add(cannonGripBar);
+
+        const cannonReload3DBg = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.055, 0.03), darkTrimMat);
+        cannonReload3DBg.position.set(0, 0.18, 0.38);
+        cannonPitchGroup.add(cannonReload3DBg);
+
+        const cannonReload3DFill = new THREE.Mesh(
+            new THREE.BoxGeometry(0.28, 0.042, 0.035),
+            new THREE.MeshBasicMaterial({ color: 0x10b981 })
+        );
+        cannonReload3DFill.position.set(0, 0.18, 0.382);
+        cannonPitchGroup.add(cannonReload3DFill);
+
+        const muzzleRing = new THREE.Mesh(new THREE.TorusGeometry(0.155, 0.038, 10, 20), goldBandMat);
+        muzzleRing.position.z = -1.24;
+        cannonPitchGroup.add(muzzleRing);
+
+        const muzzlePoint = new THREE.Object3D();
+        muzzlePoint.position.set(0, 0, -1.3);
+        cannonPitchGroup.add(muzzlePoint);
+
+        // 弾道予測放物線
+        const trajectoryPoints = [];
+        for (let i = 0; i < 24; i++) trajectoryPoints.push(new THREE.Vector3());
+        const trajectoryGeo = new THREE.BufferGeometry().setFromPoints(trajectoryPoints);
+        const trajectoryMat = new THREE.LineBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.85 });
+        const trajectoryLine = new THREE.Line(trajectoryGeo, trajectoryMat);
+        scene.add(trajectoryLine);
+
+        /**
+         * ============================================================================
+         * 5. VR CONTROLLERS & REMOTE PLAYER AVATAR (HEADSET + GLOVES)
+         * ============================================================================
+         */
+        const vrControllers = [];
+        const handMeshes = [];
+        const gripPressed = [false, false];
+        const prevGripPos = [new THREE.Vector3(), new THREE.Vector3()];
+
+        for (let i = 0; i < 2; i++) {
+            const controller = renderer.xr.getController(i);
+            const handSphere = new THREE.Mesh(
+                new THREE.SphereGeometry(0.055, 12, 12),
+                new THREE.MeshStandardMaterial({ color: i === 0 ? 0x38bdf8 : 0xfacc15, roughness: 0.3 })
+            );
+            controller.add(handSphere);
+            handMeshes.push(handSphere);
+
+            controller.addEventListener('selectstart', () => {
+                if (state.role === 'gunner' || state.netMode === 'solo') {
+                    fireCannon();
+                }
+            });
+            controller.addEventListener('squeezestart', () => {
+                gripPressed[i] = true;
+                controller.getWorldPosition(prevGripPos[i]);
+            });
+            controller.addEventListener('squeezeend', () => {
+                gripPressed[i] = false;
+            });
+
+            vrRig.add(controller);
+            vrControllers.push(controller);
+        }
+
+        // 相手プレイヤーのVRアバター（ヘッドセット＋両手グローブ）
+        const remoteAvatarGroup = new THREE.Group();
+        remoteAvatarGroup.visible = false;
+        scene.add(remoteAvatarGroup);
+
+        const remoteHead = new THREE.Group();
+        const visorMesh = new THREE.Mesh(
+            new THREE.BoxGeometry(0.22, 0.12, 0.14),
+            new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.25 })
+        );
+        const visorLens = new THREE.Mesh(
+            new THREE.BoxGeometry(0.19, 0.08, 0.02),
+            new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+        );
+        visorLens.position.z = -0.072;
+        remoteHead.add(visorMesh);
+        remoteHead.add(visorLens);
+        remoteAvatarGroup.add(remoteHead);
+
+        const remoteLeftHand = new THREE.Mesh(
+            new THREE.SphereGeometry(0.06, 10, 10),
+            new THREE.MeshStandardMaterial({ color: 0x38bdf8 })
+        );
+        const remoteRightHand = new THREE.Mesh(
+            new THREE.SphereGeometry(0.06, 10, 10),
+            new THREE.MeshStandardMaterial({ color: 0xfacc15 })
+        );
+        remoteAvatarGroup.add(remoteLeftHand);
+        remoteAvatarGroup.add(remoteRightHand);
+
+        function positionVRRigForRole(role) {
+            if (vrRig.parent) vrRig.parent.remove(vrRig);
+            if (role === 'driver') {
+                // 中央シングルシート（X = 0）
+                cabinGroup.add(vrRig);
+                vrRig.position.set(0, 0.56, -0.08);
+                vrRig.rotation.set(0, Math.PI, 0);
+            } else {
+                // 荷台（大砲の後ろ）
+                bedGroup.add(vrRig);
+                vrRig.position.set(0, 0.25, 0.58);
+                vrRig.rotation.set(0, 0, 0);
+            }
+        }
+
+        /**
+         * ============================================================================
+         * 6. POP & EXPRESSIVE GIANT MONSTER ("GAIRADON")
+         * ============================================================================
+         */
+        const monsterGroup = new THREE.Group();
+        scene.add(monsterGroup);
+
+        const monsterMat = new THREE.MeshStandardMaterial({
+            map: createMonsterSkinTexture(),
+            color: 0x7c3aed,
+            roughness: 0.65,
+            metalness: 0.1
+        });
+        const bellyMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.7 });
+        const spineMat = new THREE.MeshStandardMaterial({ color: 0xf43f5e, emissive: 0x881337, roughness: 0.35 });
+
+        const mTorso = new THREE.Mesh(new THREE.CylinderGeometry(3.3, 4.7, 11.2, 14), monsterMat);
+        mTorso.position.y = 8.2;
+        mTorso.rotation.x = 0.2;
+        mTorso.castShadow = true;
+        monsterGroup.add(mTorso);
+
+        const mBelly = new THREE.Mesh(new THREE.SphereGeometry(3.6, 12, 12), bellyMat);
+        mBelly.scale.set(0.95, 1.35, 0.65);
+        mBelly.position.set(0, 7.6, 2.3);
+        monsterGroup.add(mBelly);
+
+        for (let i = 0; i < 6; i++) {
+            const spine = new THREE.Mesh(new THREE.ConeGeometry(1.15 - i * 0.1, 3.2 - i * 0.25, 6), spineMat);
+            spine.position.set(0, 12.2 - i * 1.4, -2.5 - i * 0.45);
+            spine.rotation.x = -0.6;
+            monsterGroup.add(spine);
+        }
+
+        const mHeadGroup = new THREE.Group();
+        mHeadGroup.position.set(0, 14.2, 2.2);
+        monsterGroup.add(mHeadGroup);
+
+        const mSkull = new THREE.Mesh(new THREE.BoxGeometry(3.5, 2.7, 4.4), monsterMat);
+        mSkull.castShadow = true;
+        mHeadGroup.add(mSkull);
+
+        const mJaw = new THREE.Mesh(new THREE.BoxGeometry(2.9, 1.1, 3.8), monsterMat);
+        mJaw.position.set(0, -1.3, 0.2);
+        mHeadGroup.add(mJaw);
+
+        const scleraMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+        const pupilMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+        [-1.35, 1.35].forEach(ex => {
+            const eyeWhite = new THREE.Mesh(new THREE.SphereGeometry(0.56, 10, 10), scleraMat);
+            eyeWhite.position.set(ex, 0.5, 1.65);
+            mHeadGroup.add(eyeWhite);
+
+            const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 8), pupilMat);
+            pupil.position.set(ex * 1.03, 0.5, 2.08);
+            mHeadGroup.add(pupil);
+        });
+
+        // ビビった時に飛び出す汗マーク
+        const sweatDrop = new THREE.Mesh(
+            new THREE.ConeGeometry(0.55, 1.6, 10),
+            new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+        );
+        sweatDrop.position.set(2.3, 1.4, 1.2);
+        sweatDrop.rotation.z = -0.3;
+        sweatDrop.visible = false;
+        mHeadGroup.add(sweatDrop);
+
+        [-1.1, 1.1].forEach(hx => {
+            const horn = new THREE.Mesh(new THREE.ConeGeometry(0.5, 2.9, 8), spineMat);
+            horn.position.set(hx, 1.85, -0.6);
+            horn.rotation.x = 0.45;
+            mHeadGroup.add(horn);
+        });
+
+        const mLeftArm = new THREE.Mesh(new THREE.BoxGeometry(1.6, 5.2, 1.8), monsterMat);
+        mLeftArm.position.set(-4.3, 9.8, 1.6);
+        mLeftArm.rotation.x = -0.6;
+        monsterGroup.add(mLeftArm);
+
+        const mRightArm = new THREE.Mesh(new THREE.BoxGeometry(1.6, 5.2, 1.8), monsterMat);
+        mRightArm.position.set(4.3, 9.8, 1.6);
+        mRightArm.rotation.x = -0.6;
+        monsterGroup.add(mRightArm);
+
+        const mLeftLeg = new THREE.Mesh(new THREE.CylinderGeometry(1.7, 2.1, 5.5, 8), monsterMat);
+        mLeftLeg.position.set(-2.5, 2.75, 0);
+        mLeftLeg.castShadow = true;
+        monsterGroup.add(mLeftLeg);
+
+        const mRightLeg = new THREE.Mesh(new THREE.CylinderGeometry(1.7, 2.1, 5.5, 8), monsterMat);
+        mRightLeg.position.set(2.5, 2.75, 0);
+        mRightLeg.castShadow = true;
+        monsterGroup.add(mRightLeg);
+
+        const mTail = new THREE.Mesh(new THREE.ConeGeometry(2.6, 13, 8), monsterMat);
+        mTail.position.set(0, 3.2, -7.2);
+        mTail.rotation.x = -Math.PI / 2.3;
+        mTail.castShadow = true;
+        monsterGroup.add(mTail);
+
+        // 怪獣頭上の3D HPバー（VR空間内で視認）
+        const monsterHp3DGroup = new THREE.Group();
+        monsterHp3DGroup.position.set(0, 18.2, 0);
+        monsterGroup.add(monsterHp3DGroup);
+
+        const mHp3DBg = new THREE.Mesh(
+            new THREE.PlaneGeometry(8.4, 0.85),
+            new THREE.MeshBasicMaterial({ color: 0x0f172a, side: THREE.DoubleSide })
+        );
+        monsterHp3DGroup.add(mHp3DBg);
+
+        const mHp3DFill = new THREE.Mesh(
+            new THREE.PlaneGeometry(8.0, 0.6),
+            new THREE.MeshBasicMaterial({ color: 0xf43f5e, side: THREE.DoubleSide })
+        );
+        mHp3DFill.position.z = 0.02;
+        monsterHp3DGroup.add(mHp3DFill);
+
+        /**
+         * ============================================================================
+         * 7. PROJECTILES, PARTICLES & SHARED GAME STATE
+         * ============================================================================
+         */
+        const shells = [];
+        const particles = [];
+
+        function spawnParticles(pos, colorHex, count, speedScale, size = 0.35, life = 0.6) {
+            const geo = new THREE.SphereGeometry(size, 6, 6);
+            const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.92 });
+            for (let i = 0; i < count; i++) {
+                const mesh = new THREE.Mesh(geo, mat.clone());
+                mesh.position.copy(pos);
+                const vel = new THREE.Vector3(
+                    (Math.random() - 0.5) * speedScale,
+                    Math.random() * speedScale * 0.8 + 1.5,
+                    (Math.random() - 0.5) * speedScale
+                );
+                scene.add(mesh);
+                particles.push({ mesh, vel, life, maxLife: life });
+            }
+        }
+
+        const state = {
+            netMode: 'solo', // 'solo' | 'host' | 'guest'
+            role: 'driver',    // 'driver' | 'gunner'
+            isPlaying: false,
+            isGameOver: false,
+            elapsedTime: 0,
+
+            // Truck
+            truckPos: new THREE.Vector3(0, 0, 38),
+            truckHeading: 0,
+            truckSpeed: 0,
+            steerAngle: 0,
+            truckPitch: 0,
+            truckRoll: 0,
+            truckHP: 100,
+            maxTruckHP: 100,
+
+            // Horn
+            hornCooldown: 0,
+            maxHornCooldown: 4.2,
+
+            // Cannon
+            cannonYaw: 0,
+            cannonPitch: 0.18,
+            cannonReload: 0,
+            maxCannonReload: 1.5,
+            cannonRecoil: 0,
+
+            // Monster
+            monsterPos: new THREE.Vector3(0, 0, -45),
+            monsterHeading: 0,
+            monsterHP: 1000,
+            maxMonsterHP: 1000,
+            scaredTimer: 0,
+            roarCooldown: 3.5,
+            stepPhase: 0,
+            attackCooldown: 0,
+            cameraShake: 0
+        };
+
+        /**
+         * ============================================================================
+         * 8. PEERJS WEBRTC P2P MULTIPLAYER (2 META QUESTS ON GITHUB PAGES)
+         * ============================================================================
+         */
+        let peer = null;
+        let conn = null;
+        let guestInputCode = '';
+        let netSyncTimer = 0;
+        const ROOM_PREFIX = 'keitora-cannon-vr-2026-';
+
+        function setP2PStatus(text, isConnected = false) {
+            const el = document.getElementById('p2p-status-text');
+            if (el) el.textContent = text;
+            const badge = document.getElementById('net-badge');
+            if (badge) {
+                if (isConnected) {
+                    badge.classList.remove('hidden');
+                    badge.textContent = state.netMode === 'host' ? '🟢 1P運転手（接続済）' : '🟢 2P大砲役（接続済）';
+                } else {
+                    badge.classList.add('hidden');
+                }
+            }
+        }
+
+        function createHostRoom() {
+            sound.init();
+            if (typeof window.Peer === 'undefined') {
+                setP2PStatus('P2P通信ライブラリ未読込（オフライン）');
+                return;
+            }
+            const pin = Math.floor(1000 + Math.random() * 9000).toString();
+            document.getElementById('lobby-role-select').classList.add('hidden');
+            document.getElementById('lobby-host-panel').classList.remove('hidden');
+            document.getElementById('host-room-code').textContent = '生成中...';
+            setP2PStatus('部屋作成中...');
+
+            try {
+                if (peer) peer.destroy();
+                peer = new window.Peer(ROOM_PREFIX + pin);
+
+                peer.on('open', () => {
+                    document.getElementById('host-room-code').textContent = pin;
+                    setP2PStatus(`部屋 ${pin} 待機中`);
+                });
+
+                peer.on('connection', (incomingConn) => {
+                    conn = incomingConn;
+                    setupConnectionHandlers();
+                    setP2PStatus('2Pが参加しました！', true);
+                    remoteAvatarGroup.visible = true;
+                    if (!state.isPlaying) {
+                        startGame('host', 'driver');
+                    }
+                });
+
+                peer.on('error', (err) => {
+                    console.warn('Peer host error:', err);
+                    setP2PStatus('通信エラー（再試行可）');
+                });
+            } catch (e) {
+                setP2PStatus('P2P初期化失敗');
+            }
+        }
+
+        function connectToHostRoom() {
+            sound.init();
+            if (guestInputCode.length !== 4) {
+                setP2PStatus('4桁の数字を入力してください');
+                return;
+            }
+            if (typeof window.Peer === 'undefined') {
+                setP2PStatus('P2P通信ライブラリ未読込');
+                return;
+            }
+
+            setP2PStatus(`部屋 ${guestInputCode} へ接続中...`);
+            try {
+                if (peer) peer.destroy();
+                peer = new window.Peer();
+
+                peer.on('open', () => {
+                    conn = peer.connect(ROOM_PREFIX + guestInputCode, { reliable: false });
+                    setupConnectionHandlers();
+                    conn.on('open', () => {
+                        setP2PStatus('ホストに接続完了！', true);
+                        remoteAvatarGroup.visible = true;
+                        startGame('guest', 'gunner');
+                    });
+                });
+
+                peer.on('error', (err) => {
+                    console.warn('Peer guest error:', err);
+                    setP2PStatus('部屋が見つかりません');
+                });
+            } catch (e) {
+                setP2PStatus('接続エラー');
+            }
+        }
+
+        function setupConnectionHandlers() {
+            if (!conn) return;
+            conn.on('data', (data) => {
+                if (!data || typeof data !== 'object') return;
+
+                if (data.type === 'sync_world' && state.netMode === 'guest') {
+                    state.truckPos.set(data.tx, 0, data.tz);
+                    state.truckHeading = data.th;
+                    state.truckSpeed = data.ts;
+                    state.steerAngle = data.sa;
+                    state.truckPitch = data.tp;
+                    state.truckRoll = data.tr;
+                    state.truckHP = data.thp;
+                    state.hornCooldown = data.hc;
+
+                    state.monsterPos.set(data.mx, 0, data.mz);
+                    state.monsterHeading = data.mh;
+                    state.monsterHP = data.mhp;
+                    state.scaredTimer = data.st;
+                    state.elapsedTime = data.et;
+
+                    if (state.monsterHP <= 0 && !state.isGameOver) endGame(true);
+                    if (state.truckHP <= 0 && !state.isGameOver) endGame(false);
+                }
+
+                if (data.type === 'sync_gunner' && state.netMode === 'host') {
+                    state.cannonYaw = data.cy;
+                    state.cannonPitch = data.cp;
+                }
+
+                if (data.type === 'fire_cannon') {
+                    executeCannonFireVisuals(state.netMode === 'host');
+                }
+
+                if (data.type === 'horn_triggered') {
+                    triggerHornVisuals();
+                }
+
+                if (data.type === 'avatar') {
+                    remoteAvatarGroup.visible = true;
+                    remoteHead.position.fromArray(data.headPos);
+                    remoteHead.quaternion.fromArray(data.headQuat);
+                    remoteLeftHand.position.fromArray(data.leftPos);
+                    remoteRightHand.position.fromArray(data.rightPos);
+                }
+            });
+
+            conn.on('close', () => {
+                setP2PStatus('相手との接続が切れました', false);
+                remoteAvatarGroup.visible = false;
+            });
+        }
+
+        function sendNetworkSync(dt) {
+            if (!conn || !conn.open) return;
+            netSyncTimer += dt;
+            if (netSyncTimer < 0.04) return;
+            netSyncTimer = 0;
+
+            if (state.netMode === 'host') {
+                conn.send({
+                    type: 'sync_world',
+                    tx: state.truckPos.x, tz: state.truckPos.z,
+                    th: state.truckHeading, ts: state.truckSpeed,
+                    sa: state.steerAngle, tp: state.truckPitch, tr: state.truckRoll,
+                    thp: state.truckHP, hc: state.hornCooldown,
+                    mx: state.monsterPos.x, mz: state.monsterPos.z,
+                    mh: state.monsterHeading, mhp: state.monsterHP,
+                    st: state.scaredTimer, et: state.elapsedTime
+                });
+            } else if (state.netMode === 'guest') {
+                conn.send({
+                    type: 'sync_gunner',
+                    cy: state.cannonYaw,
+                    cp: state.cannonPitch
+                });
+            }
+
+            // VRヘッドセット＆両手の座標送信
+            const headPos = new THREE.Vector3();
+            const headQuat = new THREE.Quaternion();
+            const leftPos = new THREE.Vector3();
+            const rightPos = new THREE.Vector3();
+
+            if (renderer.xr.isPresenting) {
+                vrCamera.getWorldPosition(headPos);
+                vrCamera.getWorldQuaternion(headQuat);
+            } else {
+                desktopCamera.getWorldPosition(headPos);
+                desktopCamera.getWorldQuaternion(headQuat);
+            }
+            vrControllers[0].getWorldPosition(leftPos);
+            vrControllers[1].getWorldPosition(rightPos);
+
+            conn.send({
+                type: 'avatar',
+                headPos: headPos.toArray(),
+                headQuat: headQuat.toArray(),
+                leftPos: leftPos.toArray(),
+                rightPos: rightPos.toArray()
+            });
+        }
+
+        /**
+         * ============================================================================
+         * 9. INPUT HANDLING (KEYBOARD, MOUSE, TOUCH, META QUEST CONTROLLERS)
+         * ============================================================================
+         */
+        const keys = {};
+        window.addEventListener('keydown', (e) => {
+            keys[e.code] = true;
+            if (!state.isPlaying || state.isGameOver) return;
+
+            if (e.code === 'KeyC' && state.netMode === 'solo') {
+                switchRole();
+            }
+            if (e.code === 'KeyH' || e.code === 'Space') {
+                e.preventDefault();
+                triggerHorn();
+            }
+            if (e.code === 'Enter') {
+                e.preventDefault();
+                fireCannon();
+            }
+        });
+        window.addEventListener('keyup', (e) => {
+            keys[e.code] = false;
+        });
+
+        let isDragging = false;
+        let prevPointerX = 0;
+        let prevPointerY = 0;
+
+        window.addEventListener('mousedown', (e) => {
+            if (!state.isPlaying || state.isGameOver) return;
+            if (e.target.closest('button')) return;
+            isDragging = true;
+            prevPointerX = e.clientX;
+            prevPointerY = e.clientY;
+            if (state.role === 'gunner' && e.button === 0) {
+                fireCannon();
+            }
+        });
+        window.addEventListener('mouseup', () => { isDragging = false; });
+        window.addEventListener('mousemove', (e) => {
+            if (!state.isPlaying || state.isGameOver) return;
+            if (state.role === 'gunner' || isDragging) {
+                const dx = e.clientX - prevPointerX;
+                const dy = e.clientY - prevPointerY;
+                state.cannonYaw -= dx * 0.0055;
+                state.cannonPitch = THREE.MathUtils.clamp(state.cannonPitch - dy * 0.0045, -0.05, 0.65);
+            }
+            prevPointerX = e.clientX;
+            prevPointerY = e.clientY;
+        });
+
+        // Touch controls
+        const touchState = { left: false, right: false, gas: false, brake: false };
+        function bindHoldBtn(id, prop) {
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.addEventListener('mousedown', () => touchState[prop] = true);
+            el.addEventListener('mouseup', () => touchState[prop] = false);
+            el.addEventListener('mouseleave', () => touchState[prop] = false);
+            el.addEventListener('touchstart', (e) => { e.preventDefault(); touchState[prop] = true; });
+            el.addEventListener('touchend', (e) => { e.preventDefault(); touchState[prop] = false; });
+        }
+        bindHoldBtn('touch-left', 'left');
+        bindHoldBtn('touch-right', 'right');
+        bindHoldBtn('touch-gas', 'gas');
+        bindHoldBtn('touch-brake', 'brake');
+
+        document.getElementById('btn-horn').addEventListener('click', triggerHorn);
+        document.getElementById('btn-fire').addEventListener('click', fireCannon);
+        document.getElementById('btn-switch-role').addEventListener('click', switchRole);
+        document.getElementById('btn-mute').addEventListener('click', () => {
+            const muted = sound.toggleMute();
+            document.getElementById('btn-mute').textContent = muted ? '🔇 ミュート中' : '🔊 BGM/SE';
+        });
+
+        // Lobby UI Wiring
+        document.getElementById('btn-start-solo').addEventListener('click', () => {
+            startGame('solo', 'driver');
+        });
+        document.getElementById('btn-host-room').addEventListener('click', createHostRoom);
+        document.getElementById('btn-host-enter-vr').addEventListener('click', () => {
+            startGame('host', 'driver');
+        });
+        document.getElementById('btn-join-room-open').addEventListener('click', () => {
+            document.getElementById('lobby-role-select').classList.add('hidden');
+            document.getElementById('lobby-guest-panel').classList.remove('hidden');
+        });
+        document.getElementById('btn-lobby-back-1').addEventListener('click', () => {
+            document.getElementById('lobby-host-panel').classList.add('hidden');
+            document.getElementById('lobby-role-select').classList.remove('hidden');
+        });
+        document.getElementById('btn-lobby-back-2').addEventListener('click', () => {
+            document.getElementById('lobby-guest-panel').classList.add('hidden');
+            document.getElementById('lobby-role-select').classList.remove('hidden');
+        });
+
+        document.querySelectorAll('.keypad-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                if (guestInputCode.length < 4) {
+                    guestInputCode += btn.dataset.num;
+                    document.getElementById('guest-code-display').textContent = guestInputCode.padEnd(4, '_');
+                }
+            });
+        });
+        document.getElementById('btn-guest-clear').addEventListener('click', () => {
+            guestInputCode = '';
+            document.getElementById('guest-code-display').textContent = '____';
+        });
+        document.getElementById('btn-guest-connect').addEventListener('click', connectToHostRoom);
+        document.getElementById('btn-retry').addEventListener('click', () => {
+            startGame(state.netMode, state.role);
+        });
+
+        // WebXR Session Enter Button
+        async function enterVRSession() {
+            sound.init();
+            if (!('xr' in navigator)) {
+                setP2PStatus('このブラウザはWebXR未対応です（PC/スマホモードで動作中）');
+                return;
+            }
+            try {
+                const supported = await navigator.xr.isSessionSupported('immersive-vr');
+                if (!supported) {
+                    setP2PStatus('VRヘッドセットが検出されませんでした');
+                    return;
+                }
+                const session = await navigator.xr.requestSession('immersive-vr', {
+                    optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking']
+                });
+                renderer.xr.setSession(session);
+                if (!state.isPlaying) {
+                    startGame('solo', 'driver');
+                }
+                positionVRRigForRole(state.role);
+            } catch (err) {
+                console.warn('WebXR session request failed:', err);
+            }
+        }
+        document.getElementById('btn-vr-ingame').addEventListener('click', enterVRSession);
+
+        // Meta Quest Touch Controller Polling
+        let prevHornBtnPressed = false;
+        function pollXRControllers(dt) {
+            const session = renderer.xr.getSession();
+            if (!session) return { gas: 0, brake: 0, steer: 0 };
+
+            let xrGas = 0;
+            let xrBrake = 0;
+            let xrSteer = 0;
+            let hornBtnNow = false;
+
+            for (let i = 0; i < session.inputSources.length; i++) {
+                const src = session.inputSources[i];
+                if (!src.gamepad) continue;
+                const gp = src.gamepad;
+                const handedness = src.handedness; // 'left' | 'right'
+
+                // Trigger (button 0), Grip (button 1), Thumbstick (axes 2, 3), A/X (button 4), B/Y (button 5)
+                const triggerVal = gp.buttons[0] ? gp.buttons[0].value : 0;
+                const stickX = gp.axes.length >= 4 ? gp.axes[2] : (gp.axes[0] || 0);
+                const stickY = gp.axes.length >= 4 ? gp.axes[3] : (gp.axes[1] || 0);
+                const btnA = gp.buttons[4] && gp.buttons[4].pressed;
+                const btnB = gp.buttons[5] && gp.buttons[5].pressed;
+
+                if (state.role === 'driver') {
+                    if (handedness === 'right') {
+                        xrGas = Math.max(xrGas, triggerVal, stickY < -0.2 ? -stickY : 0);
+                        if (btnA || btnB) hornBtnNow = true;
+                    } else if (handedness === 'left') {
+                        xrBrake = Math.max(xrBrake, triggerVal, stickY > 0.2 ? stickY : 0);
+                        xrSteer = -stickX;
+                        if (btnA || btnB) hornBtnNow = true;
+                    }
+                } else {
+                    // Gunner aim via thumbsticks
+                    if (Math.abs(stickX) > 0.15) state.cannonYaw -= stickX * 1.9 * dt;
+                    if (Math.abs(stickY) > 0.15) {
+                        state.cannonPitch = THREE.MathUtils.clamp(state.cannonPitch - stickY * 1.3 * dt, -0.05, 0.65);
+                    }
+                    if (btnA && state.cannonReload <= 0) {
+                        fireCannon();
+                    }
+                }
+            }
+
+            // VRの手でハンドル中央の赤いクラクションボタンを直接タッチしたら鳴る！
+            const hornWorldPos = new THREE.Vector3();
+            hornPadMesh.getWorldPosition(hornWorldPos);
+            for (let c = 0; c < 2; c++) {
+                const handPos = new THREE.Vector3();
+                vrControllers[c].getWorldPosition(handPos);
+                if (handPos.distanceTo(hornWorldPos) < 0.14) {
+                    hornBtnNow = true;
+                }
+            }
+
+            if (hornBtnNow && !prevHornBtnPressed) {
+                triggerHorn();
+            }
+            prevHornBtnPressed = hornBtnNow;
+
+            // 大砲役がグリップ長押し＋腕移動で照準微調整
+            if (state.role === 'gunner') {
+                for (let c = 0; c < 2; c++) {
+                    if (gripPressed[c]) {
+                        const curPos = new THREE.Vector3();
+                        vrControllers[c].getWorldPosition(curPos);
+                        const delta = curPos.clone().sub(prevGripPos[c]);
+                        state.cannonYaw -= delta.x * 3.2;
+                        state.cannonPitch = THREE.MathUtils.clamp(state.cannonPitch + delta.y * 2.8, -0.05, 0.65);
+                        prevGripPos[c].copy(curPos);
+                    }
+                }
+            }
+
+            return { gas: xrGas, brake: xrBrake, steer: xrSteer };
+        }
+
+        /**
+         * ============================================================================
+         * 10. CORE GAME ACTIONS & SIMULATION UPDATE
+         * ============================================================================
+         */
+        function switchRole() {
+            if (state.netMode !== 'solo') return;
+            state.role = state.role === 'driver' ? 'gunner' : 'driver';
+            positionVRRigForRole(state.role);
+            updateRoleUI();
+        }
+
+        function updateRoleUI() {
+            const label = document.getElementById('role-label');
+            const indicator = document.getElementById('role-indicator');
+            const crosshair = document.getElementById('crosshair');
+            const switchBtn = document.getElementById('btn-switch-role');
+
+            if (state.netMode !== 'solo') {
+                switchBtn.classList.add('hidden');
+            } else {
+                switchBtn.classList.remove('hidden');
+            }
+
+            if (state.role === 'driver') {
+                label.textContent = '🚚 中央運転席（ドライバー）';
+                label.className = 'text-xs font-bold text-sky-300';
+                indicator.className = 'hud-panel rounded-xl px-3 py-1.5 flex items-center gap-2 border-l-4 border-sky-400';
+                crosshair.style.display = 'none';
+            } else {
+                label.textContent = '💣 荷台大砲（ガンナー）';
+                label.className = 'text-xs font-bold text-rose-300';
+                indicator.className = 'hud-panel rounded-xl px-3 py-1.5 flex items-center gap-2 border-l-4 border-rose-400';
+                crosshair.style.display = renderer.xr.isPresenting ? 'none' : 'block';
+            }
+        }
+
+        function triggerHorn() {
+            if (!state.isPlaying || state.isGameOver) return;
+            triggerHornVisuals();
+            if (conn && conn.open) {
+                conn.send({ type: 'horn_triggered' });
+            }
+
+            if (state.hornCooldown <= 0 && state.netMode !== 'guest') {
+                const dist = state.truckPos.distanceTo(state.monsterPos);
+                if (dist < 80) {
+                    state.scaredTimer = 3.2;
+                    state.hornCooldown = state.maxHornCooldown;
+                    sound.playMonsterRoar(true);
+                    state.cameraShake = 0.25;
+                } else {
+                    state.hornCooldown = 1.0;
+                }
+            }
+        }
+
+        function triggerHornVisuals() {
+            sound.playHorn();
+            const ringGeo = new THREE.RingGeometry(0.8, 1.35, 24);
+            const ringMat = new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide, transparent: true, opacity: 0.92 });
+            const ring = new THREE.Mesh(ringGeo, ringMat);
+            ring.position.copy(state.truckPos).add(new THREE.Vector3(0, 1.6, 0));
+            ring.rotation.x = -Math.PI / 2;
+            scene.add(ring);
+            particles.push({ mesh: ring, vel: new THREE.Vector3(), life: 0.5, maxLife: 0.5, isRing: true });
+        }
+
+        function fireCannon() {
+            if (!state.isPlaying || state.isGameOver) return;
+            if (state.cannonReload > 0) return;
+
+            state.cannonReload = state.maxCannonReload;
+            const isAuthority = state.netMode !== 'guest';
+            executeCannonFireVisuals(isAuthority);
+
+            if (conn && conn.open) {
+                conn.send({ type: 'fire_cannon' });
+            }
+        }
+
+        function executeCannonFireVisuals(isAuthority) {
+            state.cannonRecoil = 1.0;
+            sound.playCannonFire();
+            setTimeout(() => {
+                if (state.isPlaying && !state.isGameOver) sound.playReload();
+            }, 850);
+
+            truckRoot.updateMatrixWorld(true);
+            const worldMuzzlePos = new THREE.Vector3();
+            muzzlePoint.getWorldPosition(worldMuzzlePos);
+
+            const worldQuat = new THREE.Quaternion();
+            cannonPitchGroup.getWorldQuaternion(worldQuat);
+            const fireDir = new THREE.Vector3(0, 0, -1).applyQuaternion(worldQuat).normalize();
+
+            const shellMesh = new THREE.Mesh(
+                new THREE.SphereGeometry(0.32, 12, 12),
+                new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0x7f1d1d, metalness: 0.4, roughness: 0.25 })
+            );
+            shellMesh.position.copy(worldMuzzlePos);
+            scene.add(shellMesh);
+
+            const shellSpeed = 70;
+            const shellVel = fireDir.clone().multiplyScalar(shellSpeed);
+            shellVel.x += Math.sin(state.truckHeading) * state.truckSpeed * 0.4;
+            shellVel.z += Math.cos(state.truckHeading) * state.truckSpeed * 0.4;
+
+            shells.push({ mesh: shellMesh, vel: shellVel, life: 3.5, isAuthority });
+
+            spawnParticles(worldMuzzlePos, 0xfacc15, 14, 10, 0.5, 0.4);
+            spawnParticles(worldMuzzlePos, 0xffffff, 16, 6.5, 0.75, 0.9);
+            spawnParticles(worldMuzzlePos, 0x38bdf8, 8, 8, 0.4, 0.45);
+
+            // 反動で軽トラが揺れる
+            const localFireDir = new THREE.Vector3(0, 0, -1).applyAxisAngle(new THREE.Vector3(0, 1, 0), state.cannonYaw);
+            state.truckPitch += localFireDir.z * 0.14;
+            state.truckRoll -= localFireDir.x * 0.18;
+            state.truckSpeed -= localFireDir.z * 3.4;
+            state.cameraShake = 0.42;
+        }
+
+        function startGame(netMode, role) {
+            sound.init();
+            sound.startBGM();
+            sound.playMonsterRoar(false);
+
+            state.netMode = netMode;
+            state.role = role;
+            state.isPlaying = true;
+            state.isGameOver = false;
+            state.elapsedTime = 0;
+
+            state.truckPos.set(0, 0, 38);
+            state.truckHeading = 0;
+            state.truckSpeed = 0;
+            state.steerAngle = 0;
+            state.truckPitch = 0;
+            state.truckRoll = 0;
+            state.truckHP = state.maxTruckHP;
+
+            state.hornCooldown = 0;
+            state.cannonYaw = 0;
+            state.cannonPitch = 0.18;
+            state.cannonReload = 0;
+
+            state.monsterPos.set(0, 0, -45);
+            state.monsterHeading = 0;
+            state.monsterHP = state.maxMonsterHP;
+            state.scaredTimer = 0;
+            state.attackCooldown = 0;
+
+            shells.forEach(s => scene.remove(s.mesh));
+            shells.length = 0;
+            particles.forEach(p => scene.remove(p.mesh));
+            particles.length = 0;
+
+            positionVRRigForRole(role);
+            updateRoleUI();
+
+            document.getElementById('title-screen').classList.add('hidden');
+            document.getElementById('result-screen').classList.add('hidden');
+            document.getElementById('hud-container').classList.remove('hidden');
+        }
+
+        function endGame(isVictory) {
+            state.isGameOver = true;
+            state.isPlaying = false;
+            sound.stopBGM();
+            document.getElementById('crosshair').style.display = 'none';
+
+            const badge = document.getElementById('result-badge');
+            const title = document.getElementById('result-title');
+            const desc = document.getElementById('result-desc');
+
+            if (isVictory) {
+                badge.textContent = 'MISSION COMPLETE';
+                badge.className = 'inline-block px-3 py-1 rounded-full text-xs font-black tracking-widest mb-2 bg-emerald-500/20 text-emerald-300 border border-emerald-400/40';
+                title.textContent = '巨大怪獣 討伐成功！';
+                desc.textContent = '軽トラと大砲の華麗な連携で見事怪獣を撃破した！';
+            } else {
+                badge.textContent = 'TRUCK DESTROYED';
+                badge.className = 'inline-block px-3 py-1 rounded-full text-xs font-black tracking-widest mb-2 bg-rose-500/20 text-rose-300 border border-rose-400/40';
+                title.textContent = '軽トラ 大破…';
+                desc.textContent = '怪獣の猛攻に耐えきれなかった。クラクションでビビらせよう！';
+            }
+
+            document.getElementById('result-time').textContent = formatTime(state.elapsedTime);
+            document.getElementById('result-hp').textContent = `${Math.max(0, Math.round(state.truckHP))}%`;
+            document.getElementById('result-screen').classList.remove('hidden');
+        }
+
+        function formatTime(sec) {
+            const m = Math.floor(sec / 60).toString().padStart(2, '0');
+            const s = Math.floor(sec % 60).toString().padStart(2, '0');
+            const ms = Math.floor((sec % 1) * 10);
+            return `${m}:${s}.${ms}`;
+        }
+
+        function updateSimulation(dt) {
+            if (!state.isPlaying || state.isGameOver) return;
+
+            state.elapsedTime += dt;
+            const xrInput = pollXRControllers(dt);
+
+            // 入力取得
+            const gasVal = Math.max(
+                (keys['KeyW'] || touchState.gas || (state.role === 'driver' && keys['ArrowUp'])) ? 1 : 0,
+                xrInput.gas
+            );
+            const brakeVal = Math.max(
+                (keys['KeyS'] || touchState.brake || (state.role === 'driver' && keys['ArrowDown'])) ? 1 : 0,
+                xrInput.brake
+            );
+            let steerVal = ((keys['KeyA'] || touchState.left || (state.role === 'driver' && keys['ArrowLeft'])) ? 1 : 0) -
+                           ((keys['KeyD'] || touchState.right || (state.role === 'driver' && keys['ArrowRight'])) ? 1 : 0);
+            if (Math.abs(xrInput.steer) > 0.1) steerVal = xrInput.steer;
+
+            if (state.role === 'gunner') {
+                if (keys['ArrowLeft']) state.cannonYaw += 1.6 * dt;
+                if (keys['ArrowRight']) state.cannonYaw -= 1.6 * dt;
+                if (keys['ArrowUp']) state.cannonPitch = Math.min(0.65, state.cannonPitch + 1.1 * dt);
+                if (keys['ArrowDown']) state.cannonPitch = Math.max(-0.05, state.cannonPitch - 1.1 * dt);
+            }
+
+            // ホストまたはソロの場合は物理演算を実行
+            if (state.netMode !== 'guest') {
+                const maxForward = 28.5;
+                const maxReverse = -11.5;
+
+                if (gasVal > 0.05) {
+                    state.truckSpeed += 20.0 * gasVal * dt;
+                    state.truckPitch = THREE.MathUtils.lerp(state.truckPitch, -0.045 * gasVal, dt * 6);
+                } else if (brakeVal > 0.05) {
+                    if (state.truckSpeed > 0.5) {
+                        state.truckSpeed -= 35.0 * brakeVal * dt;
+                        state.truckPitch = THREE.MathUtils.lerp(state.truckPitch, 0.065 * brakeVal, dt * 8);
+                    } else {
+                        state.truckSpeed -= 12.5 * brakeVal * dt;
+                    }
+                } else {
+                    state.truckSpeed *= Math.pow(0.28, dt);
+                    state.truckPitch = THREE.MathUtils.lerp(state.truckPitch, 0, dt * 5);
+                }
+
+                state.truckSpeed = THREE.MathUtils.clamp(state.truckSpeed, maxReverse, maxForward);
+                state.steerAngle = THREE.MathUtils.lerp(state.steerAngle, steerVal * 0.65, dt * 8);
+
+                if (Math.abs(state.truckSpeed) > 0.2) {
+                    const dirSign = state.truckSpeed >= 0 ? 1 : -1;
+                    const turnRate = state.steerAngle * 2.1 * dirSign * Math.min(1, Math.abs(state.truckSpeed) / 8);
+                    state.truckHeading += turnRate * dt;
+                    const targetRoll = -state.steerAngle * (state.truckSpeed / maxForward) * 0.14;
+                    state.truckRoll = THREE.MathUtils.lerp(state.truckRoll, targetRoll, dt * 6);
+
+                    if (Math.abs(state.steerAngle) > 0.45 && Math.abs(state.truckSpeed) > 14 && Math.random() < 0.45) {
+                        const dustPos = state.truckPos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.2, 0.2, 0));
+                        spawnParticles(dustPos, 0xfef08a, 1, 2.5, 0.35, 0.45);
+                    }
+                } else {
+                    state.truckRoll = THREE.MathUtils.lerp(state.truckRoll, 0, dt * 5);
+                }
+
+                const fwd = new THREE.Vector3(Math.sin(state.truckHeading), 0, Math.cos(state.truckHeading));
+                state.truckPos.addScaledVector(fwd, state.truckSpeed * dt);
+
+                if (state.truckPos.length() > 185) {
+                    state.truckPos.setLength(185);
+                    state.truckSpeed *= 0.5;
+                }
+
+                for (let i = 0; i < envObjects.length; i++) {
+                    const obj = envObjects[i];
+                    const dx = state.truckPos.x - obj.x;
+                    const dz = state.truckPos.z - obj.z;
+                    const dist = Math.hypot(dx, dz);
+                    const minDist = obj.r + 1.3;
+                    if (dist < minDist && dist > 0.001) {
+                        const push = minDist - dist;
+                        state.truckPos.x += (dx / dist) * push;
+                        state.truckPos.z += (dz / dist) * push;
+                        state.truckSpeed *= 0.65;
+                    }
+                }
+
+                if (state.hornCooldown > 0) state.hornCooldown = Math.max(0, state.hornCooldown - dt);
+
+                // Monster AI
+                const toTruck = new THREE.Vector3().subVectors(state.truckPos, state.monsterPos);
+                const distToTruck = toTruck.length();
+                const targetAngle = Math.atan2(toTruck.x, toTruck.z);
+
+                if (state.scaredTimer > 0) {
+                    state.scaredTimer -= dt;
+                    const backDir = toTruck.clone().normalize();
+                    state.monsterPos.addScaledVector(backDir, -4.8 * dt);
+                } else {
+                    let angleDiff = targetAngle - state.monsterHeading;
+                    while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
+                    while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
+                    state.monsterHeading += angleDiff * 1.85 * dt;
+
+                    const moveSpeed = distToTruck > 12 ? 11.4 : 4.2;
+                    const mForward = new THREE.Vector3(Math.sin(state.monsterHeading), 0, Math.cos(state.monsterHeading));
+                    state.monsterPos.addScaledVector(mForward, moveSpeed * dt);
+
+                    state.roarCooldown -= dt;
+                    if (state.roarCooldown <= 0) {
+                        sound.playMonsterRoar(false);
+                        state.roarCooldown = 7.5 + Math.random() * 4;
+                    }
+
+                    if (state.attackCooldown > 0) state.attackCooldown -= dt;
+                    if (distToTruck < 8.5 && state.attackCooldown <= 0) {
+                        state.attackCooldown = 1.6;
+                        state.truckHP = Math.max(0, state.truckHP - 20);
+                        sound.playExplosion();
+                        state.cameraShake = 0.65;
+
+                        const dmgOverlay = document.getElementById('damage-overlay');
+                        dmgOverlay.style.opacity = '1';
+                        setTimeout(() => { dmgOverlay.style.opacity = '0'; }, 220);
+
+                        const knockDir = toTruck.clone().normalize();
+                        state.truckPos.addScaledVector(knockDir, 7.5);
+                        state.truckRoll = (Math.random() > 0.5 ? 1 : -1) * 0.35;
+
+                        if (state.truckHP <= 0) {
+                            endGame(false);
+                            return;
+                        }
+                    }
+                }
+            }
+
+            // メッシュ位置＆アニメーション反映（ホスト・ゲスト共通）
+            steeringPivot.rotation.z = -state.steerAngle * 3.8;
+            wheels[0].rotation.y = state.steerAngle;
+            wheels[1].rotation.y = state.steerAngle;
+
+            const wheelSpin = (state.truckSpeed * dt) / 0.36;
+            wheels.forEach(w => { w.children[0].rotation.x += wheelSpin; });
+            const engineVib = Math.sin(state.elapsedTime * 45) * 0.008;
+
+            truckRoot.position.copy(state.truckPos);
+            truckRoot.rotation.y = state.truckHeading;
+            truckBodyGroup.rotation.x = state.truckPitch + engineVib;
+            truckBodyGroup.rotation.z = state.truckRoll;
+
+            sound.updateEngine(state.truckSpeed / 28.5, gasVal > 0.05);
+
+            // 3Dダッシュボードのホーンバー更新
+            const hornRatio = Math.max(0, 1 - state.hornCooldown / state.maxHornCooldown);
+            dashHornFill.scale.x = Math.max(0.01, hornRatio);
+
+            // 大砲更新
+            if (state.cannonReload > 0) state.cannonReload = Math.max(0, state.cannonReload - dt);
+            state.cannonRecoil = THREE.MathUtils.lerp(state.cannonRecoil, 0, dt * 8);
+
+            cannonYawGroup.rotation.y = state.cannonYaw;
+            cannonPitchGroup.rotation.x = state.cannonPitch;
+            barrel.position.z = -0.5 + state.cannonRecoil * 0.28;
+            fuseSpark.scale.setScalar(0.8 + Math.sin(state.elapsedTime * 35) * 0.35);
+
+            const reloadRatio = Math.max(0, 1 - state.cannonReload / state.maxCannonReload);
+            cannonReload3DFill.scale.x = Math.max(0.01, reloadRatio);
+            cannonReload3DFill.material.color.setHex(reloadRatio >= 0.99 ? 0x10b981 : 0xfacc15);
+
+            updateTrajectoryGuide();
+
+            // 砲弾更新
+            for (let i = shells.length - 1; i >= 0; i--) {
+                const s = shells[i];
+                s.vel.y -= 18.5 * dt;
+                s.mesh.position.addScaledVector(s.vel, dt);
+                s.life -= dt;
+
+                const monsterCenter = state.monsterPos.clone().add(new THREE.Vector3(0, 7.5, 0));
+                const monsterHeadPos = state.monsterPos.clone().add(new THREE.Vector3(0, 14.0, 0));
+                const distBody = s.mesh.position.distanceTo(monsterCenter);
+                const distHead = s.mesh.position.distanceTo(monsterHeadPos);
+
+                if (distBody < 5.6 || distHead < 3.4) {
+                    const isHeadshot = distHead < 3.4;
+                    if (s.isAuthority) {
+                        state.monsterHP = Math.max(0, state.monsterHP - (isHeadshot ? 165 : 100));
+                    }
+                    sound.playExplosion();
+                    spawnParticles(s.mesh.position, isHeadshot ? 0xfef08a : 0xff5500, 22, 14, 0.75, 0.65);
+                    state.cameraShake = 0.35;
+
+                    scene.remove(s.mesh);
+                    shells.splice(i, 1);
+
+                    if (s.isAuthority && state.monsterHP <= 0) {
+                        endGame(true);
+                        return;
+                    }
+                    continue;
+                }
+
+                if (s.mesh.position.y <= 0.1 || s.life <= 0) {
+                    sound.playExplosion();
+                    spawnParticles(s.mesh.position, 0xd97706, 14, 10, 0.55, 0.5);
+                    scene.remove(s.mesh);
+                    shells.splice(i, 1);
+                }
+            }
+
+            // 怪獣ビジュアル更新
+            if (state.scaredTimer > 0) {
+                sweatDrop.visible = true;
+                sweatDrop.position.y = 1.4 - Math.abs(Math.sin(state.elapsedTime * 10)) * 0.4;
+                mHeadGroup.rotation.z = Math.sin(state.elapsedTime * 38) * 0.28;
+                mTorso.rotation.z = Math.sin(state.elapsedTime * 32) * 0.09;
+            } else {
+                sweatDrop.visible = false;
+                mHeadGroup.rotation.z = 0;
+                mTorso.rotation.z = 0;
+                state.stepPhase += dt * 5.2;
+                mLeftLeg.position.y = 2.75 + Math.max(0, Math.sin(state.stepPhase)) * 1.1;
+                mRightLeg.position.y = 2.75 + Math.max(0, -Math.sin(state.stepPhase)) * 1.1;
+                monsterGroup.position.y = Math.abs(Math.sin(state.stepPhase)) * 0.45;
+                mTail.rotation.y = Math.sin(state.stepPhase * 0.5) * 0.35;
+            }
+
+            monsterGroup.position.x = state.monsterPos.x;
+            monsterGroup.position.z = state.monsterPos.z;
+            monsterGroup.rotation.y = state.monsterHeading;
+
+            const mHpRatio = Math.max(0.001, state.monsterHP / state.maxMonsterHP);
+            mHp3DFill.scale.x = mHpRatio;
+            mHp3DFill.position.x = -(1 - mHpRatio) * 4.0;
+            monsterHp3DGroup.lookAt(state.truckPos.x, 18.2, state.truckPos.z);
+
+            // パーティクル更新
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.life -= dt;
+                if (p.isRing) {
+                    const sc = 1 + (1 - p.life / p.maxLife) * 28;
+                    p.mesh.scale.set(sc, sc, 1);
+                    p.mesh.material.opacity = p.life / p.maxLife;
+                } else {
+                    p.mesh.position.addScaledVector(p.vel, dt);
+                    p.mesh.material.opacity = Math.max(0, p.life / p.maxLife);
+                }
+                if (p.life <= 0) {
+                    scene.remove(p.mesh);
+                    particles.splice(i, 1);
+                }
+            }
+
+            if (state.cameraShake > 0) {
+                state.cameraShake = Math.max(0, state.cameraShake - dt * 1.8);
+            }
+
+            sendNetworkSync(dt);
+            updateHUD();
+        }
+
+        function updateTrajectoryGuide() {
+            if (!state.isPlaying || state.role === 'driver') {
+                trajectoryLine.visible = false;
+                return;
+            }
+            trajectoryLine.visible = true;
+            truckRoot.updateMatrixWorld(true);
+            const startPos = new THREE.Vector3();
+            muzzlePoint.getWorldPosition(startPos);
+
+            const worldQuat = new THREE.Quaternion();
+            cannonPitchGroup.getWorldQuaternion(worldQuat);
+            const vel = new THREE.Vector3(0, 0, -1).applyQuaternion(worldQuat).normalize().multiplyScalar(70);
+
+            const positions = trajectoryLine.geometry.attributes.position.array;
+            for (let i = 0; i < 24; i++) {
+                const t = i * 0.08;
+                positions[i * 3] = startPos.x + vel.x * t;
+                positions[i * 3 + 1] = Math.max(0.05, startPos.y + vel.y * t - 0.5 * 18.5 * t * t);
+                positions[i * 3 + 2] = startPos.z + vel.z * t;
+            }
+            trajectoryLine.geometry.attributes.position.needsUpdate = true;
+        }
+
+        function updateHUD() {
+            const mRatio = (state.monsterHP / state.maxMonsterHP) * 100;
+            document.getElementById('monster-hp-bar').style.width = `${mRatio}%`;
+            document.getElementById('monster-hp-text').textContent = `${Math.ceil(state.monsterHP)} / ${state.maxMonsterHP}`;
+
+            const badge = document.getElementById('monster-state-badge');
+            if (state.scaredTimer > 0) {
+                badge.textContent = `😱 ビビり怯み中 (${state.scaredTimer.toFixed(1)}s)`;
+                badge.className = 'text-xs font-black px-2 py-0.5 rounded-full bg-sky-500/30 text-sky-200 border border-sky-400 animate-pulse';
+            } else {
+                badge.textContent = '🔥 追跡中';
+                badge.className = 'text-xs font-bold px-2 py-0.5 rounded-full bg-rose-500/30 text-rose-200 border border-rose-400/50';
+            }
+
+            document.getElementById('game-timer').textContent = formatTime(state.elapsedTime);
+
+            const tRatio = (state.truckHP / state.maxTruckHP) * 100;
+            document.getElementById('truck-hp-bar').style.width = `${tRatio}%`;
+            document.getElementById('truck-hp-text').textContent = `${Math.ceil(tRatio)}%`;
+
+            const kmh = Math.round(Math.abs(state.truckSpeed) * 3.4);
+            document.getElementById('speed-val').textContent = kmh;
+            const gearBadge = document.getElementById('gear-badge');
+            if (state.truckSpeed < -0.5) {
+                gearBadge.textContent = 'R';
+                gearBadge.className = 'font-tech font-black text-sm px-2.5 py-1 rounded-lg bg-rose-950 border border-rose-500 text-rose-400';
+            } else {
+                gearBadge.textContent = 'D';
+                gearBadge.className = 'font-tech font-black text-sm px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-600 text-sky-400';
+            }
+
+            const hornReadyRatio = Math.max(0, 1 - state.hornCooldown / state.maxHornCooldown) * 100;
+            document.getElementById('horn-cooldown-bar').style.width = `${hornReadyRatio}%`;
+            document.getElementById('horn-status-text').textContent = state.hornCooldown <= 0 ? 'OK!' : 'チャージ中';
+
+            const reloadRatio = Math.max(0, 1 - state.cannonReload / state.maxCannonReload) * 100;
+            document.getElementById('cannon-reload-bar').style.width = `${reloadRatio}%`;
+            const cText = document.getElementById('cannon-status-text');
+            if (state.cannonReload <= 0) {
+                cText.textContent = '装填完了！';
+                cText.className = 'font-bold text-emerald-400';
+            } else {
+                cText.textContent = '装填中...';
+                cText.className = 'font-bold text-amber-400';
+            }
+        }
+
+        /**
+         * ============================================================================
+         * 11. RENDER LOOP (IMMEDIATE START FOR LIVE PREVIEW & WEBXR VR)
+         * ============================================================================
+         */
+        let lastTime = performance.now();
+
+        function renderLoop(now) {
+            const dt = Math.min(0.05, (now - lastTime) / 1000);
+            lastTime = now;
+
+            // タイトル画面でも背景のポップ軽トラ＆怪獣の3Dワールドをリアルタイム描画
+            if (!state.isPlaying && !state.isGameOver) {
+                const t = now * 0.00045;
+                truckRoot.position.copy(state.truckPos);
+                monsterGroup.position.copy(state.monsterPos);
+                fuseSpark.scale.setScalar(0.8 + Math.sin(now * 0.03) * 0.35);
+
+                desktopCamera.position.set(Math.sin(t) * 14, 4.2, 46 + Math.cos(t) * 8);
+                desktopCamera.lookAt(0, 2.2, 12);
+                renderer.render(scene, desktopCamera);
+                return;
+            }
+
+            updateSimulation(dt);
+
+            if (renderer.xr.isPresenting) {
+                renderer.render(scene, vrCamera);
+            } else {
+                truckRoot.updateMatrixWorld(true);
+                const shakeX = (Math.random() - 0.5) * state.cameraShake;
+                const shakeY = (Math.random() - 0.5) * state.cameraShake;
+
+                if (state.role === 'driver') {
+                    // 中央コックピット（X = 0）からのドライバー視点
+                    const camPos = new THREE.Vector3(shakeX, 1.24 + shakeY, 0.92).applyMatrix4(truckBodyGroup.matrixWorld);
+                    const lookTarget = new THREE.Vector3(0, 1.15, 6.0).applyMatrix4(truckBodyGroup.matrixWorld);
+                    desktopCamera.position.copy(camPos);
+                    desktopCamera.lookAt(lookTarget);
+                } else {
+                    // 荷台大砲（X = 0）のすぐ後ろからのガンナー視点
+                    cannonYawGroup.updateMatrixWorld(true);
+                    const camPos = new THREE.Vector3(shakeX, 0.72 + shakeY, 0.85).applyMatrix4(cannonYawGroup.matrixWorld);
+                    const lookTarget = new THREE.Vector3(0, 0.35 + Math.sin(state.cannonPitch) * 4.0, -4.0).applyMatrix4(cannonYawGroup.matrixWorld);
+                    desktopCamera.position.copy(camPos);
+                    desktopCamera.lookAt(lookTarget);
+                }
+
+                renderer.render(scene, desktopCamera);
+            }
+        }
+
+        window.addEventListener('resize', () => {
+            const w = window.innerWidth;
+            const h = window.innerHeight;
+            desktopCamera.aspect = w / h;
+            desktopCamera.updateProjectionMatrix();
+            renderer.setSize(w, h);
+        });
+
+        // ページ読み込み完了後すぐにレンダリングループを開始
+        window.addEventListener('load', () => {
+            renderer.setAnimationLoop(renderLoop);
+        });
+    </script>
+</body>
+</html>
