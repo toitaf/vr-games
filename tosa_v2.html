@@ -1,0 +1,1790 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>VR Basketball Free Throw Showdown</title>
+  <!-- A-Frame (WebXR / VR対応) -->
+  <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
+  <!-- 2台のVRゴーグル間通信用 PeerJS (CDN) -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #090d16;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      color: #f8fafc;
+    }
+
+    /* 上部HUDオーバーレイ */
+    #hud-overlay {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      pointer-events: none;
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 12px 16px;
+    }
+
+    .scoreboard-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      background: rgba(15, 23, 42, 0.88);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 16px;
+      padding: 10px 20px;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.55);
+      max-width: 720px;
+      width: 100%;
+    }
+
+    .player-card {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-width: 96px;
+      padding: 6px 12px;
+      border-radius: 12px;
+      background: rgba(30, 41, 59, 0.65);
+      border: 2px solid transparent;
+      transition: all 0.2s ease;
+    }
+    .player-card.active-p1 {
+      border-color: #ef4444;
+      background: rgba(239, 68, 68, 0.18);
+      box-shadow: 0 0 16px rgba(239, 68, 68, 0.35);
+    }
+    .player-card.active-p2 {
+      border-color: #3b82f6;
+      background: rgba(59, 130, 246, 0.18);
+      box-shadow: 0 0 16px rgba(59, 130, 246, 0.35);
+    }
+
+    .player-label {
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      color: #cbd5e1;
+    }
+    .player-score {
+      font-size: 28px;
+      font-weight: 900;
+      line-height: 1.1;
+      color: #ffffff;
+    }
+
+    .center-timer-box {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+    }
+    .phase-badge {
+      font-size: 11px;
+      font-weight: 800;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: #f97316;
+      color: #fff;
+      letter-spacing: 0.06em;
+      margin-bottom: 4px;
+    }
+    .timer-value {
+      font-size: 32px;
+      font-weight: 900;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: 0.04em;
+      color: #facc15;
+    }
+    .timer-value.urgent {
+      color: #ef4444;
+      animation: pulseUrgent 0.6s infinite alternate;
+    }
+
+    @keyframes pulseUrgent {
+      from { transform: scale(1); }
+      to { transform: scale(1.08); }
+    }
+
+    /* 中央スタート／結果モーダル */
+    #center-modal {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 30;
+      background: rgba(2, 6, 23, 0.68);
+      backdrop-filter: blur(6px);
+      padding: 16px;
+    }
+    #center-modal.hidden {
+      display: none;
+    }
+
+    .modal-card {
+      background: linear-gradient(145deg, rgba(15, 23, 42, 0.96), rgba(30, 41, 59, 0.96));
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 22px;
+      padding: 24px 26px;
+      max-width: 520px;
+      width: 100%;
+      text-align: center;
+      box-shadow: 0 24px 48px rgba(0, 0, 0, 0.7);
+      pointer-events: auto;
+    }
+
+    .modal-title {
+      font-size: 24px;
+      font-weight: 900;
+      margin: 0 0 8px;
+      background: linear-gradient(90deg, #fb923c, #facc15);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .modal-desc {
+      font-size: 13px;
+      color: #cbd5e1;
+      line-height: 1.5;
+      margin: 0 0 16px;
+    }
+
+    .mode-select-row {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .mode-btn {
+      flex: 1;
+      padding: 11px 10px;
+      border-radius: 12px;
+      border: 2px solid rgba(148, 163, 184, 0.35);
+      background: rgba(30, 41, 59, 0.85);
+      color: #e2e8f0;
+      font-size: 13px;
+      font-weight: 800;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .mode-btn.selected {
+      border-color: #f97316;
+      background: rgba(249, 115, 22, 0.25);
+      color: #ffffff;
+      box-shadow: 0 0 14px rgba(249, 115, 22, 0.35);
+    }
+
+    .room-box {
+      background: rgba(15, 23, 42, 0.8);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      border-radius: 12px;
+      padding: 10px 12px;
+      margin-bottom: 14px;
+      font-size: 12px;
+      color: #cbd5e1;
+    }
+    .room-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      margin-top: 6px;
+    }
+    .room-input {
+      width: 110px;
+      padding: 6px 10px;
+      border-radius: 8px;
+      border: 1px solid #475569;
+      background: #0f172a;
+      color: #facc15;
+      font-size: 15px;
+      font-weight: 800;
+      text-align: center;
+      letter-spacing: 0.12em;
+    }
+    .room-connect-btn {
+      padding: 6px 12px;
+      border-radius: 8px;
+      border: none;
+      background: #0284c7;
+      color: #fff;
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .btn-row {
+      display: flex;
+      gap: 12px;
+      justify-content: center;
+    }
+
+    .action-btn {
+      flex: 1;
+      padding: 14px 16px;
+      border-radius: 14px;
+      border: none;
+      font-size: 15px;
+      font-weight: 900;
+      color: #fff;
+      cursor: pointer;
+      transition: transform 0.12s ease, filter 0.15s ease;
+    }
+    .action-btn:hover {
+      filter: brightness(1.1);
+      transform: translateY(-1px);
+    }
+    .action-btn:active {
+      transform: translateY(1px);
+    }
+    .btn-orange {
+      background: linear-gradient(135deg, #f97316, #ea580c);
+      box-shadow: 0 6px 18px rgba(234, 88, 12, 0.45);
+    }
+    .btn-blue {
+      background: linear-gradient(135deg, #3b82f6, #1d4ed8);
+      box-shadow: 0 6px 18px rgba(37, 99, 235, 0.45);
+    }
+
+    /* 下部操作ガイド＆パワーゲージ（非VR時のPC・スマホ操作用） */
+    #bottom-controls {
+      position: fixed;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      width: 92%;
+      max-width: 480px;
+      pointer-events: none;
+    }
+
+    .power-meter-wrap {
+      width: 100%;
+      height: 16px;
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      border-radius: 999px;
+      overflow: hidden;
+      padding: 2px;
+      display: none;
+    }
+    .power-meter-wrap.visible {
+      display: block;
+    }
+    .power-meter-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #22c55e, #eab308, #ef4444);
+      transition: width 0.04s linear;
+    }
+
+    .bottom-tip {
+      background: rgba(15, 23, 42, 0.82);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 12px;
+      padding: 8px 14px;
+      font-size: 12px;
+      color: #e2e8f0;
+      text-align: center;
+    }
+
+    /* ゴール演出トースト */
+    #score-toast {
+      position: fixed;
+      top: 105px;
+      left: 50%;
+      transform: translateX(-50%) scale(0.85);
+      z-index: 25;
+      font-size: 28px;
+      font-weight: 900;
+      color: #facc15;
+      text-shadow: 0 4px 16px rgba(0, 0, 0, 0.85);
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    #score-toast.show {
+      opacity: 1;
+      transform: translateX(-50%) scale(1.05);
+    }
+
+    /* 終了画面 */
+    #terminated-screen {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: #020617;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 24px;
+    }
+    #terminated-screen.active {
+      display: flex;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 上部スコアボード -->
+  <div id="hud-overlay">
+    <div class="scoreboard-bar">
+      <div id="card-p1" class="player-card active-p1">
+        <span class="player-label">PLAYER 1 (赤)</span>
+        <span id="hud-score-p1" class="player-score">0</span>
+      </div>
+
+      <div class="center-timer-box">
+        <span id="hud-phase-badge" class="phase-badge">READY</span>
+        <span id="hud-timer" class="timer-value">01:30</span>
+      </div>
+
+      <div id="card-p2" class="player-card">
+        <span class="player-label">PLAYER 2 (青)</span>
+        <span id="hud-score-p2" class="player-score">0</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 得点ポップアップ -->
+  <div id="score-toast">+2 PTS!</div>
+
+  <!-- スタート／結果モーダル -->
+  <div id="center-modal">
+    <div class="modal-card">
+      <h1 id="modal-title" class="modal-title">VR BASKETBALL SHOWDOWN</h1>
+      <p id="modal-desc" class="modal-desc">
+        VRコントローラーのグリップ（またはトリガー）を握ってボールを持ち、腕を振る速さと角度でシュート！<br>
+        PC/スマホでは画面スワイプまたは長押し離しで投げられます。
+      </p>
+
+      <!-- 1人 / 2人同時対戦 選択 -->
+      <div id="mode-select-group" class="mode-select-row">
+        <button id="btn-mode-solo" class="mode-btn" type="button">👤 1人で遊ぶ (SOLO)</button>
+        <button id="btn-mode-2p" class="mode-btn selected" type="button">👥 2人で同時対戦 (2P)</button>
+      </div>
+
+      <!-- 2P時のVRゴーグル担当ロール＆ルーム接続 -->
+      <div id="p2-setup-box">
+        <div class="mode-select-row" style="margin-bottom: 10px;">
+          <button id="btn-role-p1" class="mode-btn selected" type="button">🥽 自分は 1P (赤/左)</button>
+          <button id="btn-role-p2" class="mode-btn" type="button">🥽 自分は 2P (青/右)</button>
+        </div>
+
+        <div class="room-box">
+          <div>2台のVRゴーグルで対戦する場合（同じ4桁番号で接続）</div>
+          <div class="room-row">
+            <span>ROOM:</span>
+            <input id="room-code-input" class="room-input" type="text" maxlength="4" value="2026" />
+            <button id="btn-room-connect" class="room-connect-btn" type="button">接続</button>
+          </div>
+          <div id="room-status-text" style="margin-top:4px; font-size:11px; color:#38bdf8;">同ブラウザ内自動同期ON / ルーム番号で別VR機器とも接続可能</div>
+        </div>
+      </div>
+
+      <div id="modal-action-buttons" class="btn-row">
+        <button id="btn-start-90" class="action-btn btn-orange" type="button">1分30秒 スタート</button>
+        <button id="btn-start-120" class="action-btn btn-blue" type="button">2分 スタート</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 下部操作ガイド＆パワーゲージ -->
+  <div id="bottom-controls">
+    <div id="power-meter-wrap" class="power-meter-wrap">
+      <div id="power-meter-fill" class="power-meter-fill"></div>
+    </div>
+    <div id="bottom-tip" class="bottom-tip">
+      【VR】左スティック移動 / 右スティック回転 / グリップで掴んで振って離す ／ 【PC】WASD移動・ドラッグ回転・クリック長押しシュート
+    </div>
+  </div>
+
+  <!-- 試合終了後の強制終了画面 -->
+  <div id="terminated-screen">
+    <h1 id="terminated-title" style="font-size:32px; color:#facc15; margin-bottom:12px;">GAME FINISHED</h1>
+    <p id="terminated-score" style="font-size:22px; font-weight:800; margin-bottom:16px;"></p>
+    <p style="color:#94a3b8; font-size:14px;">試合が終了したためプログラムを終了しました。</p>
+  </div>
+
+  <!-- A-Frame 3D / WebXR シーン -->
+  <a-scene
+    id="vr-scene"
+    renderer="antialias: true; colorManagement: true;"
+    vr-mode-ui="enabled: true"
+    background="color: #0b1120"
+    vr-game-loop
+  >
+    <!-- ライティング -->
+    <a-entity light="type: ambient; color: #cbd5e1; intensity: 0.75"></a-entity>
+    <a-entity light="type: directional; color: #ffffff; intensity: 0.95" position="2 8 4"></a-entity>
+    <a-entity light="type: point; color: #fb923c; intensity: 0.7; distance: 12" position="0 4.2 -3.8"></a-entity>
+
+    <!-- 体育館コート床＆ライン -->
+    <a-plane position="0 0 -1" rotation="-90 0 0" width="14" height="13" color="#b45309" roughness="0.55"></a-plane>
+    <a-plane position="0 0.002 -2.1" rotation="-90 0 0" width="4.9" height="5.8" color="#92400e"></a-plane>
+    <!-- フリースローライン＆3Pライン装飾 -->
+    <a-box position="0 0.004 0" width="4.9" height="0.005" depth="0.06" color="#f8fafc"></a-box>
+    <a-ring position="0 0.004 0" rotation="-90 0 0" radius-inner="1.77" radius-outer="1.83" color="#f8fafc"></a-ring>
+    <a-ring position="0 0.004 -3.82" rotation="-90 0 0" radius-inner="6.2" radius-outer="6.26" theta-start="-90" theta-length="180" color="#f8fafc"></a-ring>
+
+    <!-- 体育館の壁と天井フレーム（360度立体空間） -->
+    <a-box position="0 3.5 -7.5" width="14" height="7" depth="0.2" color="#1e293b"></a-box>
+    <a-box position="0 3.5 5.5" width="14" height="7" depth="0.2" color="#1e293b"></a-box>
+    <a-box position="-7 3.5 -1" width="0.2" height="7" depth="13" color="#0f172a"></a-box>
+    <a-box position="7 3.5 -1" width="0.2" height="7" depth="13" color="#0f172a"></a-box>
+    <!-- 天井フレーム＆照明 -->
+    <a-box position="0 7.0 -1" width="14" height="0.2" depth="13" color="#0b1120"></a-box>
+    <a-box position="0 6.85 -2.5" width="8" height="0.1" depth="0.4" color="#38bdf8" emissive="#38bdf8" emissive-intensity="0.4"></a-box>
+    <a-box position="0 6.85 1.5" width="8" height="0.1" depth="0.4" color="#fb923c" emissive="#fb923c" emissive-intensity="0.4"></a-box>
+    <!-- 左右・背後の観客ベンチ（360度見回した際の立体目印） -->
+    <a-box position="-5.8 0.5 -1" width="1.4" height="0.8" depth="9" color="#334155"></a-box>
+    <a-box position="5.8 0.5 -1" width="1.4" height="0.8" depth="9" color="#334155"></a-box>
+    <a-box position="0 0.5 4.4" width="9" height="0.8" depth="1.2" color="#334155"></a-box>
+
+    <!-- バスケットゴール一式（標準規格バランス配置: フリースローラインから約4.2m先、リング高さ3.05m） -->
+    <a-entity id="hoop-assembly" position="0 0 -4.2">
+      <!-- 支柱 -->
+      <a-box position="0 1.8 -0.65" width="0.24" height="3.6" depth="0.24" color="#334155"></a-box>
+      <a-box position="0 3.35 -0.35" width="0.22" height="0.22" depth="0.65" color="#334155"></a-box>
+      <!-- バックボード（透明アクリル＋白枠） -->
+      <a-box id="backboard" position="0 3.35 -0.05" width="1.8" height="1.05" depth="0.06" color="#e2e8f0" opacity="0.45"></a-box>
+      <!-- バックボード外枠 -->
+      <a-box position="0 3.86 -0.04" width="1.84" height="0.04" depth="0.07" color="#ffffff"></a-box>
+      <a-box position="0 2.84 -0.04" width="1.84" height="0.04" depth="0.07" color="#ffffff"></a-box>
+      <a-box position="-0.9 3.35 -0.04" width="0.04" height="1.05" depth="0.07" color="#ffffff"></a-box>
+      <a-box position="0.9 3.35 -0.04" width="0.04" height="1.05" depth="0.07" color="#ffffff"></a-box>
+      <!-- シューターズスクエア（内枠） -->
+      <a-box position="0 3.48 -0.015" width="0.59" height="0.03" depth="0.02" color="#ef4444"></a-box>
+      <a-box position="0 3.06 -0.015" width="0.59" height="0.03" depth="0.02" color="#ef4444"></a-box>
+      <a-box position="-0.28 3.27 -0.015" width="0.03" height="0.45" depth="0.02" color="#ef4444"></a-box>
+      <a-box position="0.28 3.27 -0.015" width="0.03" height="0.45" depth="0.02" color="#ef4444"></a-box>
+
+      <!-- リング（高さ Y = 3.05m, 中心 Z = -3.82m） -->
+      <a-torus
+        id="rim-torus"
+        position="0 3.05 0.38"
+        rotation="90 0 0"
+        radius="0.23"
+        radius-tubular="0.018"
+        color="#ea580c"
+      ></a-torus>
+
+      <!-- ゴールネット（シュート通過時に揺れる） -->
+      <a-cone
+        id="hoop-net"
+        position="0 2.82 0.38"
+        rotation="180 0 0"
+        radius-bottom="0.22"
+        radius-top="0.14"
+        height="0.44"
+        open-ended="true"
+        wireframe="true"
+        color="#f8fafc"
+      ></a-cone>
+    </a-entity>
+
+    <!-- 3D 空間内スコアボード（VRゴーグル装着中でも見やすい位置） -->
+    <a-entity id="vr-scoreboard" position="0 4.55 -4.15">
+      <a-box width="2.8" height="0.85" depth="0.12" color="#0f172a"></a-box>
+      <a-entity id="vr-score-p1" position="-0.85 0.05 0.08" text="value: 1P: 0; align: center; color: #f87171; width: 3.2;"></a-entity>
+      <a-entity id="vr-timer-text" position="0 0.08 0.08" text="value: 01:30; align: center; color: #facc15; width: 3.6;"></a-entity>
+      <a-entity id="vr-status-text" position="0 -0.22 0.08" text="value: READY; align: center; color: #cbd5e1; width: 2.2;"></a-entity>
+      <a-entity id="vr-score-p2" position="0.85 0.05 0.08" text="value: 2P: 0; align: center; color: #60a5fa; width: 3.2;"></a-entity>
+    </a-entity>
+
+    <!-- VR空間内メニューパネル（VRヘッドセット内からレーザーで直接選択可能） -->
+    <a-entity id="vr-menu-panel" position="0 1.55 -1.45" rotation="-10 0 0">
+      <a-box width="1.7" height="1.05" depth="0.06" color="#0f172a" opacity="0.92"></a-box>
+      <a-entity id="vr-panel-title" position="0 0.38 0.04" text="value: VR BASKETBALL; align: center; color: #fb923c; width: 2.4;"></a-entity>
+      <a-entity id="vr-panel-sub" position="0 0.24 0.04" text="value: GRIP BALL & SWING TO SHOOT!; align: center; color: #e2e8f0; width: 1.6;"></a-entity>
+
+      <a-box id="vr-btn-solo" class="vr-clickable" position="-0.4 0.04 0.04" width="0.72" height="0.16" depth="0.05" color="#334155">
+        <a-entity position="0 0 0.03" text="value: 1P SOLO; align: center; color: #ffffff; width: 1.5;"></a-entity>
+      </a-box>
+      <a-box id="vr-btn-2p" class="vr-clickable" position="0.4 0.04 0.04" width="0.72" height="0.16" depth="0.05" color="#f97316">
+        <a-entity position="0 0 0.03" text="value: 2P BATTLE; align: center; color: #ffffff; width: 1.5;"></a-entity>
+      </a-box>
+
+      <a-box id="vr-btn-role1" class="vr-clickable" position="-0.4 -0.15 0.04" width="0.72" height="0.14" depth="0.05" color="#ef4444">
+        <a-entity position="0 0 0.03" text="value: I AM 1P (RED); align: center; color: #ffffff; width: 1.4;"></a-entity>
+      </a-box>
+      <a-box id="vr-btn-role2" class="vr-clickable" position="0.4 -0.15 0.04" width="0.72" height="0.14" depth="0.05" color="#334155">
+        <a-entity position="0 0 0.03" text="value: I AM 2P (BLUE); align: center; color: #ffffff; width: 1.4;"></a-entity>
+      </a-box>
+
+      <a-box id="vr-btn-90" class="vr-clickable" position="-0.4 -0.35 0.04" width="0.72" height="0.18" depth="0.05" color="#ea580c">
+        <a-entity position="0 0 0.03" text="value: START 90s; align: center; color: #ffffff; width: 1.6;"></a-entity>
+      </a-box>
+      <a-box id="vr-btn-120" class="vr-clickable" position="0.4 -0.35 0.04" width="0.72" height="0.18" depth="0.05" color="#2563eb">
+        <a-entity position="0 0 0.03" text="value: START 120s; align: center; color: #ffffff; width: 1.6;"></a-entity>
+      </a-box>
+    </a-entity>
+
+    <!-- 対戦相手プレイヤーの3Dアバター（2P対戦時にリアルタイム表示） -->
+    <a-entity id="opponent-avatar" position="0.45 0 0">
+      <!-- 頭部（VRヘッドセット風） -->
+      <a-entity id="opp-head" position="0 1.62 0">
+        <a-sphere radius="0.13" color="#3b82f6"></a-sphere>
+        <a-box position="0 0.01 -0.11" width="0.2" height="0.09" depth="0.08" color="#0f172a"></a-box>
+        <a-entity id="opp-name" position="0 0.28 0" text="value: PLAYER 2; align: center; color: #60a5fa; width: 1.8;"></a-entity>
+      </a-entity>
+      <!-- 胴体 -->
+      <a-cylinder id="opp-body" position="0 1.15 0" radius="0.18" height="0.65" color="#1d4ed8"></a-cylinder>
+      <!-- 両手＆相手が持っているボール -->
+      <a-sphere id="opp-left-hand" position="-0.24 1.25 -0.22" radius="0.06" color="#93c5fd"></a-sphere>
+      <a-sphere id="opp-right-hand" position="0.24 1.25 -0.22" radius="0.06" color="#93c5fd">
+        <a-sphere id="opp-held-ball" position="0 0.06 -0.08" radius="0.12" color="#ea580c"></a-sphere>
+      </a-sphere>
+    </a-entity>
+
+    <!-- プレイヤーリグ（1P・2P共通のVRヘッドセット＆左右コントローラー・360度移動回転設定） -->
+    <a-entity id="player-rig" position="-0.45 0 0" vr-locomotion>
+      <a-camera id="player-camera" position="0 1.65 0" look-controls="pointerLockEnabled: false" wasd-controls="enabled: true; acceleration: 28"></a-camera>
+
+      <!-- 左手VRコントローラー（左スティック移動＋グリップでボールを掴む・離して投げる） -->
+      <a-entity
+        id="left-hand"
+        hand-controls="hand: left; handModelStyle: lowPoly; color: #f8fafc"
+        laser-controls="hand: left"
+        raycaster="objects: .vr-clickable; far: 6"
+        vr-throw-controller="hand: left"
+      ></a-entity>
+
+      <!-- 右手VRコントローラー（右スティック360度回転＋グリップでボールを掴む・離して投げる） -->
+      <a-entity
+        id="right-hand"
+        hand-controls="hand: right; handModelStyle: lowPoly; color: #f8fafc"
+        laser-controls="hand: right"
+        raycaster="objects: .vr-clickable; far: 6"
+        vr-throw-controller="hand: right"
+      ></a-entity>
+    </a-entity>
+
+    <!-- 投球角度プレビュードット（コントローラーの向きに応じた弾道ガイド） -->
+    <a-entity id="aim-guide-container" visible="false">
+      <a-sphere id="aim-dot-0" radius="0.024" color="#facc15" opacity="0.85"></a-sphere>
+      <a-sphere id="aim-dot-1" radius="0.020" color="#facc15" opacity="0.70"></a-sphere>
+      <a-sphere id="aim-dot-2" radius="0.016" color="#facc15" opacity="0.55"></a-sphere>
+      <a-sphere id="aim-dot-3" radius="0.012" color="#facc15" opacity="0.40"></a-sphere>
+    </a-entity>
+
+    <!-- 手元ボールラック（プレイヤー移動に追従して常に新しいボールが補充される） -->
+    <a-cylinder id="ball-rack" position="-0.05 0.42 -0.42" radius="0.16" height="0.84" color="#334155"></a-cylinder>
+
+    <!-- バスケットボールプール用コンテナ -->
+    <a-entity id="balls-container"></a-entity>
+  </a-scene>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // ==========================================
+      // 1. ゲーム定数＆状態管理
+      // ==========================================
+      const GRAVITY = -9.8;
+      const BALL_RADIUS = 0.12;
+      const RIM_CENTER = new THREE.Vector3(0, 3.05, -3.82);
+      const RIM_RADIUS = 0.23;
+      const RIM_TUBE_RADIUS = 0.018;
+      const BACKBOARD_Z = -4.22;
+      const MAX_BALLS = 14;
+
+      const state = {
+        phase: 'MENU', // 'MENU' | 'PLAYING' | 'GAMEOVER' | 'TERMINATED'
+        gameMode: '2P', // 'SOLO' | '2P'
+        localRole: 1, // 1 | 2
+        duration: 90,
+        timeLeft: 90,
+        scores: { 1: 0, 2: 0 },
+        roomCode: '2026'
+      };
+
+      const balls = [];
+      let nextBallIdx = 0;
+
+      // ==========================================
+      // 2. Web Audio API 効果音シンセサイザー
+      // ==========================================
+      const SoundFX = {
+        ctx: null,
+        ensure() {
+          if (!this.ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtx) this.ctx = new AudioCtx();
+          }
+          if (this.ctx && this.ctx.state === 'suspended') {
+            this.ctx.resume().catch(() => {});
+          }
+        },
+        playTone(freq, duration, type = 'sine', gainVal = 0.2) {
+          this.ensure();
+          if (!this.ctx) return;
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, now);
+          gain.gain.setValueAtTime(gainVal, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + duration);
+        },
+        playGrab() {
+          this.playTone(260, 0.06, 'sine', 0.12);
+        },
+        playThrow() {
+          this.playTone(190, 0.12, 'triangle', 0.18);
+        },
+        playBounce(speed) {
+          const vol = Math.min(0.28, Math.max(0.04, speed * 0.04));
+          this.playTone(115, 0.09, 'sine', vol);
+        },
+        playRimHit() {
+          this.playTone(340, 0.11, 'square', 0.14);
+        },
+        playScore(isSwish) {
+          this.playTone(587.33, 0.12, 'triangle', 0.25);
+          setTimeout(() => this.playTone(880, 0.25, 'triangle', 0.28), 90);
+          if (isSwish) {
+            setTimeout(() => this.playTone(1174.66, 0.3, 'sine', 0.22), 180);
+          }
+        },
+        playBuzzer() {
+          this.playTone(145, 0.85, 'sawtooth', 0.28);
+        }
+      };
+
+      // ==========================================
+      // 3. VR 360度移動・回転＆コントローラー投球コンポーネント
+      // ==========================================
+      if (typeof AFRAME !== 'undefined' && !AFRAME.components['vr-game-loop']) {
+        AFRAME.registerComponent('vr-game-loop', {
+          tick: function (time, delta) {
+            if (!delta || delta <= 0) return;
+            const dt = Math.min(0.05, Math.max(0.001, delta / 1000));
+            Game.stepPhysics(dt);
+          }
+        });
+      }
+
+      if (typeof AFRAME !== 'undefined' && !AFRAME.components['vr-locomotion']) {
+        AFRAME.registerComponent('vr-locomotion', {
+          init: function () {
+            this.leftAxis = { x: 0, y: 0 };
+            this.rightAxis = { x: 0, y: 0 };
+            this.snapCooldown = 0;
+
+            const bindStick = (elId, targetAxis) => {
+              const el = document.getElementById(elId);
+              if (!el) return;
+              const onAxis = (evt) => {
+                const axis = evt.detail && evt.detail.axis;
+                if (!axis) return;
+                // Meta Quest (axes[2], axes[3]) と標準コントローラー (axes[0], axes[1]) の両方に対応
+                const ax = Math.abs(axis[2] || 0) > Math.abs(axis[0] || 0) ? (axis[2] || 0) : (axis[0] || 0);
+                const ay = Math.abs(axis[3] || 0) > Math.abs(axis[1] || 0) ? (axis[3] || 0) : (axis[1] || 0);
+                targetAxis.x = ax;
+                targetAxis.y = ay;
+              };
+              el.addEventListener('thumbstickmoved', onAxis);
+              el.addEventListener('axismove', onAxis);
+            };
+
+            bindStick('left-hand', this.leftAxis);
+            bindStick('right-hand', this.rightAxis);
+          },
+          tick: function (time, delta) {
+            if (state.phase === 'TERMINATED') return;
+            const dt = Math.min(0.05, delta / 1000);
+            if (this.snapCooldown > 0) this.snapCooldown -= dt;
+
+            // 右スティック左右で30度スナップ回転（360度自由に向き変更可能）
+            if (Math.abs(this.rightAxis.x) > 0.65 && this.snapCooldown <= 0) {
+              const turnDir = this.rightAxis.x > 0 ? -1 : 1;
+              this.el.object3D.rotation.y += THREE.MathUtils.degToRad(30 * turnDir);
+              this.snapCooldown = 0.28;
+            }
+
+            // 左スティックで向いている方向基準の360度スムーズ移動
+            const moveX = Math.abs(this.leftAxis.x) > 0.15 ? this.leftAxis.x : 0;
+            const moveZ = Math.abs(this.leftAxis.y) > 0.15 ? this.leftAxis.y : 0;
+            if (moveX !== 0 || moveZ !== 0) {
+              const cam = document.getElementById('player-camera');
+              const headQuat = new THREE.Quaternion();
+              if (cam) {
+                cam.object3D.getWorldQuaternion(headQuat);
+              } else {
+                this.el.object3D.getWorldQuaternion(headQuat);
+              }
+              const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(headQuat);
+              forward.y = 0;
+              if (forward.lengthSq() > 0.0001) forward.normalize();
+              const right = new THREE.Vector3(1, 0, 0).applyQuaternion(headQuat);
+              right.y = 0;
+              if (right.lengthSq() > 0.0001) right.normalize();
+
+              const speed = 2.6;
+              this.el.object3D.position.addScaledVector(forward, -moveZ * speed * dt);
+              this.el.object3D.position.addScaledVector(right, moveX * speed * dt);
+            }
+
+            // コート内安全エリアにクランプ（360度どこへでも移動可能）
+            const pos = this.el.object3D.position;
+            pos.x = Math.max(-4.5, Math.min(4.5, pos.x));
+            pos.z = Math.max(-3.0, Math.min(3.6, pos.z));
+          }
+        });
+      }
+
+      if (typeof AFRAME !== 'undefined' && !AFRAME.components['vr-throw-controller']) {
+        AFRAME.registerComponent('vr-throw-controller', {
+          schema: {
+            hand: { type: 'string', default: 'right' }
+          },
+          init: function () {
+            this.isHolding = false;
+            this.heldBall = null;
+            this.history = [];
+            this.worldPos = new THREE.Vector3();
+            this.worldQuat = new THREE.Quaternion();
+
+            const onGripDown = () => this.grabBall();
+            const onGripUp = () => this.releaseBall();
+
+            // グリップ（握り）とトリガーの両方で直感的に掴んで離せるように設定
+            this.el.addEventListener('gripdown', onGripDown);
+            this.el.addEventListener('gripup', onGripUp);
+            this.el.addEventListener('triggerdown', onGripDown);
+            this.el.addEventListener('triggerup', onGripUp);
+          },
+          tick: function (time, delta) {
+            if (state.phase === 'TERMINATED') return;
+
+            this.el.object3D.getWorldPosition(this.worldPos);
+            this.el.object3D.getWorldQuaternion(this.worldQuat);
+
+            // 直近約120ms分のコントローラー位置・姿勢履歴を記録（速度・角度算出用）
+            this.history.push({
+              time: performance.now(),
+              pos: this.worldPos.clone(),
+              quat: this.worldQuat.clone()
+            });
+            while (this.history.length > 10) {
+              this.history.shift();
+            }
+
+            // ボールを握っている間は手の位置・向きに追従させ、投球角度ガイドを表示
+            if (this.isHolding && this.heldBall) {
+              const offset = new THREE.Vector3(0, -0.02, -0.10).applyQuaternion(this.worldQuat);
+              this.heldBall.pos.copy(this.worldPos).add(offset);
+              this.heldBall.el.object3D.position.copy(this.heldBall.pos);
+              this.heldBall.el.object3D.quaternion.copy(this.worldQuat);
+              this.updateAimGuide(this.heldBall.pos);
+            }
+          },
+          getControllerAimDirection: function () {
+            // コントローラーの先端方向（-Z）と上方向（+Y）をブレンドし、手首の傾き・角度を直感的に反映
+            const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(this.worldQuat);
+            const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.worldQuat);
+            return forward.multiplyScalar(0.82).addScaledVector(up, 0.57).normalize();
+          },
+          updateAimGuide: function (startPos) {
+            const guideContainer = document.getElementById('aim-guide-container');
+            if (!guideContainer) return;
+            guideContainer.setAttribute('visible', 'true');
+
+            const previewVel = this.computeSwingVelocity();
+            for (let i = 0; i < 4; i++) {
+              const dot = document.getElementById(`aim-dot-${i}`);
+              if (!dot) continue;
+              const t = (i + 1) * 0.09;
+              const px = startPos.x + previewVel.x * t;
+              const py = startPos.y + previewVel.y * t + 0.5 * GRAVITY * t * t;
+              const pz = startPos.z + previewVel.z * t;
+              dot.object3D.position.set(px, py, pz);
+            }
+          },
+          grabBall: function () {
+            if (state.phase === 'TERMINATED' || this.isHolding) return;
+            // コントローラーの現在位置から一定距離内にある「落ちている／ラックにあるボール」を探す
+            const ball = Game.findNearestGrabbableBall(this.worldPos, 0.55);
+            if (!ball) return;
+
+            this.isHolding = true;
+            this.heldBall = ball;
+            ball.state = 'HELD';
+            ball.vel.set(0, 0, 0);
+            ball.owner = state.localRole;
+            ball.el.setAttribute('color', '#ea580c');
+            SoundFX.playGrab();
+            this.pulseHaptic(0.45, 45);
+          },
+          releaseBall: function () {
+            if (!this.isHolding || !this.heldBall) return;
+            const ball = this.heldBall;
+            this.isHolding = false;
+            this.heldBall = null;
+
+            const guideContainer = document.getElementById('aim-guide-container');
+            if (guideContainer) guideContainer.setAttribute('visible', 'false');
+
+            // コントローラーの向き（角度）＋振り速度ベクトルを計算
+            const vel = this.computeSwingVelocity();
+            Game.throwBall(ball, ball.pos.clone(), vel, state.localRole, false);
+            this.pulseHaptic(0.7, 70);
+          },
+          computeSwingVelocity: function () {
+            // コントローラーの現在の向き（ピッチ・ヨー角）から基準の打ち出し角度ベクトルを取得
+            const aimDir = this.getControllerAimDirection();
+
+            if (this.history.length < 2) {
+              return aimDir.clone().multiplyScalar(6.5);
+            }
+
+            const latest = this.history[this.history.length - 1];
+            let base = this.history[0];
+            for (let i = this.history.length - 2; i >= 0; i--) {
+              if (latest.time - this.history[i].time >= 65) {
+                base = this.history[i];
+                break;
+              }
+            }
+
+            const dt = Math.max(0.016, (latest.time - base.time) / 1000);
+            const rawVel = new THREE.Vector3().subVectors(latest.pos, base.pos).divideScalar(dt);
+            const swingSpeed = rawVel.length();
+
+            if (swingSpeed < 0.45) {
+              // 振りが小さいときはコントローラーの向き（角度）そのままの方向へ軽く投げる
+              return aimDir.clone().multiplyScalar(6.2);
+            }
+
+            // 腕の振りベクトルとコントローラーの向き（角度）を融合（角度調整がダイレクトに効く）
+            const swingDir = rawVel.clone().normalize();
+            const blendedDir = swingDir.multiplyScalar(0.55).addScaledVector(aimDir, 0.45).normalize();
+
+            // 振り速度に応じた飛距離・初速（弱く振れば手前、強く振れば遠くまで飛ぶ）
+            const launchSpeed = Math.min(15.0, Math.max(4.2, swingSpeed * 1.55));
+            return blendedDir.multiplyScalar(launchSpeed);
+          },
+          pulseHaptic: function (intensity, durationMs) {
+            try {
+              const tracked = this.el.components['tracked-controls'];
+              const gamepad = tracked && tracked.controller && tracked.controller.gamepad;
+              if (gamepad && gamepad.hapticActuators && gamepad.hapticActuators[0]) {
+                gamepad.hapticActuators[0].pulse(intensity, durationMs);
+              }
+            } catch (e) {}
+          }
+        });
+      }
+
+      // ==========================================
+      // 4. 2台のVRゴーグル間リアルタイム同期（BroadcastChannel + PeerJS）
+      // ==========================================
+      const NetSync = {
+        bc: null,
+        peer: null,
+        conn: null,
+        lastRemoteTime: 0,
+        remotePose: {
+          headPos: new THREE.Vector3(0.45, 1.62, 0),
+          headRot: new THREE.Euler(0, 0, 0),
+          leftPos: new THREE.Vector3(0.22, 1.25, -0.22),
+          rightPos: new THREE.Vector3(0.68, 1.25, -0.22),
+          holding: true
+        },
+        init() {
+          if (typeof BroadcastChannel !== 'undefined') {
+            this.bc = new BroadcastChannel('vr_basket_sync_v2');
+            this.bc.onmessage = (ev) => this.handleMessage(ev.data);
+          }
+        },
+        connectRoom(code) {
+          const statusEl = document.getElementById('room-status-text');
+          const cleanCode = (code || '2026').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+          state.roomCode = cleanCode;
+
+          if (typeof Peer === 'undefined') {
+            if (statusEl) statusEl.textContent = 'ローカル同期モードで待機中';
+            return;
+          }
+
+          if (this.peer) {
+            try { this.peer.destroy(); } catch (e) {}
+          }
+
+          const hostId = `vr-bball-room-${cleanCode}-p1`;
+          const guestId = `vr-bball-room-${cleanCode}-p2`;
+          const myId = state.localRole === 1 ? hostId : guestId;
+          const targetId = state.localRole === 1 ? guestId : hostId;
+
+          if (statusEl) statusEl.textContent = `ROOM [${cleanCode}] 接続中...`;
+
+          this.peer = new Peer(myId);
+          this.peer.on('open', () => {
+            if (statusEl) statusEl.textContent = `ROOM [${cleanCode}] 待機中 (相手と接続中)`;
+            const conn = this.peer.connect(targetId);
+            this.setupConn(conn);
+          });
+          this.peer.on('connection', (conn) => {
+            this.setupConn(conn);
+          });
+          this.peer.on('error', () => {
+            if (statusEl) statusEl.textContent = `ROOM [${cleanCode}] 待機中（相手が入室すると自動接続）`;
+          });
+        },
+        setupConn(conn) {
+          if (!conn) return;
+          this.conn = conn;
+          const statusEl = document.getElementById('room-status-text');
+          conn.on('open', () => {
+            if (statusEl) statusEl.textContent = `ROOM [${state.roomCode}] 2P VR接続完了！`;
+          });
+          conn.on('data', (data) => this.handleMessage(data));
+        },
+        send(payload) {
+          if (this.bc) {
+            try { this.bc.postMessage(payload); } catch (e) {}
+          }
+          if (this.conn && this.conn.open) {
+            try { this.conn.send(payload); } catch (e) {}
+          }
+        },
+        handleMessage(msg) {
+          if (!msg || !msg.type) return;
+          if (msg.type === 'START' && state.phase === 'MENU') {
+            state.gameMode = msg.gameMode || '2P';
+            Game.start(msg.duration || 90, true);
+          } else if (msg.type === 'POSE' && msg.role !== state.localRole) {
+            this.lastRemoteTime = performance.now();
+            this.remotePose.headPos.fromArray(msg.headPos);
+            this.remotePose.headRot.set(msg.headRot[0], msg.headRot[1], msg.headRot[2], 'YXZ');
+            this.remotePose.leftPos.fromArray(msg.leftPos);
+            this.remotePose.rightPos.fromArray(msg.rightPos);
+            this.remotePose.holding = !!msg.holding;
+          } else if (msg.type === 'THROW' && msg.owner !== state.localRole) {
+            const origin = new THREE.Vector3().fromArray(msg.origin);
+            const vel = new THREE.Vector3().fromArray(msg.vel);
+            Game.throwBall(null, origin, vel, msg.owner, true);
+          } else if (msg.type === 'SCORE' && msg.owner !== state.localRole) {
+            state.scores[msg.owner] = msg.totalScore;
+            Game.updateHUD();
+          }
+        }
+      };
+
+      // ==========================================
+      // 5. メインゲームロジック
+      // ==========================================
+      const Game = {
+        netWobble: 0,
+        oppAnimTimer: 0,
+        oppThrowAnim: 0,
+
+        init() {
+          this.createBallPool();
+          this.updateRigPosition();
+          this.bindUIEvents();
+          this.bindPointerAndKeyControls();
+          NetSync.init();
+          this.updateHUD();
+        },
+
+        createBallPool() {
+          const container = document.getElementById('balls-container');
+          if (!container) return;
+
+          for (let i = 0; i < MAX_BALLS; i++) {
+            const el = document.createElement('a-sphere');
+            el.setAttribute('radius', BALL_RADIUS);
+            el.setAttribute('color', '#ea580c');
+            el.setAttribute('roughness', '0.65');
+            el.setAttribute('visible', 'false');
+
+            // バスケットボールの黒いライン装飾
+            const stripe1 = document.createElement('a-torus');
+            stripe1.setAttribute('radius', BALL_RADIUS + 0.001);
+            stripe1.setAttribute('radius-tubular', '0.003');
+            stripe1.setAttribute('color', '#1e293b');
+            el.appendChild(stripe1);
+
+            const stripe2 = document.createElement('a-torus');
+            stripe2.setAttribute('radius', BALL_RADIUS + 0.001);
+            stripe2.setAttribute('radius-tubular', '0.003');
+            stripe2.setAttribute('rotation', '0 90 0');
+            stripe2.setAttribute('color', '#1e293b');
+            el.appendChild(stripe2);
+
+            container.appendChild(el);
+
+            balls.push({
+              el,
+              state: 'POOLED', // 'POOLED' | 'READY' | 'HELD' | 'FLYING' (FLYING中は床で転がる・静止するボールも含む)
+              owner: 1,
+              pos: new THREE.Vector3(0, -5, 0),
+              prevY: -5,
+              vel: new THREE.Vector3(),
+              hitRim: false,
+              scored: false,
+              timer: 0
+            });
+          }
+          // コート上に初期ボールを複数配置（ラック上＋床に落ちているボール）
+          this.spawnCourtBalls();
+        },
+
+        spawnCourtBalls() {
+          const x = this.getLaneX(state.localRole);
+          const initialSpots = [
+            new THREE.Vector3(x + 0.38, 0.96, -0.42),   // ラック上のボール
+            new THREE.Vector3(x - 0.35, BALL_RADIUS, -0.35), // 足元左に落ちているボール
+            new THREE.Vector3(x + 0.15, BALL_RADIUS, -0.65), // 少し前に落ちているボール
+            new THREE.Vector3(x - 0.65, BALL_RADIUS, -0.95), // コート左前に落ちているボール
+            new THREE.Vector3(x + 0.65, BALL_RADIUS, -1.10)  // コート右前に落ちているボール
+          ];
+
+          for (let i = 0; i < initialSpots.length; i++) {
+            const b = balls[i];
+            if (!b) break;
+            b.state = i === 0 ? 'READY' : 'FLYING';
+            b.owner = state.localRole;
+            b.pos.copy(initialSpots[i]);
+            b.prevY = b.pos.y;
+            b.vel.set(0, 0, 0);
+            b.hitRim = false;
+            b.scored = false;
+            b.timer = 0;
+            b.el.object3D.position.copy(b.pos);
+            b.el.setAttribute('visible', 'true');
+          }
+        },
+
+        getLaneX(role) {
+          if (state.gameMode === 'SOLO') return 0;
+          return role === 1 ? -0.45 : 0.45;
+        },
+
+        updateRigPosition() {
+          const rig = document.getElementById('player-rig');
+          const rack = document.getElementById('ball-rack');
+          const x = this.getLaneX(state.localRole);
+          if (rig) rig.object3D.position.set(x, 0, 0);
+          if (rack) rack.object3D.position.set(x + 0.38, 0.42, -0.42);
+        },
+
+        spawnReadyBall() {
+          const existing = balls.find((b) => b.state === 'READY');
+          if (existing) return existing;
+
+          // プールにある空きボール、または一番遠くに転がっているボールをラックへ補充
+          let ball = balls.find((b) => b.state === 'POOLED');
+          if (!ball) {
+            let farthest = null;
+            let maxDist = -1;
+            const rigEl = document.getElementById('player-rig');
+            const rigPos = rigEl ? rigEl.object3D.position : new THREE.Vector3();
+            for (const b of balls) {
+              if (b.state === 'FLYING' && b.vel.lengthSq() < 0.25) {
+                const d = b.pos.distanceTo(rigPos);
+                if (d > maxDist) {
+                  maxDist = d;
+                  farthest = b;
+                }
+              }
+            }
+            ball = farthest || balls[nextBallIdx++ % MAX_BALLS];
+          }
+
+          const rigEl = document.getElementById('player-rig');
+          const rx = rigEl ? rigEl.object3D.position.x : this.getLaneX(state.localRole);
+          const rz = rigEl ? rigEl.object3D.position.z : 0;
+
+          ball.state = 'READY';
+          ball.owner = state.localRole;
+          ball.pos.set(rx + 0.38, 0.96, rz - 0.42);
+          ball.prevY = ball.pos.y;
+          ball.vel.set(0, 0, 0);
+          ball.hitRim = false;
+          ball.scored = false;
+          ball.timer = 0;
+          ball.el.object3D.position.copy(ball.pos);
+          ball.el.setAttribute('visible', 'true');
+          return ball;
+        },
+
+        findNearestGrabbableBall(handWorldPos, maxReach = 0.55) {
+          let nearest = null;
+          let minDist = maxReach;
+          for (let i = 0; i < balls.length; i++) {
+            const b = balls[i];
+            if (b.state !== 'READY' && b.state !== 'FLYING') continue;
+            const dist = b.pos.distanceTo(handWorldPos);
+            if (dist <= minDist) {
+              minDist = dist;
+              nearest = b;
+            }
+          }
+          return nearest;
+        },
+
+        acquireBallForHand() {
+          const ready = this.spawnReadyBall();
+          return ready;
+        },
+
+        throwBall(ball, origin, velocity, ownerRole, isRemote) {
+          if (state.phase === 'TERMINATED') return;
+
+          if (!ball) {
+            ball = balls.find((b) => b.state === 'POOLED') || balls[nextBallIdx++ % MAX_BALLS];
+          }
+
+          ball.state = 'FLYING';
+          ball.owner = ownerRole;
+          ball.pos.copy(origin);
+          ball.prevY = origin.y;
+          if (Number.isFinite(velocity.x) && Number.isFinite(velocity.y) && Number.isFinite(velocity.z)) {
+            ball.vel.copy(velocity);
+          } else {
+            ball.vel.set(0, 4.5, -5.5);
+          }
+          ball.hitRim = false;
+          ball.scored = false;
+          ball.timer = 0;
+          ball.el.object3D.position.copy(ball.pos);
+          ball.el.setAttribute('visible', 'true');
+
+          SoundFX.playThrow();
+
+          if (!isRemote) {
+            NetSync.send({
+              type: 'THROW',
+              owner: ownerRole,
+              origin: origin.toArray(),
+              vel: velocity.toArray()
+            });
+            setTimeout(() => {
+              if (state.phase === 'PLAYING' || state.phase === 'MENU') {
+                this.spawnReadyBall();
+              }
+            }, 250);
+          } else {
+            this.oppThrowAnim = 0.05;
+          }
+        },
+
+        setGameMode(mode) {
+          state.gameMode = mode === 'SOLO' ? 'SOLO' : '2P';
+          this.updateRigPosition();
+          this.updateHUD();
+        },
+
+        setLocalRole(role) {
+          state.localRole = role === 2 ? 2 : 1;
+          this.updateRigPosition();
+          this.updateHUD();
+        },
+
+        start(durationSec, isRemote = false) {
+          if (state.phase === 'TERMINATED') return;
+          SoundFX.ensure();
+          SoundFX.playTone(520, 0.18, 'triangle', 0.22);
+
+          state.duration = durationSec;
+          state.timeLeft = durationSec;
+          state.scores = { 1: 0, 2: 0 };
+          state.phase = 'PLAYING';
+
+          this.updateRigPosition();
+          this.spawnCourtBalls();
+          this.spawnReadyBall();
+          this.updateHUD();
+
+          if (!isRemote) {
+            NetSync.send({
+              type: 'START',
+              duration: durationSec,
+              gameMode: state.gameMode
+            });
+          }
+        },
+
+        finishGame() {
+          if (state.phase !== 'PLAYING') return;
+          state.phase = 'GAMEOVER';
+          state.timeLeft = 0;
+          SoundFX.playBuzzer();
+          this.updateHUD();
+
+          // 3.5秒後に自動強制終了処理を実行
+          setTimeout(() => {
+            this.forceTerminate();
+          }, 3500);
+        },
+
+        forceTerminate() {
+          if (state.phase === 'TERMINATED') return;
+          state.phase = 'TERMINATED';
+
+          // WebXRセッションがアクティブなら終了
+          const scene = document.getElementById('vr-scene');
+          if (scene && scene.xrSession) {
+            scene.xrSession.end().catch(() => {});
+          }
+
+          // 結果表示付きの強制終了画面へ切り替え
+          const termScreen = document.getElementById('terminated-screen');
+          const termScore = document.getElementById('terminated-score');
+          if (termScore) {
+            if (state.gameMode === 'SOLO') {
+              termScore.textContent = `FINAL SCORE: ${state.scores[1]} PTS`;
+            } else {
+              const s1 = state.scores[1];
+              const s2 = state.scores[2];
+              const res = s1 > s2 ? 'PLAYER 1 WIN!' : s2 > s1 ? 'PLAYER 2 WIN!' : 'DRAW!';
+              termScore.textContent = `${res}  (1P: ${s1} - 2P: ${s2})`;
+            }
+          }
+          if (termScreen) termScreen.classList.add('active');
+
+          // ウィンドウを閉じられる環境なら閉じる
+          try { window.close(); } catch (e) {}
+        },
+
+        showScoreToast(text) {
+          const toast = document.getElementById('score-toast');
+          if (!toast) return;
+          toast.textContent = text;
+          toast.classList.add('show');
+          clearTimeout(this._toastTimer);
+          this._toastTimer = setTimeout(() => {
+            toast.classList.remove('show');
+          }, 1100);
+        },
+
+        formatTime(sec) {
+          const s = Math.max(0, Math.ceil(sec));
+          const m = Math.floor(s / 60);
+          const rem = s % 60;
+          return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+        },
+
+        updateHUD() {
+          const isSolo = state.gameMode === 'SOLO';
+          const timeStr = this.formatTime(state.timeLeft);
+
+          // 2D HUD更新
+          const p1ScoreEl = document.getElementById('hud-score-p1');
+          const p2ScoreEl = document.getElementById('hud-score-p2');
+          const cardP1 = document.getElementById('card-p1');
+          const cardP2 = document.getElementById('card-p2');
+          const timerEl = document.getElementById('hud-timer');
+          const badgeEl = document.getElementById('hud-phase-badge');
+
+          if (p1ScoreEl) p1ScoreEl.textContent = state.scores[1];
+          if (p2ScoreEl) p2ScoreEl.textContent = state.scores[2];
+          if (cardP2) cardP2.style.display = isSolo ? 'none' : 'flex';
+          if (cardP1) cardP1.classList.toggle('active-p1', state.localRole === 1 || isSolo);
+          if (cardP2) cardP2.classList.toggle('active-p2', state.localRole === 2 && !isSolo);
+
+          if (timerEl) {
+            timerEl.textContent = timeStr;
+            timerEl.classList.toggle('urgent', state.phase === 'PLAYING' && state.timeLeft <= 10);
+          }
+          if (badgeEl) {
+            badgeEl.textContent = state.phase === 'PLAYING' ? (isSolo ? '1P SOLO' : '2P LIVE') : state.phase;
+          }
+
+          // 2Dモーダル更新
+          const modal = document.getElementById('center-modal');
+          const btnSolo = document.getElementById('btn-mode-solo');
+          const btn2p = document.getElementById('btn-mode-2p');
+          const p2Box = document.getElementById('p2-setup-box');
+          const btnRole1 = document.getElementById('btn-role-p1');
+          const btnRole2 = document.getElementById('btn-role-p2');
+
+          if (btnSolo) btnSolo.classList.toggle('selected', isSolo);
+          if (btn2p) btn2p.classList.toggle('selected', !isSolo);
+          if (p2Box) p2Box.style.display = isSolo ? 'none' : 'block';
+          if (btnRole1) btnRole1.classList.toggle('selected', state.localRole === 1);
+          if (btnRole2) btnRole2.classList.toggle('selected', state.localRole === 2);
+
+          if (modal) {
+            if (state.phase === 'MENU') {
+              modal.classList.remove('hidden');
+            } else if (state.phase === 'PLAYING') {
+              modal.classList.add('hidden');
+            } else if (state.phase === 'GAMEOVER') {
+              modal.classList.remove('hidden');
+              const mTitle = document.getElementById('modal-title');
+              const mDesc = document.getElementById('modal-desc');
+              if (mTitle) mTitle.textContent = 'TIME UP! 試合終了';
+              if (mDesc) {
+                mDesc.innerHTML = isSolo
+                  ? `最終スコア: <strong>${state.scores[1]} 点</strong><br>まもなく自動終了します...`
+                  : `1P: <strong>${state.scores[1]} 点</strong> vs 2P: <strong>${state.scores[2]} 点</strong><br>まもなく自動終了します...`;
+              }
+            }
+          }
+
+          // VR空間内3Dスコアボード＆3Dメニュー更新
+          const vrP1 = document.getElementById('vr-score-p1');
+          const vrP2 = document.getElementById('vr-score-p2');
+          const vrTimer = document.getElementById('vr-timer-text');
+          const vrStatus = document.getElementById('vr-status-text');
+          const vrMenu = document.getElementById('vr-menu-panel');
+          const vrBtnSolo = document.getElementById('vr-btn-solo');
+          const vrBtn2p = document.getElementById('vr-btn-2p');
+          const vrBtnRole1 = document.getElementById('vr-btn-role1');
+          const vrBtnRole2 = document.getElementById('vr-btn-role2');
+
+          if (vrP1) vrP1.setAttribute('text', `value: 1P: ${state.scores[1]}; align: center; color: #f87171; width: 3.2;`);
+          if (vrP2) {
+            vrP2.setAttribute('visible', !isSolo);
+            vrP2.setAttribute('text', `value: 2P: ${state.scores[2]}; align: center; color: #60a5fa; width: 3.2;`);
+          }
+          if (vrTimer) vrTimer.setAttribute('text', `value: ${timeStr}; align: center; color: #facc15; width: 3.6;`);
+          if (vrStatus) vrStatus.setAttribute('text', `value: ${state.phase}; align: center; color: #cbd5e1; width: 2.2;`);
+
+          if (vrMenu) vrMenu.setAttribute('visible', state.phase === 'MENU');
+          if (vrBtnSolo) vrBtnSolo.setAttribute('color', isSolo ? '#f97316' : '#334155');
+          if (vrBtn2p) vrBtn2p.setAttribute('color', !isSolo ? '#f97316' : '#334155');
+          if (vrBtnRole1) {
+            vrBtnRole1.setAttribute('visible', !isSolo);
+            vrBtnRole1.setAttribute('color', state.localRole === 1 ? '#ef4444' : '#334155');
+          }
+          if (vrBtnRole2) {
+            vrBtnRole2.setAttribute('visible', !isSolo);
+            vrBtnRole2.setAttribute('color', state.localRole === 2 ? '#2563eb' : '#334155');
+          }
+        },
+
+        stepPhysics(dt) {
+          if (state.phase === 'TERMINATED') return;
+
+          // タイマー進行
+          if (state.phase === 'PLAYING') {
+            state.timeLeft -= dt;
+            if (state.timeLeft <= 0) {
+              state.timeLeft = 0;
+              this.finishGame();
+            }
+            this.updateHUD();
+          }
+
+          // ネットの揺れ減衰
+          const netEl = document.getElementById('hoop-net');
+          if (netEl) {
+            if (this.netWobble > 0.001) {
+              this.netWobble = Math.max(0, this.netWobble - dt * 2.5);
+              const sx = 1 + Math.sin(this.netWobble * 24) * 0.16 * this.netWobble;
+              netEl.object3D.scale.set(sx, 1, sx);
+            } else {
+              netEl.object3D.scale.set(1, 1, 1);
+            }
+          }
+
+          // 各ボールの物理計算（プレイヤー移動に合わせて待機ボール＆ラックも追従）
+          const rigEl = document.getElementById('player-rig');
+          const rackEl = document.getElementById('ball-rack');
+          const rigX = rigEl ? rigEl.object3D.position.x : this.getLaneX(state.localRole);
+          const rigZ = rigEl ? rigEl.object3D.position.z : 0;
+          if (rackEl) {
+            rackEl.object3D.position.set(rigX + 0.38, 0.42, rigZ - 0.42);
+          }
+
+          const t = performance.now() * 0.003;
+
+          // 両手コントローラーの位置を取得し、掴める範囲内のボールをハイライト表示
+          const leftEl = document.getElementById('left-hand');
+          const rightEl = document.getElementById('right-hand');
+          const lHandPos = new THREE.Vector3();
+          const rHandPos = new THREE.Vector3();
+          const hasL = leftEl && leftEl.object3D;
+          const hasR = rightEl && rightEl.object3D;
+          if (hasL) leftEl.object3D.getWorldPosition(lHandPos);
+          if (hasR) rightEl.object3D.getWorldPosition(rHandPos);
+
+          for (let i = 0; i < balls.length; i++) {
+            const b = balls[i];
+            if (b.state === 'READY') {
+              b.pos.set(rigX + 0.38, 0.96 + Math.sin(t) * 0.015, rigZ - 0.42);
+              b.el.object3D.position.copy(b.pos);
+              b.el.object3D.rotation.y += dt * 0.8;
+            }
+
+            // 手が近づいて掴める状態のときは明るくオレンジ発光色で知らせる
+            if (b.state === 'READY' || b.state === 'FLYING') {
+              const nearL = hasL && b.pos.distanceTo(lHandPos) <= 0.55;
+              const nearR = hasR && b.pos.distanceTo(rHandPos) <= 0.55;
+              b.el.setAttribute('color', (nearL || nearR) ? '#fb923c' : '#ea580c');
+            }
+
+            if (b.state !== 'FLYING') continue;
+
+            b.timer += dt;
+            b.prevY = b.pos.y;
+            b.vel.y += GRAVITY * dt;
+            b.pos.addScaledVector(b.vel, dt);
+
+            // 回転演出
+            const speed = b.vel.length();
+            if (speed > 0.05) {
+              b.el.object3D.rotation.x -= speed * dt * 1.4;
+            }
+
+            // 床バウンド＆転がり摩擦
+            if (b.pos.y < BALL_RADIUS) {
+              b.pos.y = BALL_RADIUS;
+              if (Math.abs(b.vel.y) > 0.8) {
+                SoundFX.playBounce(Math.abs(b.vel.y));
+              }
+              b.vel.y = Math.abs(b.vel.y) > 0.35 ? -b.vel.y * 0.68 : 0;
+              b.vel.x *= 0.92;
+              b.vel.z *= 0.92;
+              if (Math.hypot(b.vel.x, b.vel.z) < 0.04) {
+                b.vel.x = 0;
+                b.vel.z = 0;
+              }
+            }
+
+            // 体育館の壁バウンド（投げたボールが場外に消えずコート内に落ちるように反射）
+            if (b.pos.x < -6.4) { b.pos.x = -6.4; b.vel.x = Math.abs(b.vel.x) * 0.65; }
+            if (b.pos.x > 6.4) { b.pos.x = 6.4; b.vel.x = -Math.abs(b.vel.x) * 0.65; }
+            if (b.pos.z < -6.9) { b.pos.z = -6.9; b.vel.z = Math.abs(b.vel.z) * 0.65; }
+            if (b.pos.z > 4.9) { b.pos.z = 4.9; b.vel.z = -Math.abs(b.vel.z) * 0.65; }
+
+            // バックボード衝突（Z = -4.22付近、幅1.8m、高さ2.84〜3.86m）
+            if (
+              b.pos.z - BALL_RADIUS < BACKBOARD_Z &&
+              b.pos.z > BACKBOARD_Z - 0.25 &&
+              Math.abs(b.pos.x) <= 0.92 &&
+              b.pos.y >= 2.82 &&
+              b.pos.y <= 3.88 &&
+              b.vel.z < 0
+            ) {
+              b.pos.z = BACKBOARD_Z + BALL_RADIUS;
+              b.vel.z = -b.vel.z * 0.62;
+              b.vel.x *= 0.85;
+              b.vel.y *= 0.88;
+              b.hitRim = true;
+              SoundFX.playBounce(4);
+            }
+
+            // リング円環衝突
+            const dx = b.pos.x - RIM_CENTER.x;
+            const dz = b.pos.z - RIM_CENTER.z;
+            const horizDist = Math.hypot(dx, dz);
+            if (horizDist > 0.001) {
+              const closestX = RIM_CENTER.x + (dx / horizDist) * RIM_RADIUS;
+              const closestZ = RIM_CENTER.z + (dz / horizDist) * RIM_RADIUS;
+              const diff = new THREE.Vector3(
+                b.pos.x - closestX,
+                b.pos.y - RIM_CENTER.y,
+                b.pos.z - closestZ
+              );
+              const dist = diff.length();
+              const minDist = BALL_RADIUS + RIM_TUBE_RADIUS;
+              if (dist < minDist && dist > 0.0001) {
+                const normal = diff.divideScalar(dist);
+                b.pos.addScaledVector(normal, minDist - dist);
+                const vn = b.vel.dot(normal);
+                if (vn < 0) {
+                  b.vel.addScaledVector(normal, -1.65 * vn);
+                  b.hitRim = true;
+                  SoundFX.playRimHit();
+                }
+              }
+            }
+
+            // ゴール通過判定（上から下へリング高さ Y = 3.05m を通過）
+            if (!b.scored && b.prevY >= RIM_CENTER.y && b.pos.y < RIM_CENTER.y && b.vel.y < 0) {
+              if (horizDist < RIM_RADIUS - 0.03) {
+                b.scored = true;
+                this.netWobble = 1.0;
+                const pts = b.hitRim ? 2 : 3;
+                SoundFX.playScore(!b.hitRim);
+
+                if (state.phase === 'PLAYING' && b.owner === state.localRole) {
+                  state.scores[state.localRole] += pts;
+                  this.updateHUD();
+                  this.showScoreToast(b.hitRim ? `+2 GOAL!` : `+3 SWISH!`);
+                  NetSync.send({
+                    type: 'SCORE',
+                    owner: state.localRole,
+                    totalScore: state.scores[state.localRole]
+                  });
+                } else if (state.phase === 'MENU') {
+                  this.showScoreToast(b.hitRim ? `NICE SHOT! (+2)` : `CLEAN SWISH! (+3)`);
+                }
+              }
+            }
+
+            b.el.object3D.position.copy(b.pos);
+
+            // 投げたボールは消さずにコート床上に残し、拾って再び投げられるようにする
+          }
+
+          // 相手プレイヤーアバター＆VRポーズ同期更新
+          this.updateOpponentAndSync(dt);
+        },
+
+        updateOpponentAndSync(dt) {
+          const oppRoot = document.getElementById('opponent-avatar');
+          if (!oppRoot) return;
+
+          if (state.gameMode === 'SOLO') {
+            oppRoot.setAttribute('visible', 'false');
+            return;
+          }
+          oppRoot.setAttribute('visible', 'true');
+
+          // 自分のVR姿勢を相手へ送信
+          const camEl = document.getElementById('player-camera');
+          const leftEl = document.getElementById('left-hand');
+          const rightEl = document.getElementById('right-hand');
+          if (camEl && leftEl && rightEl) {
+            const hPos = new THREE.Vector3();
+            const hQuat = new THREE.Quaternion();
+            const lPos = new THREE.Vector3();
+            const rPos = new THREE.Vector3();
+            camEl.object3D.getWorldPosition(hPos);
+            camEl.object3D.getWorldQuaternion(hQuat);
+            leftEl.object3D.getWorldPosition(lPos);
+            rightEl.object3D.getWorldPosition(rPos);
+            const euler = new THREE.Euler().setFromQuaternion(hQuat, 'YXZ');
+            const holding = balls.some((b) => b.state === 'HELD');
+
+            NetSync.send({
+              type: 'POSE',
+              role: state.localRole,
+              headPos: hPos.toArray(),
+              headRot: [euler.x, euler.y, euler.z],
+              leftPos: lPos.toArray(),
+              rightPos: rPos.toArray(),
+              holding
+            });
+          }
+
+          const oppNum = state.localRole === 1 ? 2 : 1;
+          const oppName = document.getElementById('opp-name');
+          const oppBody = document.getElementById('opp-body');
+          const oppHead = document.getElementById('opp-head');
+          const oppLeft = document.getElementById('opp-left-hand');
+          const oppRight = document.getElementById('opp-right-hand');
+          const oppHeld = document.getElementById('opp-held-ball');
+
+          if (oppBody) oppBody.setAttribute('color', oppNum === 2 ? '#1d4ed8' : '#b91c1c');
+          if (oppName) {
+            const color = oppNum === 2 ? '#60a5fa' : '#f87171';
+            oppName.setAttribute('text', `value: PLAYER ${oppNum}; align: center; color: ${color}; width: 1.8;`);
+          }
+
+          // 相手VRゴーグルからリアルタイムデータが届いている場合
+          if (performance.now() - NetSync.lastRemoteTime < 1500) {
+            oppRoot.object3D.position.set(0, 0, 0);
+            if (oppHead) {
+              oppHead.object3D.position.copy(NetSync.remotePose.headPos);
+              oppHead.object3D.rotation.copy(NetSync.remotePose.headRot);
+            }
+            if (oppLeft) oppLeft.object3D.position.copy(NetSync.remotePose.leftPos);
+            if (oppRight) oppRight.object3D.position.copy(NetSync.remotePose.rightPos);
+            if (oppHeld) oppHeld.setAttribute('visible', NetSync.remotePose.holding);
+            return;
+          }
+
+          // 未接続時の待機ポーズアニメーション
+          const oppX = this.getLaneX(oppNum);
+          oppRoot.object3D.position.set(oppX, 0, 0);
+          this.oppAnimTimer += dt;
+          if (oppHead) oppHead.object3D.position.set(0, 1.62 + Math.sin(this.oppAnimTimer * 2.5) * 0.02, 0);
+
+          if (this.oppThrowAnim > 0) {
+            this.oppThrowAnim += dt * 3;
+            const swing = Math.sin(Math.min(1, this.oppThrowAnim) * Math.PI);
+            if (oppRight) oppRight.object3D.position.set(0.24, 1.25 + swing * 0.55, -0.22 - swing * 0.2);
+            if (oppHeld) oppHeld.setAttribute('visible', false);
+            if (this.oppThrowAnim >= 1.1) {
+              this.oppThrowAnim = 0;
+              if (oppHeld) oppHeld.setAttribute('visible', true);
+            }
+          } else {
+            if (oppRight) oppRight.object3D.position.set(0.24, 1.25, -0.22);
+            if (oppLeft) oppLeft.object3D.position.set(-0.24, 1.25, -0.22);
+          }
+        },
+
+        bindUIEvents() {
+          // 2D画面ボタン
+          document.getElementById('btn-mode-solo')?.addEventListener('click', () => this.setGameMode('SOLO'));
+          document.getElementById('btn-mode-2p')?.addEventListener('click', () => this.setGameMode('2P'));
+          document.getElementById('btn-role-p1')?.addEventListener('click', () => this.setLocalRole(1));
+          document.getElementById('btn-role-p2')?.addEventListener('click', () => this.setLocalRole(2));
+          document.getElementById('btn-start-90')?.addEventListener('click', () => this.start(90));
+          document.getElementById('btn-start-120')?.addEventListener('click', () => this.start(120));
+          document.getElementById('btn-room-connect')?.addEventListener('click', () => {
+            const code = document.getElementById('room-code-input')?.value || '2026';
+            NetSync.connectRoom(code);
+          });
+
+          // VR空間3Dパネルボタン
+          document.getElementById('vr-btn-solo')?.addEventListener('click', () => this.setGameMode('SOLO'));
+          document.getElementById('vr-btn-2p')?.addEventListener('click', () => this.setGameMode('2P'));
+          document.getElementById('vr-btn-role1')?.addEventListener('click', () => this.setLocalRole(1));
+          document.getElementById('vr-btn-role2')?.addEventListener('click', () => this.setLocalRole(2));
+          document.getElementById('vr-btn-90')?.addEventListener('click', () => this.start(90));
+          document.getElementById('vr-btn-120')?.addEventListener('click', () => this.start(120));
+        },
+
+        // VRゴーグルを使わないPC・スマホ画面でも確実に遊べるチャージ＆スワイプ操作
+        bindPointerAndKeyControls() {
+          let isCharging = false;
+          let chargeStart = 0;
+          let startX = 0;
+          let startY = 0;
+          let rafId = null;
+
+          const meterWrap = document.getElementById('power-meter-wrap');
+          const meterFill = document.getElementById('power-meter-fill');
+
+          const updateMeter = () => {
+            if (!isCharging) return;
+            const elapsed = (performance.now() - chargeStart) / 1000;
+            const pct = Math.min(100, (elapsed / 1.1) * 100);
+            if (meterFill) meterFill.style.width = `${pct}%`;
+            rafId = requestAnimationFrame(updateMeter);
+          };
+
+          const beginCharge = (x, y) => {
+            if (state.phase === 'MENU' || state.phase === 'TERMINATED') return;
+            const scene = document.getElementById('vr-scene');
+            if (scene && scene.is('vr-mode')) return;
+
+            isCharging = true;
+            chargeStart = performance.now();
+            startX = x;
+            startY = y;
+            if (meterWrap) meterWrap.classList.add('visible');
+            updateMeter();
+          };
+
+          const endCharge = (x, y) => {
+            if (!isCharging) return;
+            isCharging = false;
+            cancelAnimationFrame(rafId);
+            if (meterWrap) meterWrap.classList.remove('visible');
+            if (meterFill) meterFill.style.width = '0%';
+
+            const elapsed = Math.min(1.2, (performance.now() - chargeStart) / 1000);
+            const dy = startY - y;
+            const dx = x - startX;
+
+            // スワイプ量または長押し時間でシュートパワーを決定
+            const powerRatio = dy > 35
+              ? Math.min(1.0, Math.max(0.35, dy / 260))
+              : Math.min(1.0, Math.max(0.35, elapsed / 1.05));
+
+            const cam = document.getElementById('player-camera');
+            const origin = new THREE.Vector3();
+            const quat = new THREE.Quaternion();
+            if (cam) {
+              cam.object3D.getWorldPosition(origin);
+              cam.object3D.getWorldQuaternion(quat);
+              origin.y -= 0.18;
+            } else {
+              origin.set(this.getLaneX(state.localRole), 1.45, 0);
+            }
+
+            // ゴール方向（Z = -4.2m）へ放物線を描く初速ベクトル（プレイヤーの現在位置からゴールを狙う）
+            const toRim = new THREE.Vector3(
+              RIM_CENTER.x - origin.x,
+              0,
+              RIM_CENTER.z - origin.z
+            );
+            const horizDist = Math.max(1.2, toRim.length());
+            const horizDir = toRim.normalize();
+
+            const speed = 5.4 + powerRatio * 2.8 + (horizDist - 3.8) * 0.65;
+            const lateral = Math.max(-1.8, Math.min(1.8, dx * 0.005));
+            const vel = new THREE.Vector3(
+              horizDir.x * speed * 0.65 + lateral,
+              speed * 0.78,
+              horizDir.z * speed * 0.65
+            );
+
+            const readyBall = this.spawnReadyBall();
+            this.throwBall(readyBall, origin, vel, state.localRole, false);
+          };
+
+          const sceneEl = document.getElementById('vr-scene');
+          if (sceneEl) {
+            sceneEl.addEventListener('mousedown', (e) => {
+              if (e.button === 0) beginCharge(e.clientX, e.clientY);
+            });
+            window.addEventListener('mouseup', (e) => {
+              if (e.button === 0) endCharge(e.clientX, e.clientY);
+            });
+            sceneEl.addEventListener('touchstart', (e) => {
+              if (e.touches.length > 0) {
+                beginCharge(e.touches[0].clientX, e.touches[0].clientY);
+              }
+            }, { passive: true });
+            window.addEventListener('touchend', (e) => {
+              const t = e.changedTouches && e.changedTouches[0];
+              endCharge(t ? t.clientX : startX, t ? t.clientY : startY);
+            });
+          }
+
+          window.addEventListener('keydown', (e) => {
+            if (e.code === 'Space' && !e.repeat) {
+              beginCharge(0, 0);
+            }
+          });
+          window.addEventListener('keyup', (e) => {
+            if (e.code === 'Space') {
+              endCharge(0, -160);
+            }
+          });
+        }
+      };
+
+      // ==========================================
+      // 6. メインアニメーションループ開始
+      // ==========================================
+      // 6. 初期化開始（物理演算はvr-game-loopのVR対応tickで毎フレーム実行）
+      // ==========================================
+      window.addEventListener('DOMContentLoaded', () => {
+        Game.init();
+      });
+    })();
+  </script>
+</body>
+</html>
