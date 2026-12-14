@@ -1,0 +1,3126 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>０番通路 / PASSAGE 0 - VR & PC 異変探し</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700;900&display=swap');
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #090a0c;
+            font-family: 'Noto Sans JP', sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        #game-canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        .vignette {
+            box-shadow: inset 0 0 110px rgba(0, 0, 0, 0.65);
+            pointer-events: none;
+        }
+        #crosshair {
+            width: 6px;
+            height: 6px;
+            background: rgba(255, 255, 255, 0.55);
+            border: 1px solid rgba(0, 0, 0, 0.6);
+            border-radius: 50%;
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            z-index: 20;
+        }
+        #blood-flash {
+            background: radial-gradient(circle, rgba(153, 27, 27, 0.25) 0%, rgba(127, 29, 29, 0.85) 100%);
+            pointer-events: none;
+            transition: opacity 0.35s ease-out;
+        }
+        @keyframes attack-shake {
+            0%, 100% { transform: translate(0, 0) rotate(0deg); }
+            15% { transform: translate(-14px, 10px) rotate(-1.5deg); }
+            30% { transform: translate(14px, -12px) rotate(1.5deg); }
+            45% { transform: translate(-12px, -8px) rotate(-1deg); }
+            60% { transform: translate(12px, 12px) rotate(1deg); }
+            75% { transform: translate(-8px, 6px) rotate(-0.5deg); }
+        }
+        .camera-attack-shake {
+            animation: attack-shake 0.55s cubic-bezier(.36,.07,.19,.97) both;
+        }
+    </style>
+</head>
+<body class="text-white">
+
+    <!-- 3D Viewport -->
+    <canvas id="game-canvas"></canvas>
+    <div class="vignette fixed inset-0 z-10"></div>
+    <div id="blood-flash" class="fixed inset-0 z-10 opacity-0"></div>
+    <div id="crosshair" class="hidden"></div>
+
+    <!-- Subtle Diegetic-style HUD -->
+    <div id="hud" class="fixed inset-0 pointer-events-none z-20 hidden flex flex-col justify-between p-4 sm:p-6">
+        <div class="flex justify-between items-start">
+            <div class="bg-yellow-400 text-black px-4 py-2 rounded-lg shadow-xl border-2 border-black flex items-center gap-3">
+                <span class="bg-black text-yellow-400 font-black px-2 py-0.5 rounded text-sm">出口</span>
+                <span id="hud-exit-num" class="text-2xl sm:text-3xl font-black tracking-tighter">0</span>
+                <span class="text-xs font-bold uppercase tracking-wider opacity-80">/ 8</span>
+            </div>
+            <div id="hud-status-toast" class="opacity-0 transition-opacity duration-500 bg-black/85 backdrop-blur-md border border-white/20 px-4 py-2 rounded-lg text-sm font-bold text-gray-100 shadow-lg">
+                観察中...
+            </div>
+        </div>
+
+        <div class="flex justify-between items-end">
+            <div class="bg-black/65 backdrop-blur-sm border border-white/15 px-3 py-2 rounded-lg text-xs text-gray-300 hidden sm:block">
+                <span class="text-yellow-400 font-bold">WASD / 矢印</span>: 移動 &nbsp;|&nbsp;
+                <span class="text-yellow-400 font-bold">マウス</span>: 視点 &nbsp;|&nbsp;
+                <span class="text-yellow-400 font-bold">Shift</span>: 早歩き &nbsp;|&nbsp;
+                <span class="text-yellow-400 font-bold">ESC</span>: ポーズ
+            </div>
+            <div class="flex items-center gap-2 pointer-events-auto">
+                <button id="audio-toggle-btn" class="bg-black/75 hover:bg-black border border-white/25 text-yellow-400 font-bold text-xs px-3 py-2 rounded-lg shadow-lg cursor-pointer">
+                    🔊 サウンド: ON
+                </button>
+                <div id="vr-hud-button-container"></div>
+                <button id="force-stop-btn" class="bg-red-600 hover:bg-red-500 active:scale-95 border border-red-300/60 text-white font-black text-xs px-3 py-2 rounded-lg shadow-lg cursor-pointer">
+                    🛑 強制停止
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Mobile Touch Controls -->
+    <div id="mobile-controls" class="fixed inset-0 pointer-events-none z-20 hidden sm:hidden">
+        <div id="touch-move-zone" class="pointer-events-auto absolute bottom-6 left-6 w-32 h-32 rounded-full bg-white/10 border border-white/25 backdrop-blur-sm flex items-center justify-center">
+            <div id="touch-move-knob" class="w-12 h-12 rounded-full bg-yellow-400/80 shadow-lg"></div>
+        </div>
+        <div id="touch-look-zone" class="pointer-events-auto absolute top-16 right-0 bottom-0 w-1/2"></div>
+    </div>
+
+    <!-- Title / Pause / Rules Overlay -->
+    <div id="menu-overlay" class="fixed inset-0 z-30 bg-neutral-950/90 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
+        <div class="max-w-xl w-full bg-neutral-900 border border-cyan-500/40 rounded-2xl shadow-2xl overflow-hidden my-auto">
+            <!-- Subway Sign Header -->
+            <div class="bg-yellow-400 text-black px-6 py-4 flex items-center justify-between border-b-4 border-black">
+                <div class="flex items-center gap-3">
+                    <div class="bg-black text-yellow-400 font-black text-xl sm:text-2xl px-3 py-1 rounded">
+                        出口 0
+                    </div>
+                    <div>
+                        <h1 class="text-xl sm:text-2xl font-black tracking-tight leading-none">０番通路 / PASSAGE 0 VR</h1>
+                        <p class="text-xs font-bold tracking-widest opacity-80 mt-1">SOLO VR HORROR EXPERIENCE</p>
+                    </div>
+                </div>
+                <span class="text-2xl font-black">🥽</span>
+            </div>
+
+            <div class="p-6 sm:p-8 space-y-5">
+                <div class="bg-neutral-800/90 border border-neutral-700 rounded-xl p-4 text-sm text-neutral-200 space-y-2">
+                    <p class="font-bold text-yellow-400">地下通路に、あなた一人きり。</p>
+                    <p class="text-xs text-neutral-300 leading-relaxed">
+                        ・異変やゾンビを見たら<strong>すぐ引き返す</strong>こと<br>
+                        ・異変がなければ<strong>そのまま進む</strong>こと（8番出口で脱出）<br>
+                        ・<strong>自分で歩く操作</strong>：PCは <span class="text-yellow-300">W/A/S/D</span>（Shiftで早歩き）、VRは<span class="text-yellow-300">実際の歩行（ルームスケール）</span>・スティック・トリガー・画面押しで一歩ずつ歩けます。
+                    </p>
+                </div>
+
+                <!-- VR Direct Launch -->
+                <div class="flex flex-col gap-3 pt-1">
+                    <div id="vr-button-wrapper" class="w-full flex">
+                        <button id="vr-fallback-btn" class="w-full bg-cyan-400 hover:bg-cyan-300 active:scale-[0.99] text-black font-black text-xl py-5 px-6 rounded-xl shadow-lg shadow-cyan-500/25 transition flex items-center justify-center gap-3 cursor-pointer">
+                            <span>🚶‍♂️ VRで自分で歩いて始める</span>
+                        </button>
+                    </div>
+                    <button id="start-btn" class="w-full bg-neutral-800 hover:bg-neutral-700 border border-neutral-600 text-neutral-300 font-bold text-xs py-2.5 px-4 rounded-lg transition cursor-pointer">
+                        通常HUD付きで開始
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Single-Screen VR HUD Exit Button -->
+    <div id="vr-top-controls" class="fixed top-4 left-1/2 -translate-x-1/2 z-40 hidden flex items-center gap-2">
+        <button id="exit-stereo-vr-btn" class="bg-black/80 hover:bg-black text-white border border-white/30 px-4 py-1.5 rounded-full text-xs font-bold shadow-lg cursor-pointer">
+            ✕ VR没入モード終了
+        </button>
+        <button id="vr-force-stop-btn" class="bg-red-600 hover:bg-red-500 active:scale-95 text-white border border-red-300/60 px-4 py-1.5 rounded-full text-xs font-black shadow-lg cursor-pointer">
+            🛑 強制停止
+        </button>
+    </div>
+
+    <!-- Victory Overlay (Exit 8 Cleared) -->
+    <div id="victory-overlay" class="fixed inset-0 z-40 bg-white text-neutral-900 hidden flex flex-col items-center justify-center p-6 text-center">
+        <div class="max-w-lg w-full space-y-6">
+            <div class="inline-block bg-yellow-400 border-4 border-black px-6 py-2 rounded-xl font-black text-2xl shadow-md">
+                出口 8 / EXIT 8
+            </div>
+            <h1 class="text-4xl sm:text-5xl font-black tracking-tight">地上へ脱出しました</h1>
+            <p class="text-neutral-600 font-medium">
+                すべての異変を見極め、８番出口から無事に外へ出ることができました。
+            </p>
+            <div class="bg-neutral-100 border border-neutral-300 rounded-xl p-4 text-sm text-neutral-700">
+                遭遇した異変の種類: <span id="discovered-count" class="font-black text-lg text-black">0</span> / <span id="total-anomalies-count">15</span> 種類
+            </div>
+            <button id="restart-btn" class="bg-black hover:bg-neutral-800 text-yellow-400 font-black text-lg px-8 py-4 rounded-xl shadow-xl transition cursor-pointer">
+                もう一度プレイする
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. PROCEDURAL WEB AUDIO ENGINE
+        // ==========================================
+        class SoundEngine {
+            constructor() {
+                this.ctx = null;
+                this.masterGain = null;
+                this.humGain = null;
+                this.muted = false;
+            }
+
+            init() {
+                if (!this.ctx) {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    if (!AudioCtx) return;
+                    this.ctx = new AudioCtx();
+
+                    this.masterGain = this.ctx.createGain();
+                    this.masterGain.gain.value = this.muted ? 0 : 0.85;
+                    this.masterGain.connect(this.ctx.destination);
+
+                    // Ambient underground fluorescent hum + subtle ventilation air
+                    const osc = this.ctx.createOscillator();
+                    osc.type = 'sawtooth';
+                    osc.frequency.value = 60;
+
+                    const osc2 = this.ctx.createOscillator();
+                    osc2.type = 'sine';
+                    osc2.frequency.value = 120;
+
+                    const filter = this.ctx.createBiquadFilter();
+                    filter.type = 'lowpass';
+                    filter.frequency.value = 160;
+
+                    this.humGain = this.ctx.createGain();
+                    this.humGain.gain.value = 0.045;
+
+                    osc.connect(filter);
+                    osc2.connect(filter);
+                    filter.connect(this.humGain);
+                    this.humGain.connect(this.masterGain);
+                    osc.start();
+                    osc2.start();
+
+                    // Pre-generate crisp noise buffer for realistic shoe-on-tile footstep taps
+                    const sampleRate = this.ctx.sampleRate;
+                    const bufferLength = Math.floor(sampleRate * 0.14);
+                    this.noiseBuffer = this.ctx.createBuffer(1, bufferLength, sampleRate);
+                    const data = this.noiseBuffer.getChannelData(0);
+                    for (let i = 0; i < bufferLength; i++) {
+                        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (sampleRate * 0.025));
+                    }
+                }
+                this.resume();
+            }
+
+            resume() {
+                if (this.ctx && this.ctx.state === 'suspended') {
+                    this.ctx.resume().catch(() => {});
+                }
+            }
+
+            playFootstep(isRunning, distanceScale = 1.0) {
+                if (!this.ctx || this.muted || distanceScale <= 0.02) return;
+                this.resume();
+                const now = this.ctx.currentTime;
+                const volScale = Math.min(1, Math.max(0, distanceScale));
+
+                // 1. Low heel thud on underground concrete/tile
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'triangle';
+                const baseFreq = isRunning ? 155 : 122;
+                osc.frequency.setValueAtTime(baseFreq + Math.random() * 18, now);
+                osc.frequency.exponentialRampToValueAtTime(42, now + 0.09);
+
+                const thudVol = (isRunning ? 0.42 : 0.30) * volScale;
+                gain.gain.setValueAtTime(thudVol, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+
+                osc.connect(gain);
+                gain.connect(this.masterGain);
+                osc.start(now);
+                osc.stop(now + 0.12);
+
+                // 2. Crisp leather sole tap + corridor echo slapback
+                if (this.noiseBuffer) {
+                    const tapSrc = this.ctx.createBufferSource();
+                    tapSrc.buffer = this.noiseBuffer;
+
+                    const bp = this.ctx.createBiquadFilter();
+                    bp.type = 'bandpass';
+                    bp.frequency.value = isRunning ? 1350 : 1050;
+                    bp.Q.value = 1.6;
+
+                    const tapGain = this.ctx.createGain();
+                    tapGain.gain.setValueAtTime((isRunning ? 0.34 : 0.24) * volScale, now);
+                    tapGain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+
+                    tapSrc.connect(bp);
+                    bp.connect(tapGain);
+                    tapGain.connect(this.masterGain);
+                    tapSrc.start(now);
+
+                    // Subtle underground corridor echo 95ms later
+                    const echoSrc = this.ctx.createBufferSource();
+                    echoSrc.buffer = this.noiseBuffer;
+                    const echoGain = this.ctx.createGain();
+                    echoGain.gain.setValueAtTime(0.09 * volScale, now + 0.095);
+                    echoGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+                    echoSrc.connect(bp);
+                    bp.connect(echoGain);
+                    echoGain.connect(this.masterGain);
+                    echoSrc.start(now + 0.095);
+                }
+            }
+
+            toggleMute() {
+                this.init();
+                this.muted = !this.muted;
+                if (this.masterGain && this.ctx) {
+                    this.masterGain.gain.setValueAtTime(this.muted ? 0 : 0.85, this.ctx.currentTime);
+                }
+                return !this.muted;
+            }
+
+            playDoorSlam() {
+                if (!this.ctx || this.muted) return;
+                this.resume();
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'square';
+                osc.frequency.setValueAtTime(135, now);
+                osc.frequency.exponentialRampToValueAtTime(28, now + 0.24);
+                gain.gain.setValueAtTime(0.28, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+                osc.connect(gain);
+                gain.connect(this.masterGain);
+                osc.start(now);
+                osc.stop(now + 0.27);
+            }
+
+            playZombieGroan(isRush = false) {
+                if (!this.ctx || this.muted) return;
+                this.resume();
+                const now = this.ctx.currentTime;
+
+                const osc1 = this.ctx.createOscillator();
+                const osc2 = this.ctx.createOscillator();
+                const filter = this.ctx.createBiquadFilter();
+                const gain = this.ctx.createGain();
+
+                osc1.type = 'sawtooth';
+                osc2.type = 'sawtooth';
+
+                if (isRush) {
+                    osc1.frequency.setValueAtTime(240, now);
+                    osc1.frequency.exponentialRampToValueAtTime(82, now + 0.72);
+                    osc2.frequency.setValueAtTime(247, now);
+                    osc2.frequency.exponentialRampToValueAtTime(79, now + 0.72);
+                } else {
+                    const f = 82 + Math.random() * 18;
+                    osc1.frequency.setValueAtTime(f, now);
+                    osc1.frequency.linearRampToValueAtTime(50, now + 0.9);
+                    osc2.frequency.setValueAtTime(f * 1.03, now);
+                    osc2.frequency.linearRampToValueAtTime(48, now + 0.9);
+                }
+
+                filter.type = 'lowpass';
+                filter.frequency.value = isRush ? 950 : 420;
+
+                gain.gain.setValueAtTime(0.001, now);
+                gain.gain.linearRampToValueAtTime(isRush ? 0.28 : 0.16, now + 0.06);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + (isRush ? 0.75 : 0.95));
+
+                osc1.connect(filter);
+                osc2.connect(filter);
+                filter.connect(gain);
+                gain.connect(this.masterGain);
+                osc1.start(now);
+                osc2.start(now);
+                osc1.stop(now + 0.98);
+                osc2.stop(now + 0.98);
+            }
+
+            playAttackImpact() {
+                if (!this.ctx || this.muted) return;
+                this.resume();
+                const now = this.ctx.currentTime;
+
+                // Heavy low impact + dissonant horror sting
+                const sub = this.ctx.createOscillator();
+                const subGain = this.ctx.createGain();
+                sub.type = 'sawtooth';
+                sub.frequency.setValueAtTime(110, now);
+                sub.frequency.exponentialRampToValueAtTime(26, now + 0.55);
+                subGain.gain.setValueAtTime(0.35, now);
+                subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
+                sub.connect(subGain);
+                subGain.connect(this.masterGain);
+                sub.start(now);
+                sub.stop(now + 0.6);
+
+                [277.18, 293.66, 392.0].forEach(freq => {
+                    const osc = this.ctx.createOscillator();
+                    const g = this.ctx.createGain();
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(freq, now);
+                    osc.frequency.linearRampToValueAtTime(freq * 0.72, now + 0.65);
+                    g.gain.setValueAtTime(0.11, now);
+                    g.gain.exponentialRampToValueAtTime(0.001, now + 0.68);
+                    osc.connect(g);
+                    g.connect(this.masterGain);
+                    osc.start(now);
+                    osc.stop(now + 0.7);
+                });
+            }
+
+            playAdvanceChime(level) {
+                if (!this.ctx || this.muted) return;
+                this.resume();
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(520 + level * 45, now);
+                osc.frequency.exponentialRampToValueAtTime(780 + level * 55, now + 0.18);
+
+                gain.gain.setValueAtTime(0.12, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+
+                osc.connect(gain);
+                gain.connect(this.masterGain);
+                osc.start(now);
+                osc.stop(now + 0.26);
+            }
+
+            playResetSting() {
+                if (!this.ctx || this.muted) return;
+                this.resume();
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(115, now);
+                osc.frequency.linearRampToValueAtTime(48, now + 0.45);
+
+                gain.gain.setValueAtTime(0.18, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+
+                osc.connect(gain);
+                gain.connect(this.masterGain);
+                osc.start(now);
+                osc.stop(now + 0.5);
+            }
+
+            playVictoryFanfare() {
+                if (!this.ctx || this.muted) return;
+                this.resume();
+                const notes = [523.25, 659.25, 783.99, 1046.5];
+                notes.forEach((freq, i) => {
+                    const now = this.ctx.currentTime + i * 0.12;
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(freq, now);
+                    gain.gain.setValueAtTime(0.15, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+                    osc.connect(gain);
+                    gain.connect(this.masterGain);
+                    osc.start(now);
+                    osc.stop(now + 0.52);
+                });
+            }
+        }
+
+        const sound = new SoundEngine();
+
+        // Unlock Web Audio on any user gesture across desktop, mobile & VR
+        ['pointerdown', 'touchstart', 'keydown'].forEach(evt => {
+            window.addEventListener(evt, () => {
+                sound.init();
+                sound.resume();
+            }, { passive: true });
+        });
+
+        // ==========================================
+        // 2. PROCEDURAL CANVAS TEXTURES
+        // ==========================================
+        function createTileTexture(cols, rows, baseColor, groutColor, withFaces = false) {
+            const c = document.createElement('canvas');
+            c.width = 512;
+            c.height = 512;
+            const ctx = c.getContext('2d');
+
+            ctx.fillStyle = groutColor;
+            ctx.fillRect(0, 0, 512, 512);
+
+            const tileW = 512 / cols;
+            const tileH = 512 / rows;
+            const pad = 3;
+
+            for (let r = 0; r < rows; r++) {
+                for (let col = 0; col < cols; col++) {
+                    const x = col * tileW + pad;
+                    const y = r * tileH + pad;
+                    const w = tileW - pad * 2;
+                    const h = tileH - pad * 2;
+
+                    ctx.fillStyle = baseColor;
+                    ctx.fillRect(x, y, w, h);
+
+                    ctx.fillStyle = 'rgba(255,255,255,0.18)';
+                    ctx.fillRect(x, y, w, 3);
+
+                    if (withFaces && (r + col) % 2 === 0) {
+                        const cx = x + w / 2;
+                        const cy = y + h / 2;
+                        ctx.fillStyle = 'rgba(30, 27, 24, 0.24)';
+                        ctx.beginPath();
+                        ctx.ellipse(cx, cy, w * 0.26, h * 0.34, 0, 0, Math.PI * 2);
+                        ctx.fill();
+
+                        ctx.fillStyle = 'rgba(10, 10, 12, 0.45)';
+                        ctx.beginPath();
+                        ctx.arc(cx - w * 0.09, cy - h * 0.06, 3.2, 0, Math.PI * 2);
+                        ctx.arc(cx + w * 0.09, cy - h * 0.06, 3.2, 0, Math.PI * 2);
+                        ctx.ellipse(cx, cy + h * 0.12, 5, 8, 0, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                }
+            }
+
+            const tex = new THREE.CanvasTexture(c);
+            tex.wrapS = THREE.RepeatWrapping;
+            tex.wrapT = THREE.RepeatWrapping;
+            return tex;
+        }
+
+        function createTactilePavingTexture() {
+            const c = document.createElement('canvas');
+            c.width = 256;
+            c.height = 256;
+            const ctx = c.getContext('2d');
+
+            ctx.fillStyle = '#eab308';
+            ctx.fillRect(0, 0, 256, 256);
+
+            ctx.strokeStyle = '#ca8a04';
+            ctx.lineWidth = 4;
+            ctx.strokeRect(2, 2, 252, 252);
+
+            ctx.fillStyle = '#facc15';
+            for (let x = 32; x < 240; x += 48) {
+                ctx.fillRect(x, 16, 20, 224);
+            }
+
+            const tex = new THREE.CanvasTexture(c);
+            tex.wrapS = THREE.RepeatWrapping;
+            tex.wrapT = THREE.RepeatWrapping;
+            return tex;
+        }
+
+        function createExitSignTexture(level, customText = null) {
+            const c = document.createElement('canvas');
+            c.width = 768;
+            c.height = 256;
+            const ctx = c.getContext('2d');
+
+            ctx.fillStyle = customText ? '#991b1b' : '#facc15';
+            ctx.fillRect(0, 0, 768, 256);
+
+            ctx.strokeStyle = '#09090b';
+            ctx.lineWidth = 14;
+            ctx.strokeRect(7, 7, 754, 242);
+
+            if (customText) {
+                ctx.fillStyle = '#fef2f2';
+                ctx.font = '900 105px "Noto Sans JP", sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(customText, 384, 130);
+            } else {
+                ctx.fillStyle = '#09090b';
+                ctx.fillRect(32, 34, 180, 188);
+
+                ctx.fillStyle = '#facc15';
+                ctx.font = '900 58px "Noto Sans JP", sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillText('出口', 122, 118);
+
+                ctx.font = 'bold 28px sans-serif';
+                ctx.fillText('EXIT', 122, 178);
+
+                ctx.fillStyle = '#09090b';
+                ctx.font = '900 155px "Noto Sans JP", sans-serif';
+                ctx.fillText(String(level), 360, 180);
+
+                ctx.font = '900 130px sans-serif';
+                ctx.fillText('→', 610, 172);
+            }
+
+            const tex = new THREE.CanvasTexture(c);
+            tex.needsUpdate = true;
+            return tex;
+        }
+
+        function createPosterTexture(variant, isAnomaly = false) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 360;
+            canvas.height = 512;
+            const ctx = canvas.getContext('2d');
+
+            if (isAnomaly) {
+                ctx.fillStyle = '#09090b';
+                ctx.fillRect(0, 0, 360, 512);
+
+                ctx.fillStyle = '#f8fafc';
+                ctx.beginPath();
+                ctx.ellipse(180, 230, 135, 82, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.fillStyle = '#991b1b';
+                ctx.beginPath();
+                ctx.arc(180, 230, 56, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.fillStyle = '#000000';
+                ctx.beginPath();
+                ctx.arc(180, 230, 26, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.fillStyle = '#ef4444';
+                ctx.font = '900 36px "Noto Sans JP", sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillText('見ている', 180, 420);
+            } else {
+                const themes = [
+                    { bg: '#eff6ff', accent: '#2563eb', title: '地下鉄マナー', sub: 'SUBWAY MANNERS' },
+                    { bg: '#fefce8', accent: '#ca8a04', title: '駆け込み禁止', sub: 'SAFETY FIRST' },
+                    { bg: '#f0fdf4', accent: '#16a34a', title: '環境キャンペーン', sub: 'GREEN METRO' },
+                    { bg: '#fdf2f8', accent: '#db2777', title: '美術館特別展', sub: 'CITY MUSEUM' },
+                    { bg: '#f8fafc', accent: '#475569', title: '防犯カメラ作動中', sub: 'SECURITY SYSTEM' }
+                ];
+                const t = themes[variant % themes.length];
+                ctx.fillStyle = t.bg;
+                ctx.fillRect(0, 0, 360, 512);
+
+                ctx.fillStyle = t.accent;
+                ctx.fillRect(24, 24, 312, 260);
+
+                ctx.fillStyle = 'rgba(255,255,255,0.85)';
+                ctx.beginPath();
+                ctx.arc(180, 154, 75, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.fillStyle = '#1e293b';
+                ctx.font = '900 34px "Noto Sans JP", sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillText(t.title, 180, 355);
+
+                ctx.fillStyle = '#64748b';
+                ctx.font = 'bold 16px sans-serif';
+                ctx.fillText(t.sub, 180, 400);
+            }
+
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.needsUpdate = true;
+            return tex;
+        }
+
+        function createRulesSignTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 512;
+            canvas.height = 640;
+            const ctx = canvas.getContext('2d');
+
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, 512, 640);
+
+            ctx.fillStyle = '#facc15';
+            ctx.fillRect(0, 0, 512, 85);
+
+            ctx.fillStyle = '#111111';
+            ctx.font = '900 34px "Noto Sans JP", sans-serif';
+            ctx.textAlign = 'left';
+            ctx.fillText('ご案内 / GUIDELINES', 28, 54);
+
+            const rules = [
+                { jp: '・異変を見逃さないこと', en: 'Do not overlook any anomalies.' },
+                { jp: '・異変やゾンビを見つけたら引き返すこと', en: 'Turn back if you see an anomaly or zombie.' },
+                { jp: '・異変が見つからなかったら、引き返さないこと', en: 'If you do not find an anomaly, do not turn back.' },
+                { jp: '・８番出口から外に出ること', en: 'Go out from Exit 8.' }
+            ];
+
+            let y = 145;
+            rules.forEach(r => {
+                ctx.fillStyle = '#111111';
+                ctx.font = '900 22px "Noto Sans JP", sans-serif';
+                ctx.fillText(r.jp, 26, y);
+                ctx.fillStyle = '#52525b';
+                ctx.font = '17px sans-serif';
+                ctx.fillText(r.en, 42, y + 28);
+                y += 110;
+            });
+
+            ctx.strokeStyle = '#111111';
+            ctx.lineWidth = 8;
+            ctx.strokeRect(4, 4, 504, 632);
+
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        // ==========================================
+        // 3. THREE.JS SCENE & CORRIDOR GEOMETRY
+        // ==========================================
+        const canvas = document.getElementById('game-canvas');
+        const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.xr.enabled = true;
+        renderer.outputEncoding = THREE.sRGBEncoding;
+
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x050608);
+        scene.fog = new THREE.Fog(0x050608, 4, 24);
+
+        const playerRig = new THREE.Group();
+        scene.add(playerRig);
+
+        const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 80);
+        camera.position.set(0, 1.65, 0);
+        playerRig.add(camera);
+
+        // VR Wrist Watch / Diegetic Exit Counter attached to Left VR Controller
+        const vrWristCanvas = document.createElement('canvas');
+        vrWristCanvas.width = 256;
+        vrWristCanvas.height = 128;
+        const vrWristCtx = vrWristCanvas.getContext('2d');
+        const vrWristTex = new THREE.CanvasTexture(vrWristCanvas);
+
+        function updateVRWristDisplay(lvl, toastText = null) {
+            vrWristCtx.fillStyle = toastText ? '#991b1b' : '#facc15';
+            vrWristCtx.fillRect(0, 0, 256, 128);
+            vrWristCtx.strokeStyle = '#000000';
+            vrWristCtx.lineWidth = 8;
+            vrWristCtx.strokeRect(4, 4, 248, 120);
+
+            vrWristCtx.fillStyle = toastText ? '#ffffff' : '#09090b';
+            if (toastText) {
+                vrWristCtx.font = '900 22px "Noto Sans JP", sans-serif';
+                vrWristCtx.textAlign = 'center';
+                vrWristCtx.fillText(toastText, 128, 72);
+            } else {
+                vrWristCtx.font = '900 28px "Noto Sans JP", sans-serif';
+                vrWristCtx.textAlign = 'left';
+                vrWristCtx.fillText('出口 / EXIT', 20, 48);
+                vrWristCtx.font = '900 64px "Noto Sans JP", sans-serif';
+                vrWristCtx.fillText(`${lvl} / 8`, 24, 108);
+            }
+            vrWristTex.needsUpdate = true;
+        }
+        updateVRWristDisplay(0);
+
+        // VR Floating Stereo Reticle & Stereo HUD Banner (visible in Smartphone VR & WebXR)
+        const vrBannerCanvas = document.createElement('canvas');
+        vrBannerCanvas.width = 512;
+        vrBannerCanvas.height = 96;
+        const vrBannerCtx = vrBannerCanvas.getContext('2d');
+        const vrBannerTex = new THREE.CanvasTexture(vrBannerCanvas);
+        const vrHeadBanner = new THREE.Mesh(
+            new THREE.PlaneGeometry(0.55, 0.105),
+            new THREE.MeshBasicMaterial({ map: vrBannerTex, transparent: true, depthTest: false })
+        );
+        vrHeadBanner.position.set(0, 0.28, -1.2);
+        vrHeadBanner.visible = false;
+        camera.add(vrHeadBanner);
+
+        function updateVRHeadBanner(lvl, msg = null) {
+            vrBannerCtx.clearRect(0, 0, 512, 96);
+            vrBannerCtx.fillStyle = msg ? 'rgba(153, 27, 27, 0.92)' : 'rgba(250, 204, 21, 0.92)';
+            vrBannerCtx.fillRect(16, 10, 480, 76);
+            vrBannerCtx.strokeStyle = '#000000';
+            vrBannerCtx.lineWidth = 6;
+            vrBannerCtx.strokeRect(16, 10, 480, 76);
+
+            vrBannerCtx.fillStyle = msg ? '#ffffff' : '#09090b';
+            vrBannerCtx.font = '900 30px "Noto Sans JP", sans-serif';
+            vrBannerCtx.textAlign = 'center';
+            vrBannerCtx.textBaseline = 'middle';
+            vrBannerCtx.fillText(msg || `出口 / EXIT  ${lvl} / 8`, 256, 48);
+            vrBannerTex.needsUpdate = true;
+        }
+        updateVRHeadBanner(0);
+
+        // WebXR Controllers & Visible 3D Hands/Pointers
+        const vrController0 = renderer.xr.getController(0);
+        const vrController1 = renderer.xr.getController(1);
+        playerRig.add(vrController0, vrController1);
+
+        function buildVRControllerVisual(isLeft) {
+            const group = new THREE.Group();
+            const grip = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.018, 0.022, 0.13, 12),
+                new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.4 })
+            );
+            grip.rotation.x = Math.PI / 3;
+            group.add(grip);
+
+            const ray = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.002, 0.002, 1.8, 6),
+                new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.35 })
+            );
+            ray.rotation.x = -Math.PI / 2;
+            ray.position.z = -0.9;
+            group.add(ray);
+
+            if (isLeft) {
+                const wristPanel = new THREE.Mesh(
+                    new THREE.PlaneGeometry(0.14, 0.07),
+                    new THREE.MeshBasicMaterial({ map: vrWristTex })
+                );
+                wristPanel.position.set(0.04, 0.04, 0.02);
+                wristPanel.rotation.x = -Math.PI / 3;
+                wristPanel.rotation.y = 0.2;
+                group.add(wristPanel);
+            }
+            return group;
+        }
+
+        vrController0.addEventListener('connected', (e) => {
+            vrController0.userData.handedness = e.data.handedness;
+            vrController0.add(buildVRControllerVisual(e.data.handedness === 'left'));
+        });
+        vrController1.addEventListener('connected', (e) => {
+            vrController1.userData.handedness = e.data.handedness;
+            vrController1.add(buildVRControllerVisual(e.data.handedness === 'left'));
+        });
+
+        const START_POS = new THREE.Vector3(-9.5, 0, -14);
+        playerRig.position.copy(START_POS);
+        let playerYaw = -Math.PI / 2;
+        let playerPitch = 0;
+
+        // Materials
+        const normalWallTex = createTileTexture(8, 8, '#f4f4f5', '#d4d4d8', false);
+        normalWallTex.repeat.set(6, 2);
+        const anomalyWallTex = createTileTexture(8, 8, '#e4e4e7', '#a1a1aa', true);
+        anomalyWallTex.repeat.set(6, 2);
+
+        const wallMat = new THREE.MeshStandardMaterial({ map: normalWallTex, roughness: 0.35, metalness: 0.05 });
+
+        const floorTex = createTileTexture(4, 4, '#a1a1aa', '#71717a', false);
+        floorTex.repeat.set(12, 12);
+        const floorMat = new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.55 });
+
+        const ceilingTex = createTileTexture(4, 4, '#e4e4e7', '#a1a1aa', false);
+        ceilingTex.repeat.set(10, 10);
+        const ceilingMat = new THREE.MeshStandardMaterial({ map: ceilingTex, roughness: 0.7 });
+
+        const tactileTex = createTactilePavingTexture();
+        tactileTex.repeat.set(1, 24);
+        const tactileMat = new THREE.MeshStandardMaterial({ map: tactileTex, roughness: 0.65 });
+
+        const CORRIDOR_WIDTH = 4.6;
+        const CORRIDOR_HEIGHT = 3.6;
+
+        const hemiLight = new THREE.HemisphereLight(0x1e293b, 0x050507, 0.08);
+        scene.add(hemiLight);
+        scene.background = new THREE.Color(0x040507);
+        scene.fog = new THREE.Fog(0x040507, 3, 22);
+
+        const corridorGroup = new THREE.Group();
+        scene.add(corridorGroup);
+
+        function buildSegment(x1, z1, x2, z2) {
+            const minX = Math.min(x1, x2) - CORRIDOR_WIDTH / 2;
+            const maxX = Math.max(x1, x2) + CORRIDOR_WIDTH / 2;
+            const minZ = Math.min(z1, z2) - CORRIDOR_WIDTH / 2;
+            const maxZ = Math.max(z1, z2) + CORRIDOR_WIDTH / 2;
+
+            const w = maxX - minX;
+            const d = maxZ - minZ;
+            const cx = (minX + maxX) / 2;
+            const cz = (minZ + maxZ) / 2;
+
+            const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, d), floorMat);
+            floor.rotation.x = -Math.PI / 2;
+            floor.position.set(cx, 0, cz);
+            corridorGroup.add(floor);
+
+            const ceil = new THREE.Mesh(new THREE.PlaneGeometry(w, d), ceilingMat);
+            ceil.rotation.x = Math.PI / 2;
+            ceil.position.set(cx, CORRIDOR_HEIGHT, cz);
+            corridorGroup.add(ceil);
+        }
+
+        function addWall(x, z, length, rotY) {
+            const wall = new THREE.Mesh(new THREE.PlaneGeometry(length, CORRIDOR_HEIGHT), wallMat);
+            wall.position.set(x, CORRIDOR_HEIGHT / 2, z);
+            wall.rotation.y = rotY;
+            corridorGroup.add(wall);
+            return wall;
+        }
+
+        buildSegment(-16, -14, 0, -14);
+        buildSegment(0, -14, 0, 22);
+        buildSegment(0, 22, 16, 22);
+
+        const halfW = CORRIDOR_WIDTH / 2;
+
+        addWall(-6.85, -14 - halfW, 18.3, 0);
+        addWall(-9.15, -14 + halfW, 13.7, Math.PI);
+        addWall(-16, -14, CORRIDOR_WIDTH, Math.PI / 2);
+
+        addWall(halfW, 4, 36 + CORRIDOR_WIDTH, -Math.PI / 2);
+        addWall(-halfW, 4, 36 - CORRIDOR_WIDTH, Math.PI / 2);
+
+        addWall(6.85, 22 + halfW, 18.3, Math.PI);
+        addWall(9.15, 22 - halfW, 13.7, 0);
+
+        const tactileEntry = new THREE.Mesh(new THREE.PlaneGeometry(0.65, 16), tactileMat);
+        tactileEntry.rotation.x = -Math.PI / 2;
+        tactileEntry.rotation.z = Math.PI / 2;
+        tactileEntry.position.set(-8, 0.006, -14);
+        corridorGroup.add(tactileEntry);
+
+        const tactileMain = new THREE.Mesh(new THREE.PlaneGeometry(0.65, 36), tactileMat);
+        tactileMain.rotation.x = -Math.PI / 2;
+        tactileMain.position.set(0, 0.006, 4);
+        corridorGroup.add(tactileMain);
+
+        const tactileExit = new THREE.Mesh(new THREE.PlaneGeometry(0.65, 16), tactileMat);
+        tactileExit.rotation.x = -Math.PI / 2;
+        tactileExit.rotation.z = Math.PI / 2;
+        tactileExit.position.set(8, 0.006, 22);
+        corridorGroup.add(tactileExit);
+
+        // ==========================================
+        // 4. PROPS, SIGNS, POSTERS & LIGHTING
+        // ==========================================
+        const rulesMesh = new THREE.Mesh(
+            new THREE.PlaneGeometry(1.15, 1.45),
+            new THREE.MeshStandardMaterial({ map: createRulesSignTexture(), roughness: 0.4 })
+        );
+        rulesMesh.position.set(-5.5, 1.65, -14 - halfW + 0.02);
+        corridorGroup.add(rulesMesh);
+
+        const exitSignTex = createExitSignTexture(0);
+        const exitSignMat = new THREE.MeshBasicMaterial({ map: exitSignTex });
+        const exitSignBox = new THREE.Mesh(
+            new THREE.BoxGeometry(1.9, 0.6, 0.14),
+            [
+                new THREE.MeshStandardMaterial({ color: 0x27272a }),
+                new THREE.MeshStandardMaterial({ color: 0x27272a }),
+                new THREE.MeshStandardMaterial({ color: 0x27272a }),
+                new THREE.MeshStandardMaterial({ color: 0x27272a }),
+                exitSignMat,
+                exitSignMat
+            ]
+        );
+        exitSignBox.position.set(0, 2.95, -7.5);
+        corridorGroup.add(exitSignBox);
+
+        const rodGeo = new THREE.CylinderGeometry(0.015, 0.015, 0.5);
+        const rodMat = new THREE.MeshStandardMaterial({ color: 0x52525b, metalness: 0.8 });
+        const rodL = new THREE.Mesh(rodGeo, rodMat);
+        rodL.position.set(-0.75, 3.4, -7.5);
+        const rodR = new THREE.Mesh(rodGeo, rodMat);
+        rodR.position.set(0.75, 3.4, -7.5);
+        corridorGroup.add(rodL, rodR);
+
+        const lightFixtures = [];
+        const polePositions = [
+            { x: -9.5, z: -14 - halfW + 0.22, side: 1 },
+            { x: -halfW + 0.22, z: -8, side: 1 },
+            { x: halfW - 0.22, z: -1, side: -1 },
+            { x: -halfW + 0.22, z: 6, side: 1 },
+            { x: halfW - 0.22, z: 13, side: -1 },
+            { x: -halfW + 0.22, z: 20, side: 1 },
+            { x: 8, z: 22 - halfW + 0.22, side: 1 }
+        ];
+
+        const poleMetalMat = new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.65, metalness: 0.7 });
+
+        polePositions.forEach((pp) => {
+            const poleGroup = new THREE.Group();
+            poleGroup.position.set(pp.x, 0, pp.z);
+
+            // Utility pole vertical shaft
+            const shaft = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.065, 0.085, 3.25, 14),
+                poleMetalMat
+            );
+            shaft.position.y = 1.625;
+            poleGroup.add(shaft);
+
+            // Transformer box & insulator detail near top
+            const transformer = new THREE.Mesh(
+                new THREE.BoxGeometry(0.22, 0.34, 0.22),
+                poleMetalMat
+            );
+            transformer.position.set(0, 2.55, 0);
+            poleGroup.add(transformer);
+
+            // Streetlamp arm extending into the corridor
+            const armDirX = (pp.z < -12 || pp.z > 20.5) ? 0 : pp.side;
+            const armDirZ = (pp.z < -12) ? 1 : (pp.z > 20.5 ? -1 : 0);
+
+            const arm = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.025, 0.03, 0.65, 10),
+                poleMetalMat
+            );
+            arm.position.set(armDirX * 0.28, 3.05, armDirZ * 0.28);
+            if (armDirX !== 0) arm.rotation.z = -armDirX * 1.25;
+            if (armDirZ !== 0) arm.rotation.x = armDirZ * 1.25;
+            poleGroup.add(arm);
+
+            // Lamp hood & glowing bulb
+            const lampX = armDirX * 0.52;
+            const lampZ = armDirZ * 0.52;
+
+            const hood = new THREE.Mesh(
+                new THREE.ConeGeometry(0.18, 0.14, 16),
+                poleMetalMat
+            );
+            hood.position.set(lampX, 3.12, lampZ);
+            poleGroup.add(hood);
+
+            const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffd28a });
+            const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.085, 14, 12), bulbMat);
+            bulb.position.set(lampX, 3.03, lampZ);
+            poleGroup.add(bulb);
+
+            const pLight = new THREE.PointLight(0xff9e3d, 1.35, 13, 1.8);
+            pLight.position.set(lampX, 2.92, lampZ);
+            poleGroup.add(pLight);
+
+            corridorGroup.add(poleGroup);
+            lightFixtures.push({ mesh: bulb, mat: bulbMat, light: pLight });
+        });
+
+        const posters = [];
+        const posterZCoords = [-5, 0, 5, 10, 15];
+        posterZCoords.forEach((pz, i) => {
+            const normalTex = createPosterTexture(i, false);
+            const anomTex = createPosterTexture(i, true);
+            const pMat = new THREE.MeshStandardMaterial({ map: normalTex, roughness: 0.3 });
+
+            const frame = new THREE.Mesh(
+                new THREE.BoxGeometry(0.04, 1.45, 1.05),
+                new THREE.MeshStandardMaterial({ color: 0xd4d4d8, metalness: 0.6, roughness: 0.3 })
+            );
+            frame.position.set(halfW - 0.02, 1.65, pz);
+            corridorGroup.add(frame);
+
+            const art = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 1.35), pMat);
+            art.rotation.y = -Math.PI / 2;
+            art.position.set(halfW - 0.042, 1.65, pz);
+            corridorGroup.add(art);
+
+            posters.push({ frame, art, mat: pMat, normalTex, anomTex, baseZ: pz });
+        });
+
+        const doorPivot = new THREE.Group();
+        doorPivot.position.set(-halfW + 0.02, 0, 2.5);
+        corridorGroup.add(doorPivot);
+
+        const doorMesh = new THREE.Mesh(
+            new THREE.BoxGeometry(0.08, 2.15, 0.95),
+            new THREE.MeshStandardMaterial({ color: 0x9ca3af, metalness: 0.4, roughness: 0.45 })
+        );
+        doorMesh.position.set(0, 1.075, 0.475);
+        doorPivot.add(doorMesh);
+
+        const handleMesh = new THREE.Mesh(
+            new THREE.BoxGeometry(0.14, 0.04, 0.14),
+            new THREE.MeshStandardMaterial({ color: 0x3f3f46, metalness: 0.8 })
+        );
+        handleMesh.position.set(0.06, 1.02, 0.84);
+        doorPivot.add(handleMesh);
+
+        const darkVoid = new THREE.Mesh(
+            new THREE.PlaneGeometry(0.95, 2.15),
+            new THREE.MeshBasicMaterial({ color: 0x000000 })
+        );
+        darkVoid.rotation.y = Math.PI / 2;
+        darkVoid.position.set(-halfW + 0.01, 1.075, 2.975);
+        corridorGroup.add(darkVoid);
+
+        const peekingEyes = new THREE.Group();
+        const eyeGeo = new THREE.SphereGeometry(0.028, 12, 12);
+        const eyeMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+        const pEyeL = new THREE.Mesh(eyeGeo, eyeMat);
+        pEyeL.position.set(0, 0, -0.045);
+        const pEyeR = new THREE.Mesh(eyeGeo, eyeMat);
+        pEyeR.position.set(0, 0, 0.045);
+        peekingEyes.add(pEyeL, pEyeR);
+        peekingEyes.position.set(-halfW + 0.06, 1.55, 3.25);
+        peekingEyes.visible = false;
+        corridorGroup.add(peekingEyes);
+
+        const camPivot = new THREE.Group();
+        camPivot.position.set(1.85, CORRIDOR_HEIGHT - 0.15, -11);
+        corridorGroup.add(camPivot);
+
+        const camBody = new THREE.Mesh(
+            new THREE.BoxGeometry(0.22, 0.2, 0.42),
+            new THREE.MeshStandardMaterial({ color: 0xf4f4f5, roughness: 0.3 })
+        );
+        camPivot.add(camBody);
+
+        const camLens = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.06, 0.06, 0.08, 16),
+            new THREE.MeshBasicMaterial({ color: 0xef4444 })
+        );
+        camLens.rotation.x = Math.PI / 2;
+        camLens.position.set(0, 0, 0.22);
+        camPivot.add(camLens);
+
+        const exitStairsGroup = new THREE.Group();
+        exitStairsGroup.position.set(11, 0, 22);
+        exitStairsGroup.visible = false;
+        corridorGroup.add(exitStairsGroup);
+
+        for (let s = 0; s < 12; s++) {
+            const step = new THREE.Mesh(
+                new THREE.BoxGeometry(0.45, 0.25, CORRIDOR_WIDTH - 0.2),
+                new THREE.MeshStandardMaterial({ color: 0xd4d4d8, roughness: 0.5 })
+            );
+            step.position.set(s * 0.4, s * 0.22 + 0.12, 0);
+            exitStairsGroup.add(step);
+        }
+        const daylightPlane = new THREE.Mesh(
+            new THREE.PlaneGeometry(CORRIDOR_WIDTH, 3.5),
+            new THREE.MeshBasicMaterial({ color: 0xffffff })
+        );
+        daylightPlane.rotation.y = -Math.PI / 2;
+        daylightPlane.position.set(4.8, 2.8, 0);
+        exitStairsGroup.add(daylightPlane);
+
+        // ==========================================
+        // 5. HIGH-DETAIL REALISTIC SALARYMAN & ZOMBIE MODELS
+        // ==========================================
+        function createSuitFabricTexture(isZombie = false) {
+            const c = document.createElement('canvas');
+            c.width = 512;
+            c.height = 512;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = isZombie ? '#1b221c' : '#18212f';
+            ctx.fillRect(0, 0, 512, 512);
+
+            // Fine wool twill weave
+            for (let y = 0; y < 512; y += 2) {
+                for (let x = 0; x < 512; x += 2) {
+                    const n = ((x + y) % 4 === 0) ? 7 : -5;
+                    ctx.fillStyle = isZombie
+                        ? `rgb(${27 + n}, ${34 + n}, ${28 + n})`
+                        : `rgb(${24 + n}, ${33 + n}, ${47 + n})`;
+                    ctx.fillRect(x, y, 2, 2);
+                }
+            }
+
+            // Natural fabric creases & shading folds
+            const foldGrad = ctx.createLinearGradient(0, 0, 512, 512);
+            foldGrad.addColorStop(0, 'rgba(255,255,255,0.03)');
+            foldGrad.addColorStop(0.35, 'rgba(0,0,0,0.14)');
+            foldGrad.addColorStop(0.65, 'rgba(255,255,255,0.04)');
+            foldGrad.addColorStop(1, 'rgba(0,0,0,0.18)');
+            ctx.fillStyle = foldGrad;
+            ctx.fillRect(0, 0, 512, 512);
+
+            if (isZombie) {
+                // Blood & grime stains on tattered suit
+                for (let i = 0; i < 36; i++) {
+                    const bx = Math.random() * 512;
+                    const by = Math.random() * 512;
+                    const br = 12 + Math.random() * 42;
+                    ctx.fillStyle = i % 2 === 0 ? 'rgba(82, 14, 14, 0.48)' : 'rgba(18, 22, 16, 0.58)';
+                    ctx.beginPath();
+                    ctx.arc(bx, by, br, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            } else {
+                // Subtle pinstripe
+                ctx.fillStyle = 'rgba(148, 163, 184, 0.09)';
+                for (let x = 0; x < 512; x += 24) {
+                    ctx.fillRect(x, 0, 1, 512);
+                }
+            }
+
+            const tex = new THREE.CanvasTexture(c);
+            tex.wrapS = THREE.RepeatWrapping;
+            tex.wrapT = THREE.RepeatWrapping;
+            tex.repeat.set(3, 3);
+            return tex;
+        }
+
+        function createTieTexture() {
+            const c = document.createElement('canvas');
+            c.width = 128;
+            c.height = 128;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#7f1d1d';
+            ctx.fillRect(0, 0, 128, 128);
+
+            ctx.strokeStyle = '#cbd5e1';
+            ctx.lineWidth = 4;
+            for (let i = -128; i < 256; i += 22) {
+                ctx.beginPath();
+                ctx.moveTo(i, 0);
+                ctx.lineTo(i + 128, 128);
+                ctx.stroke();
+            }
+            ctx.strokeStyle = '#1e293b';
+            ctx.lineWidth = 6;
+            for (let i = -128; i < 256; i += 22) {
+                ctx.beginPath();
+                ctx.moveTo(i + 9, 0);
+                ctx.lineTo(i + 137, 128);
+                ctx.stroke();
+            }
+            return new THREE.CanvasTexture(c);
+        }
+
+        function createBriefcaseTexture() {
+            const c = document.createElement('canvas');
+            c.width = 256;
+            c.height = 256;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#141417';
+            ctx.fillRect(0, 0, 256, 256);
+
+            for (let i = 0; i < 1800; i++) {
+                const x = Math.random() * 256;
+                const y = Math.random() * 256;
+                ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.25)';
+                ctx.fillRect(x, y, 2, 2);
+            }
+            ctx.strokeStyle = '#3f3f46';
+            ctx.lineWidth = 2;
+            ctx.setLineDash([4, 3]);
+            ctx.strokeRect(10, 10, 236, 236);
+            return new THREE.CanvasTexture(c);
+        }
+
+        function createSalarymanFaceTexture(mode = 'normal') {
+            const c = document.createElement('canvas');
+            c.width = 512;
+            c.height = 512;
+            const ctx = c.getContext('2d');
+
+            const isZombie = (mode === 'zombie');
+            const creepySmile = (mode === 'smile');
+
+            // Realistic multi-tone skin shading (warm cheek/nose undertones, cooler jaw shadow)
+            const skinGrad = ctx.createRadialGradient(256, 230, 35, 256, 256, 265);
+            if (isZombie) {
+                skinGrad.addColorStop(0, '#96a893');
+                skinGrad.addColorStop(0.6, '#6d7f6b');
+                skinGrad.addColorStop(1, '#3f4b3f');
+            } else {
+                skinGrad.addColorStop(0, '#f5c9aa');
+                skinGrad.addColorStop(0.55, '#e5b08a');
+                skinGrad.addColorStop(0.85, '#cf946d');
+                skinGrad.addColorStop(1, '#b37854');
+            }
+            ctx.fillStyle = skinGrad;
+            ctx.fillRect(0, 0, 512, 512);
+
+            // Cheek & nose natural blood-flow warmth
+            if (!isZombie) {
+                const cheekL = ctx.createRadialGradient(185, 275, 5, 185, 275, 48);
+                cheekL.addColorStop(0, 'rgba(210, 95, 75, 0.16)');
+                cheekL.addColorStop(1, 'rgba(210, 95, 75, 0)');
+                ctx.fillStyle = cheekL;
+                ctx.fillRect(130, 220, 110, 110);
+
+                const cheekR = ctx.createRadialGradient(327, 275, 5, 327, 275, 48);
+                cheekR.addColorStop(0, 'rgba(210, 95, 75, 0.16)');
+                cheekR.addColorStop(1, 'rgba(210, 95, 75, 0)');
+                ctx.fillStyle = cheekR;
+                ctx.fillRect(272, 220, 110, 110);
+            }
+
+            // Fine skin pores & beard shadow stubble
+            for (let i = 0; i < 3600; i++) {
+                const x = Math.random() * 512;
+                const y = Math.random() * 512;
+                const inBeardZone = (y > 305 && y < 445 && x > 145 && x < 367);
+                ctx.fillStyle = isZombie
+                    ? 'rgba(26, 36, 24, 0.09)'
+                    : (inBeardZone ? 'rgba(42, 48, 58, 0.065)' : 'rgba(135, 80, 50, 0.032)');
+                ctx.fillRect(x, y, 1.5, 1.5);
+            }
+
+            // Forehead worry lines & eye bags
+            ctx.strokeStyle = isZombie ? 'rgba(30, 38, 30, 0.45)' : 'rgba(125, 72, 45, 0.22)';
+            ctx.lineWidth = 1.6;
+            for (let fy = 135; fy <= 158; fy += 11) {
+                ctx.beginPath();
+                ctx.moveTo(195, fy);
+                ctx.quadraticCurveTo(256, fy - 4, 317, fy);
+                ctx.stroke();
+            }
+
+            // Under-eye dark circles (tired commuter look)
+            ctx.strokeStyle = isZombie ? 'rgba(32, 18, 28, 0.65)' : 'rgba(92, 56, 52, 0.34)';
+            ctx.lineWidth = 2.4;
+            ctx.beginPath();
+            ctx.arc(202, 217, 26, 0.25, Math.PI - 0.25);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(310, 217, 26, 0.25, Math.PI - 0.25);
+            ctx.stroke();
+
+            if (isZombie) {
+                // Dark sunken bruises & veins
+                ctx.fillStyle = 'rgba(38, 22, 34, 0.48)';
+                ctx.beginPath();
+                ctx.arc(202, 218, 35, 0, Math.PI * 2);
+                ctx.arc(310, 218, 35, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.strokeStyle = 'rgba(88, 20, 28, 0.55)';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(160, 175);
+                ctx.lineTo(185, 205);
+                ctx.moveTo(345, 240);
+                ctx.lineTo(315, 265);
+                ctx.stroke();
+            }
+
+            // Nasolabial folds
+            ctx.strokeStyle = isZombie ? 'rgba(35, 42, 35, 0.58)' : 'rgba(115, 65, 40, 0.38)';
+            ctx.lineWidth = 2.6;
+            ctx.beginPath();
+            ctx.moveTo(212, 275);
+            ctx.quadraticCurveTo(190, 315, 196, 358);
+            ctx.moveTo(300, 275);
+            ctx.quadraticCurveTo(322, 315, 316, 358);
+            ctx.stroke();
+
+            // Realistic Eyebrows with individual hair strokes
+            ctx.fillStyle = '#181513';
+            ctx.beginPath();
+            ctx.moveTo(164, 195);
+            ctx.quadraticCurveTo(202, 182, 233, 194);
+            ctx.lineTo(231, 203);
+            ctx.quadraticCurveTo(202, 193, 165, 203);
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.moveTo(348, 195);
+            ctx.quadraticCurveTo(310, 182, 279, 194);
+            ctx.lineTo(281, 203);
+            ctx.quadraticCurveTo(310, 193, 347, 203);
+            ctx.fill();
+
+            // Realistic Eyes with upper eyelid crease, sclera shading, iris fibers & specular reflection
+            const drawEye = (cx, cy) => {
+                // Upper eyelid crease
+                ctx.strokeStyle = 'rgba(80, 42, 25, 0.55)';
+                ctx.lineWidth = 1.8;
+                ctx.beginPath();
+                ctx.arc(cx, cy - 2, 24, Math.PI + 0.3, -0.3);
+                ctx.stroke();
+
+                ctx.save();
+                ctx.beginPath();
+                if (creepySmile || isZombie) {
+                    ctx.ellipse(cx, cy, 24, 16, 0, 0, Math.PI * 2);
+                } else {
+                    ctx.ellipse(cx, cy, 22, 10.5, 0, 0, Math.PI * 2);
+                }
+                const scleraGrad = ctx.createRadialGradient(cx, cy, 4, cx, cy, 23);
+                scleraGrad.addColorStop(0, isZombie ? '#fef2f2' : '#ffffff');
+                scleraGrad.addColorStop(1, isZombie ? '#fca5a5' : '#cbd5e1');
+                ctx.fillStyle = scleraGrad;
+                ctx.fill();
+                ctx.lineWidth = 2.6;
+                ctx.strokeStyle = '#241813';
+                ctx.stroke();
+                ctx.clip();
+
+                if (isZombie) {
+                    ctx.fillStyle = '#cbd5e1';
+                    ctx.beginPath();
+                    ctx.arc(cx, cy, 11.5, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    ctx.fillStyle = '#475569';
+                    ctx.beginPath();
+                    ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
+                    ctx.fill();
+                } else {
+                    const irisR = creepySmile ? 11.5 : 10;
+                    const irisGrad = ctx.createRadialGradient(cx, cy, 2, cx, cy, irisR);
+                    irisGrad.addColorStop(0, '#3b2618');
+                    irisGrad.addColorStop(0.7, '#22150d');
+                    irisGrad.addColorStop(1, '#0f0906');
+                    ctx.fillStyle = irisGrad;
+                    ctx.beginPath();
+                    ctx.arc(cx, cy, irisR, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    ctx.fillStyle = '#000000';
+                    ctx.beginPath();
+                    ctx.arc(cx, cy, creepySmile ? 6.2 : 4.6, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    // Upper eyelid shadow cast onto eye
+                    ctx.fillStyle = 'rgba(15, 10, 8, 0.26)';
+                    ctx.fillRect(cx - 26, cy - 18, 52, 11);
+
+                    // Corneal light catchlight
+                    ctx.fillStyle = 'rgba(255,255,255,0.92)';
+                    ctx.beginPath();
+                    ctx.arc(cx - 3.2, cy - 3.2, 2.3, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                ctx.restore();
+            };
+            drawEye(202, 214);
+            drawEye(310, 214);
+
+            // Nose shadow & bridge highlight
+            ctx.fillStyle = isZombie ? 'rgba(40, 50, 40, 0.38)' : 'rgba(140, 82, 52, 0.25)';
+            ctx.beginPath();
+            ctx.moveTo(256, 214);
+            ctx.lineTo(242, 287);
+            ctx.lineTo(270, 287);
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.fillStyle = 'rgba(255, 245, 235, 0.22)';
+            ctx.fillRect(253, 222, 6, 56);
+
+            ctx.fillStyle = '#3b2016';
+            ctx.beginPath();
+            ctx.ellipse(245, 290, 5.2, 3.2, -0.2, 0, Math.PI * 2);
+            ctx.ellipse(267, 290, 5.2, 3.2, 0.2, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Mouth
+            if (isZombie) {
+                ctx.fillStyle = '#450a0a';
+                ctx.beginPath();
+                ctx.ellipse(256, 355, 46, 26, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.fillStyle = '#d6d3d1';
+                for (let tx = 222; tx <= 290; tx += 14) {
+                    ctx.fillRect(tx, 333, 9, 10);
+                    ctx.fillRect(tx + 2, 368, 9, 9);
+                }
+
+                ctx.fillStyle = 'rgba(153, 27, 27, 0.88)';
+                ctx.beginPath();
+                ctx.moveTo(215, 360);
+                ctx.lineTo(222, 425);
+                ctx.lineTo(232, 375);
+                ctx.moveTo(280, 368);
+                ctx.lineTo(286, 440);
+                ctx.lineTo(296, 362);
+                ctx.fill();
+            } else if (creepySmile) {
+                ctx.fillStyle = '#3b0712';
+                ctx.beginPath();
+                ctx.moveTo(185, 330);
+                ctx.quadraticCurveTo(256, 405, 327, 330);
+                ctx.quadraticCurveTo(256, 355, 185, 330);
+                ctx.fill();
+
+                ctx.fillStyle = '#f1f5f9';
+                ctx.beginPath();
+                ctx.moveTo(194, 335);
+                ctx.quadraticCurveTo(256, 386, 318, 335);
+                ctx.quadraticCurveTo(256, 354, 194, 335);
+                ctx.fill();
+
+                ctx.strokeStyle = '#64748b';
+                ctx.lineWidth = 1.5;
+                for (let tx = 206; tx <= 306; tx += 12) {
+                    ctx.beginPath();
+                    ctx.moveTo(tx, 338);
+                    ctx.lineTo(tx, 368);
+                    ctx.stroke();
+                }
+
+                ctx.strokeStyle = '#7f1d1d';
+                ctx.lineWidth = 4;
+                ctx.beginPath();
+                ctx.moveTo(185, 330);
+                ctx.quadraticCurveTo(256, 405, 327, 330);
+                ctx.stroke();
+            } else {
+                // Upper & lower lip shading + philtrum + chin shadow
+                ctx.fillStyle = '#b4745d';
+                ctx.beginPath();
+                ctx.moveTo(220, 342);
+                ctx.quadraticCurveTo(256, 335, 292, 342);
+                ctx.quadraticCurveTo(256, 356, 220, 342);
+                ctx.fill();
+
+                ctx.strokeStyle = '#6b3c2b';
+                ctx.lineWidth = 2.6;
+                ctx.beginPath();
+                ctx.moveTo(217, 342);
+                ctx.quadraticCurveTo(256, 346, 295, 342);
+                ctx.stroke();
+
+                // Subtle chin crease shadow
+                ctx.strokeStyle = 'rgba(110, 62, 40, 0.25)';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.arc(256, 376, 22, 0.3, Math.PI - 0.3);
+                ctx.stroke();
+            }
+
+            const tex = new THREE.CanvasTexture(c);
+            tex.needsUpdate = true;
+            return tex;
+        }
+
+        const normalFaceTex = createSalarymanFaceTexture('normal');
+        const creepySmileFaceTex = createSalarymanFaceTexture('smile');
+        const zombieFaceTex = createSalarymanFaceTexture('zombie');
+
+        function createHumanModel(mode = 'normal') {
+            const isShadow = (mode === 'shadow');
+            const isZombie = (mode === 'zombie');
+            const root = new THREE.Group();
+
+            const suitTex = isShadow ? null : createSuitFabricTexture(isZombie);
+            const tieTex = isShadow ? null : createTieTexture();
+            const caseTex = isShadow ? null : createBriefcaseTexture();
+
+            const suitMat = isShadow
+                ? new THREE.MeshBasicMaterial({ color: 0x050505 })
+                : new THREE.MeshStandardMaterial({ map: suitTex, roughness: isZombie ? 0.86 : 0.64, metalness: 0.08 });
+
+            const darkerSuitMat = isShadow
+                ? new THREE.MeshBasicMaterial({ color: 0x050505 })
+                : new THREE.MeshStandardMaterial({ color: isZombie ? 0x131913 : 0x111822, roughness: 0.7 });
+
+            const shirtMat = isShadow
+                ? new THREE.MeshBasicMaterial({ color: 0x050505 })
+                : new THREE.MeshStandardMaterial({ color: isZombie ? 0xb5afa3 : 0xf8fafc, roughness: 0.52 });
+
+            const tieMat = isShadow
+                ? new THREE.MeshBasicMaterial({ color: 0x050505 })
+                : new THREE.MeshStandardMaterial({ map: tieTex, roughness: 0.36, metalness: 0.14 });
+
+            const skinMat = isShadow
+                ? new THREE.MeshBasicMaterial({ color: 0x050505 })
+                : new THREE.MeshStandardMaterial({ color: isZombie ? 0x778c75 : 0xe4b08b, roughness: 0.58, metalness: 0.02 });
+
+            const faceMat = isShadow
+                ? new THREE.MeshBasicMaterial({ color: 0x050505 })
+                : new THREE.MeshStandardMaterial({ map: isZombie ? zombieFaceTex : normalFaceTex, roughness: 0.52, metalness: 0.02 });
+
+            const hairMat = isShadow
+                ? new THREE.MeshBasicMaterial({ color: 0x050505 })
+                : new THREE.MeshStandardMaterial({ color: 0x141416, roughness: 0.55, metalness: 0.12 });
+
+            const shoeMat = isShadow
+                ? new THREE.MeshBasicMaterial({ color: 0x050505 })
+                : new THREE.MeshStandardMaterial({ color: 0x0b0b0d, roughness: 0.2, metalness: 0.38 });
+
+            const pelvisPivot = new THREE.Group();
+            pelvisPivot.position.set(0, 0.92, 0);
+            root.add(pelvisPivot);
+
+            const pelvisMesh = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.165, 0.155, 0.18, 20),
+                suitMat
+            );
+            pelvisMesh.scale.set(1.18, 1, 0.78);
+            pelvisPivot.add(pelvisMesh);
+
+            const belt = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.172, 0.172, 0.042, 20),
+                shoeMat
+            );
+            belt.scale.set(1.18, 1, 0.8);
+            belt.position.y = 0.075;
+            pelvisPivot.add(belt);
+
+            if (!isShadow) {
+                const buckle = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.055, 0.048, 0.02),
+                    new THREE.MeshStandardMaterial({ color: 0xd4d4d8, metalness: 0.88, roughness: 0.18 })
+                );
+                buckle.position.set(0, 0.075, 0.138);
+                pelvisPivot.add(buckle);
+            }
+
+            const spinePivot = new THREE.Group();
+            spinePivot.position.set(0, 0.09, 0);
+            pelvisPivot.add(spinePivot);
+
+            const torsoMesh = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.205, 0.168, 0.52, 22),
+                suitMat
+            );
+            torsoMesh.scale.set(1.16, 1, 0.72);
+            torsoMesh.position.y = 0.26;
+            spinePivot.add(torsoMesh);
+
+            // Suit buttons & chest pocket handkerchief detail
+            if (!isShadow) {
+                const btnMat = new THREE.MeshStandardMaterial({ color: 0x09090b, roughness: 0.3 });
+                const btn1 = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.008, 12), btnMat);
+                btn1.rotation.x = Math.PI / 2;
+                btn1.position.set(0.012, 0.16, 0.145);
+                const btn2 = btn1.clone();
+                btn2.position.set(0.012, 0.05, 0.143);
+                spinePivot.add(btn1, btn2);
+
+                const pocketSquare = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.014, 0.012), shirtMat);
+                pocketSquare.position.set(0.115, 0.37, 0.132);
+                pocketSquare.rotation.z = -0.14;
+                spinePivot.add(pocketSquare);
+            }
+
+            const shoulderCapGeo = new THREE.SphereGeometry(0.088, 16, 14);
+            const leftShoulderCap = new THREE.Mesh(shoulderCapGeo, suitMat);
+            leftShoulderCap.position.set(0.22, 0.48, 0);
+            const rightShoulderCap = new THREE.Mesh(shoulderCapGeo, suitMat);
+            rightShoulderCap.position.set(-0.22, 0.48, 0);
+            spinePivot.add(leftShoulderCap, rightShoulderCap);
+
+            const jacketHem = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.172, 0.185, 0.18, 20),
+                suitMat
+            );
+            jacketHem.scale.set(1.18, 1, 0.78);
+            jacketHem.position.y = -0.02;
+            spinePivot.add(jacketHem);
+
+            const shirtV = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.095, 0.02, 0.30, 14),
+                shirtMat
+            );
+            shirtV.scale.set(1.1, 1, 0.45);
+            shirtV.position.set(0, 0.39, 0.122);
+            spinePivot.add(shirtV);
+
+            const lapelGeo = new THREE.BoxGeometry(0.055, 0.31, 0.022);
+            const leftLapel = new THREE.Mesh(lapelGeo, darkerSuitMat);
+            leftLapel.position.set(0.068, 0.38, 0.132);
+            leftLapel.rotation.z = -0.23;
+            leftLapel.rotation.y = 0.18;
+
+            const rightLapel = new THREE.Mesh(lapelGeo, darkerSuitMat);
+            rightLapel.position.set(-0.068, 0.38, 0.132);
+            rightLapel.rotation.z = 0.23;
+            rightLapel.rotation.y = -0.18;
+            spinePivot.add(leftLapel, rightLapel);
+
+            const tieKnot = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.038, 0.026), tieMat);
+            tieKnot.position.set(0, 0.485, 0.136);
+            const tieBlade = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.32, 0.014), tieMat);
+            tieBlade.position.set(0, 0.315, 0.142);
+            if (isZombie) {
+                tieBlade.rotation.z = 0.18;
+                tieBlade.position.x = -0.03;
+            }
+            spinePivot.add(tieKnot, tieBlade);
+
+            const neckPivot = new THREE.Group();
+            neckPivot.position.set(0, 0.53, 0.01);
+            spinePivot.add(neckPivot);
+
+            const collar = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.068, 0.078, 0.055, 18),
+                shirtMat
+            );
+            collar.position.y = 0.02;
+            neckPivot.add(collar);
+
+            const neck = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.056, 0.064, 0.09, 18),
+                skinMat
+            );
+            neck.position.y = 0.06;
+            neckPivot.add(neck);
+
+            const headGroup = new THREE.Group();
+            headGroup.position.set(0, 0.175, 0.01);
+            neckPivot.add(headGroup);
+
+            // Sculpted cranium + defined jawline
+            const headGeo = new THREE.SphereGeometry(0.118, 36, 32);
+            const posAttr = headGeo.attributes.position;
+            for (let i = 0; i < posAttr.count; i++) {
+                let vx = posAttr.getX(i);
+                let vy = posAttr.getY(i);
+                let vz = posAttr.getZ(i);
+                // Taper lower face into realistic chin & jawline
+                if (vy < 0) {
+                    const jawFactor = Math.min(1, -vy / 0.118);
+                    vx *= (1 - jawFactor * 0.22);
+                    if (vz > 0) vz *= (1 + jawFactor * 0.06);
+                }
+                posAttr.setXYZ(i, vx * 0.86, vy * 1.09, vz * 0.96);
+            }
+            headGeo.computeVertexNormals();
+            headGeo.rotateY(-Math.PI / 2);
+            const headMesh = new THREE.Mesh(headGeo, faceMat);
+            headGroup.add(headMesh);
+
+            // Sculpted nose bridge & tip
+            const noseBridge = new THREE.Mesh(
+                new THREE.ConeGeometry(0.018, 0.056, 12),
+                skinMat
+            );
+            noseBridge.rotation.x = 0.28;
+            noseBridge.position.set(0, -0.008, 0.114);
+            const noseTip = new THREE.Mesh(new THREE.SphereGeometry(0.014, 12, 10), skinMat);
+            noseTip.position.set(0, -0.028, 0.122);
+            headGroup.add(noseBridge, noseTip);
+
+            // Ears & sideburns
+            const earGeo = new THREE.SphereGeometry(0.022, 12, 12);
+            earGeo.scale(0.45, 1.25, 0.75);
+            const leftEar = new THREE.Mesh(earGeo, skinMat);
+            leftEar.position.set(0.102, -0.008, -0.005);
+            const rightEar = new THREE.Mesh(earGeo, skinMat);
+            rightEar.position.set(-0.102, -0.008, -0.005);
+
+            const sideburnGeo = new THREE.BoxGeometry(0.012, 0.048, 0.022);
+            const leftSideburn = new THREE.Mesh(sideburnGeo, hairMat);
+            leftSideburn.position.set(0.098, 0.018, 0.018);
+            const rightSideburn = new THREE.Mesh(sideburnGeo, hairMat);
+            rightSideburn.position.set(-0.098, 0.018, 0.018);
+            headGroup.add(leftEar, rightEar, leftSideburn, rightSideburn);
+
+            // Layered 7:3 parted hairstyle
+            const hairBack = new THREE.Mesh(
+                new THREE.SphereGeometry(0.123, 28, 22, 0, Math.PI * 2, 0, Math.PI * 0.62),
+                hairMat
+            );
+            hairBack.scale.set(0.88, 1.07, 0.99);
+            hairBack.rotation.x = -0.24;
+            hairBack.position.set(0, 0.012, -0.012);
+            headGroup.add(hairBack);
+
+            const hairTopMain = new THREE.Mesh(
+                new THREE.SphereGeometry(0.098, 20, 14),
+                hairMat
+            );
+            hairTopMain.scale.set(0.95, 0.42, 1.05);
+            hairTopMain.position.set(-0.015, 0.106, 0.024);
+            hairTopMain.rotation.z = isZombie ? -0.18 : 0.14;
+            hairTopMain.rotation.x = 0.2;
+
+            const hairSidePart = new THREE.Mesh(
+                new THREE.SphereGeometry(0.072, 16, 12),
+                hairMat
+            );
+            hairSidePart.scale.set(0.75, 0.36, 0.92);
+            hairSidePart.position.set(0.056, 0.092, 0.028);
+            hairSidePart.rotation.z = -0.28;
+            headGroup.add(hairTopMain, hairSidePart);
+
+            function buildArm(isLeft) {
+                const side = isLeft ? 1 : -1;
+                const shoulderPivot = new THREE.Group();
+                shoulderPivot.position.set(side * 0.235, 0.465, 0);
+                spinePivot.add(shoulderPivot);
+
+                const upperArm = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.058, 0.048, 0.28, 16),
+                    suitMat
+                );
+                upperArm.position.y = -0.14;
+                shoulderPivot.add(upperArm);
+
+                const elbowPivot = new THREE.Group();
+                elbowPivot.position.set(0, -0.28, 0);
+                shoulderPivot.add(elbowPivot);
+
+                const elbowJoint = new THREE.Mesh(new THREE.SphereGeometry(0.047, 14, 12), suitMat);
+                elbowPivot.add(elbowJoint);
+
+                const forearm = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.047, 0.039, 0.26, 16),
+                    suitMat
+                );
+                forearm.position.y = -0.13;
+                elbowPivot.add(forearm);
+
+                const cuff = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.037, 0.036, 0.025, 14),
+                    shirtMat
+                );
+                cuff.position.y = -0.265;
+                elbowPivot.add(cuff);
+
+                const handGroup = new THREE.Group();
+                handGroup.position.set(0, -0.31, 0);
+                elbowPivot.add(handGroup);
+
+                const palm = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.072, 0.066), skinMat);
+                handGroup.add(palm);
+
+                // Individual articulated fingers & thumb
+                for (let f = 0; f < 4; f++) {
+                    const finger = new THREE.Mesh(
+                        new THREE.CylinderGeometry(0.0068, 0.0058, 0.054, 8),
+                        skinMat
+                    );
+                    finger.position.set(-side * 0.007, -0.055, -0.023 + f * 0.0155);
+                    finger.rotation.z = side * 0.28;
+                    handGroup.add(finger);
+                }
+                const thumb = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.008, 0.007, 0.042, 8),
+                    skinMat
+                );
+                thumb.position.set(-side * 0.014, -0.018, 0.036);
+                thumb.rotation.x = 0.55;
+                thumb.rotation.z = side * 0.35;
+                handGroup.add(thumb);
+
+                return { shoulderPivot, elbowPivot, handGroup };
+            }
+
+            const leftArm = buildArm(true);
+            const rightArm = buildArm(false);
+
+            let briefcase = null;
+            if (!isZombie) {
+                briefcase = new THREE.Group();
+                const caseMat = isShadow
+                    ? suitMat
+                    : new THREE.MeshStandardMaterial({ map: caseTex, roughness: 0.32, metalness: 0.18 });
+                const chromeMat = isShadow
+                    ? suitMat
+                    : new THREE.MeshStandardMaterial({ color: 0xd4d4d8, metalness: 0.92, roughness: 0.16 });
+
+                const caseBody = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.31, 0.43), caseMat);
+                caseBody.position.y = -0.19;
+                briefcase.add(caseBody);
+
+                const handleTop = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.018, 0.12), shoeMat);
+                handleTop.position.set(0, -0.012, 0);
+                const handlePost1 = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.032, 0.018), chromeMat);
+                handlePost1.position.set(0, -0.026, 0.052);
+                const handlePost2 = handlePost1.clone();
+                handlePost2.position.set(0, -0.026, -0.052);
+
+                const clasp1 = new THREE.Mesh(new THREE.BoxGeometry(0.102, 0.028, 0.024), chromeMat);
+                clasp1.position.set(0, -0.065, 0.11);
+                const clasp2 = clasp1.clone();
+                clasp2.position.set(0, -0.065, -0.11);
+
+                briefcase.add(handleTop, handlePost1, handlePost2, clasp1, clasp2);
+                briefcase.position.set(0, -0.04, 0.01);
+                rightArm.handGroup.add(briefcase);
+            }
+
+            function buildLeg(isLeft) {
+                const side = isLeft ? 1 : -1;
+                const hipPivot = new THREE.Group();
+                hipPivot.position.set(side * 0.105, -0.04, 0);
+                pelvisPivot.add(hipPivot);
+
+                const thigh = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.088, 0.068, 0.42, 18),
+                    suitMat
+                );
+                thigh.scale.set(0.92, 1, 1.08);
+                thigh.position.y = -0.21;
+                hipPivot.add(thigh);
+
+                const kneePivot = new THREE.Group();
+                kneePivot.position.set(0, -0.42, 0);
+                hipPivot.add(kneePivot);
+
+                const kneeJoint = new THREE.Mesh(new THREE.SphereGeometry(0.066, 14, 12), suitMat);
+                kneePivot.add(kneeJoint);
+
+                const shin = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.066, 0.054, 0.40, 18),
+                    suitMat
+                );
+                shin.scale.set(0.9, 1, 1.08);
+                shin.position.y = -0.20;
+                kneePivot.add(shin);
+
+                const anklePivot = new THREE.Group();
+                anklePivot.position.set(0, -0.40, 0);
+                kneePivot.add(anklePivot);
+
+                const sock = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.042, 0.042, 0.05, 14),
+                    darkerSuitMat
+                );
+                sock.position.y = -0.015;
+                anklePivot.add(sock);
+
+                const shoeHeel = new THREE.Mesh(new THREE.BoxGeometry(0.076, 0.032, 0.075), shoeMat);
+                shoeHeel.position.set(0, -0.048, -0.025);
+
+                const shoeMain = new THREE.Mesh(new THREE.BoxGeometry(0.084, 0.044, 0.18), shoeMat);
+                shoeMain.position.set(0, -0.036, 0.025);
+
+                const shoeToe = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.032, 0.042, 0.09, 14),
+                    shoeMat
+                );
+                shoeToe.rotation.x = Math.PI / 2;
+                shoeToe.scale.set(1, 1, 0.52);
+                shoeToe.position.set(0, -0.039, 0.135);
+
+                anklePivot.add(shoeHeel, shoeMain, shoeToe);
+
+                return { hipPivot, kneePivot, anklePivot };
+            }
+
+            const leftLeg = buildLeg(true);
+            const rightLeg = buildLeg(false);
+
+            return {
+                root,
+                pelvisPivot,
+                spinePivot,
+                neckPivot,
+                headGroup,
+                headMesh,
+                faceMat,
+                leftArm,
+                rightArm,
+                leftLeg,
+                rightLeg,
+                briefcase
+            };
+        }
+
+        const npc = createHumanModel('normal');
+        npc.root.position.set(-1.1, 0, 18);
+        npc.root.rotation.y = Math.PI;
+        corridorGroup.add(npc.root);
+
+        const zombieNpc = createHumanModel('zombie');
+        zombieNpc.root.position.set(0, 0, 16);
+        zombieNpc.root.rotation.y = Math.PI;
+        zombieNpc.root.visible = false;
+        corridorGroup.add(zombieNpc.root);
+
+        const shadowMan = createHumanModel('shadow');
+        shadowMan.root.position.set(0, 0, 19.5);
+        shadowMan.root.rotation.y = Math.PI;
+        shadowMan.root.visible = false;
+        corridorGroup.add(shadowMan.root);
+
+        // ==========================================
+        // 6. ANOMALY SYSTEM (15 DISTINCT ANOMALIES INCLUDING ZOMBIES)
+        // ==========================================
+        const ANOMALIES = [
+            { id: 'POSTER_EYE', name: '監視するポスター' },
+            { id: 'POSTER_GIANT', name: '巨大化するポスター' },
+            { id: 'NPC_FAST', name: '高速歩行する男' },
+            { id: 'NPC_STARE', name: '立ち止まり凝視する男' },
+            { id: 'NPC_NECK_TWIST', name: '首をねじって凝視する男' },
+            { id: 'NPC_SMILE', name: '不気味な満面の笑みの男' },
+            { id: 'NPC_GIANT', name: '巨人化したサラリーマン' },
+            { id: 'NPC_ATTACK', name: '突然襲いかかってくるサラリーマン' },
+            { id: 'ZOMBIE_WALK', name: '徘徊し追ってくるゾンビ' },
+            { id: 'ZOMBIE_RUSH', name: '通路奥から突進するゾンビ' },
+            { id: 'ZOMBIE_AMBUSH', name: '点検ドアから飛び出して襲うゾンビ' },
+            { id: 'LIGHT_RED', name: '赤い蛍光灯' },
+            { id: 'LIGHT_BLACKOUT', name: '停電した通路' },
+            { id: 'DOOR_PEEK', name: '半開きのドアと視線' },
+            { id: 'WALL_FACES', name: 'タイルの染み（顔）' },
+            { id: 'SIGN_TURNBACK', name: '「引き返せ」の案内板' },
+            { id: 'SHADOW_END', name: '通路奥の黒い影' }
+        ];
+
+        let exitLevel = 0;
+        let currentAnomaly = null;
+        let zombieRushTriggered = false;
+        let zombieGroanTimer = 0;
+        let npcStepTimer = 0;
+        let isBeingAttacked = false;
+        let attackAnimTimer = 0;
+        let attackerRig = null;
+        let attackReasonText = '';
+        const discoveredAnomalies = new Set();
+        let hasEnteredMain = false;
+
+        function showToast(msg) {
+            const toast = document.getElementById('hud-status-toast');
+            toast.textContent = msg;
+            toast.classList.remove('opacity-0');
+            updateVRWristDisplay(exitLevel, msg);
+            updateVRHeadBanner(exitLevel, msg);
+            clearTimeout(toast._timer);
+            toast._timer = setTimeout(() => {
+                toast.classList.add('opacity-0');
+                updateVRWristDisplay(exitLevel);
+                updateVRHeadBanner(exitLevel, null);
+            }, 3000);
+        }
+
+        function updateExitDisplays() {
+            document.getElementById('hud-exit-num').textContent = String(exitLevel);
+            exitSignMat.map = createExitSignTexture(
+                exitLevel,
+                currentAnomaly === 'SIGN_TURNBACK' ? '引き返せ' : null
+            );
+            exitSignMat.needsUpdate = true;
+            updateVRWristDisplay(exitLevel);
+            updateVRHeadBanner(exitLevel, null);
+        }
+
+        function updateExitDisplays() {
+            document.getElementById('hud-exit-num').textContent = String(exitLevel);
+            exitSignMat.map = createExitSignTexture(
+                exitLevel,
+                currentAnomaly === 'SIGN_TURNBACK' ? '引き返せ' : null
+            );
+            exitSignMat.needsUpdate = true;
+            updateVRWristDisplay(exitLevel);
+        }
+
+        function resetCorridorState() {
+            wallMat.map = normalWallTex;
+            wallMat.needsUpdate = true;
+
+            lightFixtures.forEach(lf => {
+                lf.mat.color.setHex(0xffd28a);
+                if (lf.light) {
+                    lf.light.color.setHex(0xff9e3d);
+                    lf.light.intensity = 1.35;
+                }
+            });
+            hemiLight.intensity = 0.08;
+            scene.fog.color.setHex(0x040507);
+            scene.background.setHex(0x040507);
+
+            posters.forEach(p => {
+                p.mat.map = p.normalTex;
+                p.mat.needsUpdate = true;
+                p.frame.scale.set(1, 1, 1);
+                p.art.scale.set(1, 1, 1);
+                p.frame.position.y = 1.65;
+                p.art.position.y = 1.65;
+            });
+
+            doorPivot.rotation.y = 0;
+            peekingEyes.visible = false;
+            shadowMan.root.visible = false;
+
+            // Reset Salaryman NPC
+            npc.root.visible = true;
+            npc.root.position.set(-1.1, 0, 18);
+            npc.root.rotation.set(0, Math.PI, 0);
+            npc.root.scale.set(1, 1, 1);
+            npc.neckPivot.rotation.set(0, 0, 0);
+            npc.headGroup.rotation.set(0, 0, 0);
+            npc.faceMat.map = normalFaceTex;
+            npc.faceMat.needsUpdate = true;
+
+            // Reset Zombie NPC
+            zombieNpc.root.visible = false;
+            zombieNpc.root.position.set(0, 0, 16);
+            zombieNpc.root.rotation.set(0, Math.PI, 0);
+            zombieRushTriggered = false;
+            zombieGroanTimer = 0;
+            isBeingAttacked = false;
+            attackAnimTimer = 0;
+            attackerRig = null;
+
+            exitStairsGroup.visible = (exitLevel === 8);
+        }
+
+        function applyAnomaly(anomalyId) {
+            if (!anomalyId) return;
+            discoveredAnomalies.add(anomalyId);
+
+            switch (anomalyId) {
+                case 'POSTER_EYE': {
+                    const p = posters[2];
+                    p.mat.map = p.anomTex;
+                    p.mat.needsUpdate = true;
+                    break;
+                }
+                case 'POSTER_GIANT': {
+                    const p = posters[1];
+                    p.frame.scale.set(1, 2.2, 2.2);
+                    p.art.scale.set(2.2, 2.2, 1);
+                    p.frame.position.y = 1.85;
+                    p.art.position.y = 1.85;
+                    break;
+                }
+                case 'NPC_NECK_TWIST':
+                case 'NPC_STARE':
+                case 'NPC_FAST': {
+                    break;
+                }
+                case 'NPC_SMILE': {
+                    npc.faceMat.map = creepySmileFaceTex;
+                    npc.faceMat.needsUpdate = true;
+                    break;
+                }
+                case 'NPC_GIANT': {
+                    npc.root.scale.set(1.55, 1.55, 1.55);
+                    break;
+                }
+                case 'NPC_ATTACK': {
+                    npc.faceMat.map = creepySmileFaceTex;
+                    npc.faceMat.needsUpdate = true;
+                    break;
+                }
+                case 'ZOMBIE_WALK': {
+                    npc.root.visible = false;
+                    zombieNpc.root.visible = true;
+                    zombieNpc.root.position.set(0.3, 0, 11);
+                    sound.playZombieGroan(false);
+                    break;
+                }
+                case 'ZOMBIE_RUSH': {
+                    npc.root.visible = false;
+                    zombieNpc.root.visible = true;
+                    zombieNpc.root.position.set(0, 0, 18.5);
+                    break;
+                }
+                case 'ZOMBIE_AMBUSH': {
+                    zombieNpc.root.visible = true;
+                    zombieNpc.root.position.set(-halfW - 0.6, 0, 2.95);
+                    zombieNpc.root.rotation.y = Math.PI / 2;
+                    break;
+                }
+                case 'LIGHT_RED': {
+                    lightFixtures.forEach((lf, idx) => {
+                        if (idx >= 2 && idx <= 4) {
+                            lf.mat.color.setHex(0xef4444);
+                            if (lf.light) {
+                                lf.light.color.setHex(0xdc2626);
+                                lf.light.intensity = 1.2;
+                            }
+                        }
+                    });
+                    break;
+                }
+                case 'LIGHT_BLACKOUT': {
+                    lightFixtures.forEach((lf, idx) => {
+                        if (idx >= 1) {
+                            lf.mat.color.setHex(0x111113);
+                            if (lf.light) lf.light.intensity = 0.02;
+                        }
+                    });
+                    hemiLight.intensity = 0.02;
+                    scene.fog.color.setHex(0x010102);
+                    break;
+                }
+                case 'DOOR_PEEK': {
+                    doorPivot.rotation.y = -0.32;
+                    peekingEyes.visible = true;
+                    break;
+                }
+                case 'WALL_FACES': {
+                    wallMat.map = anomalyWallTex;
+                    wallMat.needsUpdate = true;
+                    break;
+                }
+                case 'SIGN_TURNBACK': {
+                    updateExitDisplays();
+                    break;
+                }
+                case 'SHADOW_END': {
+                    shadowMan.root.visible = true;
+                    break;
+                }
+            }
+        }
+
+        function rollNextPassage(newLevel) {
+            exitLevel = newLevel;
+            resetCorridorState();
+
+            if (exitLevel === 0) {
+                currentAnomaly = null;
+            } else if (exitLevel === 8) {
+                currentAnomaly = null;
+                showToast('８番出口が見えた！地上へ出よう');
+            } else {
+                const spawnAnomaly = Math.random() < 0.68;
+                if (spawnAnomaly) {
+                    const pick = ANOMALIES[Math.floor(Math.random() * ANOMALIES.length)];
+                    currentAnomaly = pick.id;
+                    applyAnomaly(currentAnomaly);
+                } else {
+                    currentAnomaly = null;
+                }
+            }
+            updateExitDisplays();
+        }
+
+        function triggerZombieCaught(attacker = zombieNpc, msg = 'ゾンビに襲われた… 0番通路へ戻された') {
+            if (isBeingAttacked) return;
+            isBeingAttacked = true;
+            attackAnimTimer = 0.72;
+            attackerRig = attacker;
+            attackReasonText = msg;
+
+            sound.playAttackImpact();
+            sound.playZombieGroan(true);
+
+            const flash = document.getElementById('blood-flash');
+            flash.classList.remove('opacity-0');
+            canvas.classList.remove('camera-attack-shake');
+            void canvas.offsetWidth;
+            canvas.classList.add('camera-attack-shake');
+
+            const forward = new THREE.Vector3();
+            if (renderer.xr.isPresenting) {
+                renderer.xr.getCamera(camera).getWorldDirection(forward);
+            } else {
+                camera.getWorldDirection(forward);
+            }
+            forward.y = 0;
+            if (forward.lengthSq() < 0.001) forward.set(0, 0, 1);
+            forward.normalize();
+
+            attacker.root.visible = true;
+            attacker.root.position.set(
+                playerRig.position.x + forward.x * 0.68,
+                0,
+                playerRig.position.z + forward.z * 0.68
+            );
+            attacker.root.rotation.y = Math.atan2(-forward.x, -forward.z);
+        }
+
+        function completeAttackReset() {
+            isBeingAttacked = false;
+            attackerRig = null;
+            const flash = document.getElementById('blood-flash');
+            flash.classList.add('opacity-0');
+            canvas.classList.remove('camera-attack-shake');
+
+            showToast(attackReasonText);
+            playerRig.position.copy(START_POS);
+            playerYaw = -Math.PI / 2;
+            playerPitch = 0;
+            hasEnteredMain = false;
+            rollNextPassage(0);
+        }
+
+        // ==========================================
+        // 7. SEAMLESS LOOP & PROGRESSION LOGIC
+        // ==========================================
+        function checkSeamlessLoop() {
+            const px = playerRig.position.x;
+            const pz = playerRig.position.z;
+
+            if (pz > -10 && px > -2.5) {
+                hasEnteredMain = true;
+            }
+
+            // Forward exit corridor (around Z=22, X > 7.5)
+            if (pz > 19.5 && px > 7.5) {
+                if (exitLevel === 8) {
+                    triggerVictory();
+                    return;
+                }
+
+                const isCorrect = (currentAnomaly === null);
+                playerRig.position.x -= 16;
+                playerRig.position.z -= 36;
+                hasEnteredMain = false;
+
+                if (isCorrect) {
+                    const next = exitLevel + 1;
+                    sound.playAdvanceChime(next);
+                    rollNextPassage(next);
+                    if (next < 8) showToast(`異変なし — ${next}番通路へ進んだ`);
+                } else {
+                    sound.playResetSting();
+                    rollNextPassage(0);
+                    showToast('異変を見逃した… 0番通路へ戻された');
+                }
+            }
+
+            // Turned back into the entrance corridor after entering main hall
+            if (hasEnteredMain && pz < -11.5 && px < -6.5) {
+                const isCorrect = (currentAnomaly !== null);
+                playerRig.position.x = -9.5;
+                playerRig.position.z = -14;
+                playerYaw = -Math.PI / 2;
+                hasEnteredMain = false;
+
+                if (isCorrect) {
+                    const next = exitLevel + 1;
+                    sound.playAdvanceChime(next);
+                    rollNextPassage(next);
+                    showToast(`異変を回避した！ ${next}番通路へ`);
+                } else {
+                    sound.playResetSting();
+                    rollNextPassage(0);
+                    showToast('異変はなかったのに引き返した… 0番通路へ');
+                }
+            }
+        }
+
+        function resolveCollisions() {
+            const margin = 0.42;
+            const minX = -halfW + margin;
+            const maxX = halfW - margin;
+            const minZ = -14 - halfW + margin;
+            const maxZ = 22 + halfW - margin;
+
+            let x = playerRig.position.x;
+            let z = playerRig.position.z;
+
+            if (x < -15.4) x = -15.4;
+            if (x > 15.4 && exitLevel < 8) x = 15.4;
+
+            if (z < -11.7) {
+                if (z < minZ) z = minZ;
+                if (x > maxX) x = maxX;
+            } else if (z > 19.7) {
+                if (z > maxZ) z = maxZ;
+                if (x < minX) x = minX;
+            } else {
+                if (x < minX) x = minX;
+                if (x > maxX) x = maxX;
+            }
+
+            playerRig.position.x = x;
+            playerRig.position.z = z;
+        }
+
+        // ==========================================
+        // 8. CHARACTER ANIMATIONS & SCENE UPDATES
+        // ==========================================
+        function animateHumanWalk(rig, phase, speedRatio = 1, holdBriefcase = true) {
+            const s = Math.sin(phase);
+            const c = Math.cos(phase);
+
+            rig.pelvisPivot.position.y = 0.92 + Math.abs(c) * 0.024;
+            rig.pelvisPivot.rotation.z = s * 0.032;
+            rig.pelvisPivot.rotation.y = s * 0.055;
+
+            rig.spinePivot.rotation.y = -s * 0.075;
+            rig.spinePivot.rotation.x = 0.045 * speedRatio;
+            rig.spinePivot.rotation.z = holdBriefcase ? -0.025 : 0;
+
+            rig.leftLeg.hipPivot.rotation.x = s * 0.48;
+            rig.leftLeg.kneePivot.rotation.x = Math.max(0, -c) * 0.62;
+            rig.leftLeg.anklePivot.rotation.x = -s * 0.16;
+
+            rig.rightLeg.hipPivot.rotation.x = -s * 0.48;
+            rig.rightLeg.kneePivot.rotation.x = Math.max(0, c) * 0.62;
+            rig.rightLeg.anklePivot.rotation.x = s * 0.16;
+
+            rig.leftArm.shoulderPivot.rotation.x = -s * 0.34;
+            rig.leftArm.elbowPivot.rotation.x = -0.18 - Math.max(0, s) * 0.22;
+
+            if (holdBriefcase && rig.briefcase) {
+                rig.rightArm.shoulderPivot.rotation.x = s * 0.12;
+                rig.rightArm.shoulderPivot.rotation.z = -0.07;
+                rig.rightArm.elbowPivot.rotation.x = -0.12;
+            } else {
+                rig.rightArm.shoulderPivot.rotation.x = s * 0.34;
+                rig.rightArm.elbowPivot.rotation.x = -0.18 - Math.max(0, -s) * 0.22;
+            }
+        }
+
+        function animateZombieWalk(rig, phase, isChasing = false) {
+            const s = Math.sin(phase);
+            const c = Math.cos(phase);
+
+            rig.pelvisPivot.position.y = 0.89 + Math.abs(c) * 0.035;
+            rig.pelvisPivot.rotation.z = s * 0.09;
+
+            rig.spinePivot.rotation.x = isChasing ? 0.32 : 0.22;
+            rig.spinePivot.rotation.z = Math.sin(phase * 0.5) * 0.09;
+            rig.neckPivot.rotation.z = Math.sin(phase * 0.7) * 0.18;
+            rig.neckPivot.rotation.x = -0.15;
+
+            // Limping asymmetrical gait
+            rig.leftLeg.hipPivot.rotation.x = s * 0.45;
+            rig.leftLeg.kneePivot.rotation.x = Math.max(0, -c) * 0.55;
+            rig.rightLeg.hipPivot.rotation.x = -s * 0.30;
+            rig.rightLeg.kneePivot.rotation.x = 0.22 + Math.max(0, c) * 0.2;
+
+            // Outstretched reaching arms
+            rig.leftArm.shoulderPivot.rotation.x = -1.35 + s * 0.14;
+            rig.leftArm.elbowPivot.rotation.x = -0.25 + c * 0.12;
+            rig.rightArm.shoulderPivot.rotation.x = -1.30 - s * 0.14;
+            rig.rightArm.elbowPivot.rotation.x = -0.30 - c * 0.12;
+        }
+
+        function rigIdle(rig, elapsed) {
+            const breath = Math.sin(elapsed * 2.2);
+            rig.pelvisPivot.position.y = 0.92;
+            rig.pelvisPivot.rotation.set(0, 0, 0);
+            rig.spinePivot.rotation.set(0.02 + breath * 0.012, 0, -0.02);
+            rig.leftLeg.hipPivot.rotation.x = 0;
+            rig.leftLeg.kneePivot.rotation.x = 0;
+            rig.rightLeg.hipPivot.rotation.x = 0;
+            rig.rightLeg.kneePivot.rotation.x = 0;
+            rig.leftArm.shoulderPivot.rotation.x = 0.04;
+            rig.leftArm.elbowPivot.rotation.x = -0.14;
+            rig.rightArm.shoulderPivot.rotation.x = 0.03;
+            rig.rightArm.shoulderPivot.rotation.z = -0.06;
+            rig.rightArm.elbowPivot.rotation.x = -0.1;
+        }
+
+        function updateAnimations(elapsed, dt) {
+            // 0. If currently in the middle of an attack jumpscare/lunge animation
+            if (isBeingAttacked && attackerRig) {
+                attackAnimTimer -= dt;
+                const lunge = Math.sin((0.72 - attackAnimTimer) * 28);
+                attackerRig.spinePivot.rotation.x = 0.35 + lunge * 0.12;
+                attackerRig.neckPivot.rotation.z = lunge * 0.28;
+                attackerRig.leftArm.shoulderPivot.rotation.x = -1.65 + lunge * 0.25;
+                attackerRig.rightArm.shoulderPivot.rotation.x = -1.65 - lunge * 0.25;
+                attackerRig.leftArm.elbowPivot.rotation.x = -0.35;
+                attackerRig.rightArm.elbowPivot.rotation.x = -0.35;
+
+                camera.position.x = Math.sin(elapsed * 55) * 0.03;
+
+                if (attackAnimTimer <= 0) {
+                    camera.position.x = 0;
+                    completeAttackReset();
+                }
+                return;
+            }
+
+            // 1. Update Normal Salaryman NPC
+            if (npc.root.visible) {
+                if (currentAnomaly === 'NPC_STARE') {
+                    rigIdle(npc, elapsed);
+                    const dx = playerRig.position.x - npc.root.position.x;
+                    const dz = playerRig.position.z - npc.root.position.z;
+                    const angleToPlayer = Math.atan2(dx, dz);
+                    npc.neckPivot.rotation.y = angleToPlayer - npc.root.rotation.y;
+                    npc.headGroup.rotation.x = 0.04;
+                } else if (currentAnomaly === 'NPC_ATTACK') {
+                    const dx = playerRig.position.x - npc.root.position.x;
+                    const dz = playerRig.position.z - npc.root.position.z;
+                    const dist = Math.hypot(dx, dz);
+
+                    if (dist < 7.5 && playerRig.position.z > -9) {
+                        const angle = Math.atan2(dx, dz);
+                        npc.root.rotation.y = angle;
+                        const chaseSpeed = 4.6;
+                        npc.root.position.x += Math.sin(angle) * chaseSpeed * dt;
+                        npc.root.position.z += Math.cos(angle) * chaseSpeed * dt;
+                        animateZombieWalk(npc, elapsed * 16, true);
+                        if (dist < 0.9) {
+                            triggerZombieCaught(npc, '男に襲われた… 0番通路へ戻された');
+                        }
+                    } else {
+                        npc.root.position.z -= 1.38 * dt;
+                        if (npc.root.position.z < -13.5) npc.root.position.z = 20.5;
+                        animateHumanWalk(npc, elapsed * 1.38 * 4.4, 1.0, true);
+                    }
+                } else {
+                    const walkSpeed = (currentAnomaly === 'NPC_FAST') ? 4.3 : 1.38;
+                    npc.root.position.z -= walkSpeed * dt;
+                    if (npc.root.position.z < -13.5) {
+                        npc.root.position.z = 20.5;
+                    }
+
+                    const phase = elapsed * walkSpeed * 4.4;
+                    animateHumanWalk(npc, phase, walkSpeed / 1.38, true);
+
+                    // Footstep sound when salaryman walks nearby
+                    if (isGameActive) {
+                        const distToNpc = Math.hypot(
+                            playerRig.position.x - npc.root.position.x,
+                            playerRig.position.z - npc.root.position.z
+                        );
+                        npcStepTimer += dt * (walkSpeed / 1.38);
+                        if (npcStepTimer >= 0.52) {
+                            npcStepTimer = 0;
+                            if (distToNpc < 15) {
+                                const atten = Math.pow(1 - distToNpc / 15, 1.5);
+                                sound.playFootstep(walkSpeed > 2.5, atten * 0.75);
+                            }
+                        }
+                    }
+
+                    if (currentAnomaly === 'NPC_NECK_TWIST') {
+                        const dx = playerRig.position.x - npc.root.position.x;
+                        const dz = playerRig.position.z - npc.root.position.z;
+                        const angleToPlayer = Math.atan2(dx, dz);
+                        npc.neckPivot.rotation.y = angleToPlayer - npc.root.rotation.y;
+                        npc.neckPivot.rotation.z = Math.sin(elapsed * 5) * 0.08;
+                    } else {
+                        npc.neckPivot.rotation.set(0, 0, 0);
+                    }
+                }
+            }
+
+            // 2. Update Zombie NPC Anomalies
+            if (zombieNpc.root.visible && isGameActive) {
+                const zPos = zombieNpc.root.position;
+                const pPos = playerRig.position;
+                const dx = pPos.x - zPos.x;
+                const dz = pPos.z - zPos.z;
+                const dist = Math.hypot(dx, dz);
+
+                zombieGroanTimer -= dt;
+                if (zombieGroanTimer <= 0 && dist < 24) {
+                    sound.playZombieGroan(currentAnomaly === 'ZOMBIE_RUSH' && zombieRushTriggered);
+                    zombieGroanTimer = (currentAnomaly === 'ZOMBIE_RUSH') ? 1.8 : 3.2;
+                }
+
+                if (currentAnomaly === 'ZOMBIE_WALK') {
+                    const chasing = (dist < 16.5 && pPos.z > -11.5);
+                    const speed = chasing ? 3.1 : 1.25;
+                    if (chasing) {
+                        const angle = Math.atan2(dx, dz);
+                        zombieNpc.root.rotation.y = angle;
+                        zPos.x += Math.sin(angle) * speed * dt;
+                        zPos.z += Math.cos(angle) * speed * dt;
+                    } else {
+                        zombieNpc.root.rotation.y = Math.PI;
+                        zPos.z -= speed * dt;
+                        if (zPos.z < -12) zPos.z = 19;
+                    }
+                    animateZombieWalk(zombieNpc, elapsed * speed * 4.5, chasing);
+
+                    if (dist < 0.92) {
+                        triggerZombieCaught(zombieNpc, 'ゾンビに襲われた… 0番通路へ戻された');
+                    }
+                } else if (currentAnomaly === 'ZOMBIE_RUSH') {
+                    if (!zombieRushTriggered && pPos.z > -9.5) {
+                        zombieRushTriggered = true;
+                        sound.playZombieGroan(true);
+                    }
+
+                    if (zombieRushTriggered) {
+                        const angle = Math.atan2(dx, dz);
+                        zombieNpc.root.rotation.y = angle;
+                        const rushSpeed = 4.9;
+                        zPos.x += Math.sin(angle) * rushSpeed * dt;
+                        zPos.z += Math.cos(angle) * rushSpeed * dt;
+                        animateZombieWalk(zombieNpc, elapsed * 17, true);
+
+                        if (dist < 0.95) {
+                            triggerZombieCaught(zombieNpc, '突進してきたゾンビに捕まった…');
+                        }
+                    } else {
+                        animateZombieWalk(zombieNpc, elapsed * 1.5, false);
+                    }
+                } else if (currentAnomaly === 'ZOMBIE_AMBUSH') {
+                    if (!zombieRushTriggered && pPos.z > -1.2 && pPos.z < 7.0) {
+                        zombieRushTriggered = true;
+                        sound.playDoorSlam();
+                        sound.playZombieGroan(true);
+                    }
+
+                    if (zombieRushTriggered) {
+                        doorPivot.rotation.y = Math.max(-1.45, doorPivot.rotation.y - dt * 6.5);
+                        const angle = Math.atan2(dx, dz);
+                        zombieNpc.root.rotation.y = angle;
+                        const ambushSpeed = 4.35;
+                        zPos.x += Math.sin(angle) * ambushSpeed * dt;
+                        zPos.z += Math.cos(angle) * ambushSpeed * dt;
+                        animateZombieWalk(zombieNpc, elapsed * 15, true);
+
+                        if (dist < 0.92) {
+                            triggerZombieCaught(zombieNpc, 'ドアから飛び出したゾンビに襲われた…');
+                        }
+                    }
+                }
+            }
+
+            if (shadowMan.root.visible) {
+                rigIdle(shadowMan, elapsed * 0.7);
+            }
+
+            if (currentAnomaly === 'LIGHT_RED') {
+                const pulse = 0.7 + Math.sin(elapsed * 18) * 0.5;
+                lightFixtures.forEach((lf, idx) => {
+                    if (idx >= 2 && idx <= 4 && lf.light) lf.light.intensity = pulse;
+                });
+            }
+
+            camPivot.rotation.y = Math.sin(elapsed * 0.7) * 0.45;
+        }
+
+        // ==========================================
+        // 9. DESKTOP, MOBILE, GYRO & WEBXR VR INPUTS
+        // ==========================================
+        let isGameActive = false;
+        let isStereoCardboardVR = false;
+        const keys = {};
+        let stepTimer = 0;
+
+        const deviceGyro = { active: false, alpha: 0, beta: 0, gamma: 0, screenOrientation: 0 };
+        let touchHoldForward = false;
+        let mouseHoldForward = false;
+        let lastXRHeadPos = null;
+        let physicalStepAccum = 0;
+
+        window.addEventListener('orientationchange', () => {
+            deviceGyro.screenOrientation = window.orientation || 0;
+        });
+
+        window.addEventListener('deviceorientation', (e) => {
+            if (e.alpha !== null && e.beta !== null && e.gamma !== null) {
+                deviceGyro.active = true;
+                deviceGyro.alpha = e.alpha;
+                deviceGyro.beta = e.beta;
+                deviceGyro.gamma = e.gamma;
+            }
+        });
+
+        async function requestGyroPermission() {
+            if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+                try {
+                    await DeviceOrientationEvent.requestPermission();
+                } catch (err) {
+                    console.warn('Gyro permission skipped:', err);
+                }
+            }
+        }
+
+        window.addEventListener('keydown', (e) => {
+            keys[e.code] = true;
+            if (e.code === 'Escape' && isGameActive && !renderer.xr.isPresenting && !isStereoCardboardVR) {
+                pauseGame();
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            keys[e.code] = false;
+        });
+
+        // Mouse Look (Pointer Lock) & Right/Hold Walk
+        canvas.addEventListener('click', () => {
+            if (isGameActive && !renderer.xr.isPresenting && !isStereoCardboardVR) {
+                if (document.pointerLockElement !== canvas && canvas.requestPointerLock) {
+                    canvas.requestPointerLock();
+                }
+            }
+        });
+
+        canvas.addEventListener('mousedown', (e) => {
+            if (isGameActive && !renderer.xr.isPresenting && (isStereoCardboardVR || e.button === 2)) {
+                mouseHoldForward = true;
+            }
+        });
+        window.addEventListener('mouseup', () => {
+            mouseHoldForward = false;
+        });
+        canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+        document.addEventListener('mousemove', (e) => {
+            if (!isGameActive || renderer.xr.isPresenting || isStereoCardboardVR) return;
+            if (document.pointerLockElement === canvas || e.buttons === 1) {
+                playerYaw -= e.movementX * 0.0022;
+                playerPitch = Math.max(-1.25, Math.min(1.25, playerPitch - e.movementY * 0.0022));
+            }
+        });
+
+        document.addEventListener('pointerlockchange', () => {
+            const crosshair = document.getElementById('crosshair');
+            if (document.pointerLockElement === canvas) {
+                crosshair.classList.remove('hidden');
+            } else {
+                crosshair.classList.add('hidden');
+            }
+        });
+
+        // Mobile Touch Virtual Joystick & Look Controls
+        const touchMoveVec = { x: 0, y: 0 };
+        const moveZone = document.getElementById('touch-move-zone');
+        const moveKnob = document.getElementById('touch-move-knob');
+        const lookZone = document.getElementById('touch-look-zone');
+        let moveTouchId = null;
+        let lookTouchId = null;
+        let lastLookX = 0;
+        let lastLookY = 0;
+
+        moveZone.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            const t = e.changedTouches[0];
+            moveTouchId = t.identifier;
+        }, { passive: false });
+
+        moveZone.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+            for (const t of e.changedTouches) {
+                if (t.identifier === moveTouchId) {
+                    const rect = moveZone.getBoundingClientRect();
+                    const cx = rect.left + rect.width / 2;
+                    const cy = rect.top + rect.height / 2;
+                    const maxR = rect.width * 0.4;
+                    const dx = Math.max(-maxR, Math.min(maxR, t.clientX - cx));
+                    const dy = Math.max(-maxR, Math.min(maxR, t.clientY - cy));
+                    moveKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+                    touchMoveVec.x = dx / maxR;
+                    touchMoveVec.y = dy / maxR;
+                }
+            }
+        }, { passive: false });
+
+        const resetMoveTouch = (e) => {
+            for (const t of e.changedTouches) {
+                if (t.identifier === moveTouchId) {
+                    moveTouchId = null;
+                    touchMoveVec.x = 0;
+                    touchMoveVec.y = 0;
+                    moveKnob.style.transform = 'translate(0px, 0px)';
+                }
+            }
+        };
+        moveZone.addEventListener('touchend', resetMoveTouch);
+        moveZone.addEventListener('touchcancel', resetMoveTouch);
+
+        lookZone.addEventListener('touchstart', (e) => {
+            const t = e.changedTouches[0];
+            lookTouchId = t.identifier;
+            lastLookX = t.clientX;
+            lastLookY = t.clientY;
+            if (isStereoCardboardVR) touchHoldForward = true;
+        }, { passive: true });
+
+        lookZone.addEventListener('touchmove', (e) => {
+            for (const t of e.changedTouches) {
+                if (t.identifier === lookTouchId) {
+                    const dx = t.clientX - lastLookX;
+                    const dy = t.clientY - lastLookY;
+                    lastLookX = t.clientX;
+                    lastLookY = t.clientY;
+                    playerYaw -= dx * 0.005;
+                    playerPitch = Math.max(-1.2, Math.min(1.2, playerPitch - dy * 0.005));
+                }
+            }
+        }, { passive: true });
+
+        const resetLookTouch = (e) => {
+            for (const t of e.changedTouches) {
+                if (t.identifier === lookTouchId) {
+                    lookTouchId = null;
+                    touchHoldForward = false;
+                }
+            }
+        };
+        lookZone.addEventListener('touchend', resetLookTouch);
+        lookZone.addEventListener('touchcancel', resetLookTouch);
+
+        canvas.addEventListener('touchstart', () => {
+            if (isStereoCardboardVR) touchHoldForward = true;
+        }, { passive: true });
+        canvas.addEventListener('touchend', () => {
+            touchHoldForward = false;
+        }, { passive: true });
+
+        function applyDeviceGyroOrientation() {
+            const alpha = THREE.MathUtils.degToRad(deviceGyro.alpha);
+            const beta = THREE.MathUtils.degToRad(deviceGyro.beta);
+            const gamma = THREE.MathUtils.degToRad(deviceGyro.gamma);
+            const orient = THREE.MathUtils.degToRad(deviceGyro.screenOrientation || 0);
+
+            const euler = new THREE.Euler(beta, alpha, -gamma, 'YXZ');
+            const q = new THREE.Quaternion().setFromEuler(euler);
+            const q1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5));
+            q.multiply(q1);
+            const q0 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -orient);
+            q.multiply(q0);
+            camera.quaternion.copy(q);
+        }
+
+        function updateDesktopMovement(dt, elapsed) {
+            if (renderer.xr.isPresenting || isBeingAttacked) return;
+
+            if (isStereoCardboardVR && deviceGyro.active) {
+                applyDeviceGyroOrientation();
+            } else {
+                camera.rotation.order = 'YXZ';
+                camera.rotation.y = playerYaw;
+                camera.rotation.x = playerPitch;
+            }
+
+            let moveForward = 0;
+            let moveRight = 0;
+            if (keys['KeyW'] || keys['ArrowUp']) moveForward += 1;
+            if (keys['KeyS'] || keys['ArrowDown']) moveForward -= 1;
+            if (keys['KeyD'] || keys['ArrowRight']) moveRight += 1;
+            if (keys['KeyA'] || keys['ArrowLeft']) moveRight -= 1;
+
+            moveForward -= touchMoveVec.y;
+            moveRight += touchMoveVec.x;
+
+            if (touchHoldForward || mouseHoldForward) moveForward += 1;
+
+            const isRunning = Boolean(keys['ShiftLeft'] || keys['ShiftRight']);
+            const speed = isRunning ? 4.4 : 2.55;
+
+            if (Math.abs(moveForward) > 0.01 || Math.abs(moveRight) > 0.01) {
+                const forward = new THREE.Vector3();
+                camera.getWorldDirection(forward);
+                forward.y = 0;
+                if (forward.lengthSq() > 0.0001) forward.normalize();
+                else forward.set(-Math.sin(playerYaw), 0, -Math.cos(playerYaw));
+
+                const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
+
+                const moveVec = new THREE.Vector3()
+                    .addScaledVector(forward, moveForward)
+                    .addScaledVector(right, moveRight);
+
+                if (moveVec.length() > 1) moveVec.normalize();
+                playerRig.position.addScaledVector(moveVec, speed * dt);
+
+                if (stepTimer <= 0) {
+                    sound.playFootstep(isRunning, 1.0);
+                    stepTimer = isRunning ? 0.34 : 0.48;
+                } else {
+                    stepTimer -= dt;
+                }
+                camera.position.y = 1.65 + Math.sin(elapsed * (isRunning ? 14 : 9.5)) * 0.032;
+            } else {
+                stepTimer = 0;
+                camera.position.y += (1.65 - camera.position.y) * 0.15;
+            }
+        }
+
+        let vrSnapCooldown = 0;
+        function updateVRControllers(dt) {
+            if (!renderer.xr.isPresenting || isBeingAttacked) return;
+            const session = renderer.xr.getSession();
+            if (!session) return;
+
+            if (vrSnapCooldown > 0) vrSnapCooldown -= dt;
+
+            let forwardInput = 0;
+            let strafeInput = 0;
+            let turnInput = 0;
+            let isRunning = false;
+
+            for (const source of session.inputSources) {
+                if (!source.gamepad) continue;
+                const axes = source.gamepad.axes;
+                const buttons = source.gamepad.buttons;
+
+                const stickX = axes.length >= 4 ? axes[2] : (axes[0] || 0);
+                const stickY = axes.length >= 4 ? axes[3] : (axes[1] || 0);
+
+                if (source.handedness === 'left') {
+                    strafeInput += stickX;
+                    forwardInput -= stickY;
+                } else if (source.handedness === 'right') {
+                    turnInput += stickX;
+                    if (Math.abs(stickY) > 0.25) forwardInput -= stickY;
+                } else {
+                    strafeInput += stickX;
+                    forwardInput -= stickY;
+                }
+
+                if (buttons[0] && buttons[0].pressed) {
+                    forwardInput += 1.0;
+                }
+                if ((buttons[1] && buttons[1].pressed) || (buttons[3] && buttons[3].pressed)) {
+                    isRunning = true;
+                }
+            }
+
+            if (Math.abs(turnInput) > 0.65 && vrSnapCooldown <= 0) {
+                playerRig.rotation.y -= Math.sign(turnInput) * (Math.PI / 6);
+                vrSnapCooldown = 0.28;
+            }
+
+            // Detect real physical room-scale walking with the VR headset
+            const xrCam = renderer.xr.getCamera(camera);
+            const curHeadLocal = xrCam.position.clone();
+            if (lastXRHeadPos) {
+                const physDist = Math.hypot(curHeadLocal.x - lastXRHeadPos.x, curHeadLocal.z - lastXRHeadPos.z);
+                if (physDist > 0.002 && physDist < 0.5) {
+                    physicalStepAccum += physDist;
+                    if (physicalStepAccum >= 0.65) {
+                        physicalStepAccum = 0;
+                        sound.playFootstep(false, 1.0);
+                    }
+                }
+            }
+            lastXRHeadPos = curHeadLocal;
+
+            if (Math.abs(forwardInput) > 0.12 || Math.abs(strafeInput) > 0.12) {
+                const forward = new THREE.Vector3();
+                xrCam.getWorldDirection(forward);
+                forward.y = 0;
+                if (forward.lengthSq() > 0.0001) forward.normalize();
+
+                const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
+                const moveVec = new THREE.Vector3()
+                    .addScaledVector(forward, Math.max(-1, Math.min(1, forwardInput)))
+                    .addScaledVector(right, Math.max(-1, Math.min(1, strafeInput)));
+
+                if (moveVec.length() > 1) moveVec.normalize();
+                const speed = isRunning ? 4.2 : 2.5;
+                playerRig.position.addScaledVector(moveVec, speed * dt);
+
+                if (stepTimer <= 0) {
+                    sound.playFootstep(isRunning, 1.0);
+                    stepTimer = isRunning ? 0.34 : 0.48;
+                } else {
+                    stepTimer -= dt;
+                }
+            } else {
+                stepTimer = 0;
+            }
+        }
+
+        // ==========================================
+        // 10. UI FLOW, WEBXR SETUP & MAIN LOOP
+        // ==========================================
+        const menuOverlay = document.getElementById('menu-overlay');
+        const hud = document.getElementById('hud');
+        const mobileControls = document.getElementById('mobile-controls');
+        const victoryOverlay = document.getElementById('victory-overlay');
+        const vrTopControls = document.getElementById('vr-top-controls');
+        const exitStereoVRBtn = document.getElementById('exit-stereo-vr-btn');
+        const audioToggleBtn = document.getElementById('audio-toggle-btn');
+
+        audioToggleBtn.addEventListener('click', () => {
+            const isOn = sound.toggleMute();
+            audioToggleBtn.textContent = isOn ? '🔊 サウンド: ON' : '🔇 サウンド: OFF';
+        });
+
+        function forceStopAll() {
+            isGameActive = false;
+            isStereoCardboardVR = false;
+            isBeingAttacked = false;
+            attackAnimTimer = 0;
+            attackerRig = null;
+            touchHoldForward = false;
+            mouseHoldForward = false;
+            Object.keys(keys).forEach(k => { keys[k] = false; });
+
+            if (sound.ctx && sound.ctx.state === 'running') {
+                sound.ctx.suspend().catch(() => {});
+            }
+
+            const flash = document.getElementById('blood-flash');
+            flash.classList.add('opacity-0');
+            canvas.classList.remove('camera-attack-shake');
+
+            vrHeadBanner.visible = false;
+            hud.classList.add('hidden');
+            mobileControls.classList.add('hidden');
+            vrTopControls.classList.add('hidden');
+            victoryOverlay.classList.add('hidden');
+            document.getElementById('crosshair').classList.add('hidden');
+
+            if (document.pointerLockElement) {
+                document.exitPointerLock();
+            }
+            if (document.fullscreenElement && document.exitFullscreen) {
+                document.exitFullscreen().catch(() => {});
+            }
+            if (renderer.xr.isPresenting && renderer.xr.getSession()) {
+                renderer.xr.getSession().end().catch(() => {});
+            }
+
+            playerRig.position.copy(START_POS);
+            playerYaw = -Math.PI / 2;
+            playerPitch = 0;
+            playerRig.rotation.set(0, 0, 0);
+            hasEnteredMain = false;
+            rollNextPassage(0);
+
+            menuOverlay.classList.remove('hidden');
+        }
+
+        function startGame(soloVR = false) {
+            sound.init();
+            sound.resume();
+            isGameActive = true;
+            isStereoCardboardVR = soloVR;
+
+            menuOverlay.classList.add('hidden');
+            victoryOverlay.classList.add('hidden');
+
+            if (soloVR) {
+                hud.classList.add('hidden');
+                mobileControls.classList.add('hidden');
+                vrTopControls.classList.remove('hidden');
+                vrHeadBanner.visible = true;
+                updateVRHeadBanner(exitLevel, null);
+                if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
+                    document.documentElement.requestFullscreen().catch(() => {});
+                }
+            } else {
+                hud.classList.remove('hidden');
+                vrTopControls.classList.add('hidden');
+                vrHeadBanner.visible = false;
+                if ('ontouchstart' in window || navigator.maxTouchPoints > 0) {
+                    mobileControls.classList.remove('hidden');
+                }
+                if (canvas.requestPointerLock) {
+                    canvas.requestPointerLock();
+                }
+            }
+        }
+
+        function pauseGame() {
+            isGameActive = false;
+            isStereoCardboardVR = false;
+            vrHeadBanner.visible = false;
+            hud.classList.add('hidden');
+            mobileControls.classList.add('hidden');
+            vrTopControls.classList.add('hidden');
+            menuOverlay.classList.remove('hidden');
+            if (document.pointerLockElement) {
+                document.exitPointerLock();
+            }
+        }
+
+        function triggerVictory() {
+            isGameActive = false;
+            isStereoCardboardVR = false;
+            vrHeadBanner.visible = false;
+            sound.playVictoryFanfare();
+            hud.classList.add('hidden');
+            mobileControls.classList.add('hidden');
+            vrTopControls.classList.add('hidden');
+            document.getElementById('crosshair').classList.add('hidden');
+            document.getElementById('discovered-count').textContent = String(discoveredAnomalies.size);
+            document.getElementById('total-anomalies-count').textContent = String(ANOMALIES.length);
+            victoryOverlay.classList.remove('hidden');
+
+            if (document.pointerLockElement) {
+                document.exitPointerLock();
+            }
+            if (renderer.xr.isPresenting && renderer.xr.getSession()) {
+                renderer.xr.getSession().end();
+            }
+        }
+
+        document.getElementById('start-btn').addEventListener('click', () => startGame(false));
+        document.getElementById('force-stop-btn').addEventListener('click', forceStopAll);
+        document.getElementById('vr-force-stop-btn').addEventListener('click', forceStopAll);
+
+        document.getElementById('vr-fallback-btn').addEventListener('click', async () => {
+            await requestGyroPermission();
+            startGame(true);
+        });
+
+        exitStereoVRBtn.addEventListener('click', () => {
+            if (document.fullscreenElement && document.exitFullscreen) {
+                document.exitFullscreen().catch(() => {});
+            }
+            pauseGame();
+        });
+
+        document.getElementById('restart-btn').addEventListener('click', () => {
+            playerRig.position.copy(START_POS);
+            playerYaw = -Math.PI / 2;
+            playerPitch = 0;
+            playerRig.rotation.set(0, 0, 0);
+            hasEnteredMain = false;
+            rollNextPassage(0);
+            startGame(false);
+        });
+
+        // WebXR VR Button Setup (Meta Quest / Pico / PCVR)
+        if ('xr' in navigator) {
+            navigator.xr.isSessionSupported('immersive-vr').then((supported) => {
+                if (supported) {
+                    const wrapper = document.getElementById('vr-button-wrapper');
+                    wrapper.innerHTML = '';
+
+                    const createXRBtn = (label, extraClass) => {
+                        const btn = document.createElement('button');
+                        btn.textContent = label;
+                        btn.className = extraClass;
+                        btn.addEventListener('click', async () => {
+                            try {
+                                const session = await navigator.xr.requestSession('immersive-vr', {
+                                    optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking']
+                                });
+                                await renderer.xr.setSession(session);
+                                vrHeadBanner.visible = true;
+                                startGame(false);
+                                hud.classList.add('hidden');
+                                session.addEventListener('end', () => {
+                                    vrHeadBanner.visible = false;
+                                    pauseGame();
+                                });
+                            } catch (err) {
+                                console.error('WebXR session failed:', err);
+                                startGame(true);
+                            }
+                        });
+                        return btn;
+                    };
+
+                    wrapper.appendChild(createXRBtn(
+                        '🥽 VRヘッドセットで1人で始める (WebXR)',
+                        'w-full bg-cyan-400 hover:bg-cyan-300 text-black font-black text-xl py-5 px-6 rounded-xl shadow-lg shadow-cyan-500/25 transition cursor-pointer'
+                    ));
+
+                    document.getElementById('vr-hud-button-container').appendChild(createXRBtn(
+                        '🥽 VRへ切替',
+                        'bg-cyan-400 hover:bg-cyan-300 text-black font-black text-xs px-3 py-2 rounded-lg shadow-lg cursor-pointer'
+                    ));
+                }
+            }).catch(() => {});
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        const clock = new THREE.Clock();
+        rollNextPassage(0);
+
+        window.onload = function () {
+            renderer.setAnimationLoop(() => {
+                const dt = Math.min(clock.getDelta(), 0.08);
+                const elapsed = clock.elapsedTime;
+
+                if (isGameActive || renderer.xr.isPresenting) {
+                    updateDesktopMovement(dt, elapsed);
+                    updateVRControllers(dt);
+                    resolveCollisions();
+                    checkSeamlessLoop();
+                }
+
+                updateAnimations(elapsed, dt);
+                renderer.render(scene, camera);
+            });
+        };
+    </script>
+</body>
+</html>
