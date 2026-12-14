@@ -1,0 +1,2968 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>CYBER RANGE // VR Skeleton Defense</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js r128 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Noto+Sans+JP:wght@400;700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #050811;
+            font-family: 'Orbitron', 'Noto Sans JP', sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+        canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+        }
+        .hud-glow {
+            text-shadow: 0 0 10px rgba(0, 243, 255, 0.7), 0 0 20px rgba(0, 243, 255, 0.4);
+        }
+        .hud-glow-amber {
+            text-shadow: 0 0 10px rgba(255, 170, 0, 0.8), 0 0 20px rgba(255, 170, 0, 0.4);
+        }
+        .hud-glow-red {
+            text-shadow: 0 0 10px rgba(255, 42, 85, 0.9), 0 0 22px rgba(255, 42, 85, 0.6);
+        }
+        .glass-panel {
+            background: rgba(10, 18, 36, 0.76);
+            backdrop-filter: blur(8px);
+            border: 1px solid rgba(0, 243, 255, 0.3);
+            box-shadow: 0 0 25px rgba(0, 243, 255, 0.15), inset 0 0 15px rgba(0, 243, 255, 0.05);
+        }
+        .btn-cyber {
+            background: linear-gradient(135deg, rgba(0, 243, 255, 0.2), rgba(0, 119, 255, 0.35));
+            border: 1px solid #00f3ff;
+            box-shadow: 0 0 15px rgba(0, 243, 255, 0.3);
+            transition: all 0.2s ease;
+        }
+        .btn-cyber:hover {
+            background: linear-gradient(135deg, rgba(0, 243, 255, 0.45), rgba(0, 119, 255, 0.6));
+            box-shadow: 0 0 25px rgba(0, 243, 255, 0.6);
+            transform: translateY(-2px);
+        }
+        .btn-cyber:active {
+            transform: translateY(1px);
+        }
+        @keyframes hitPop {
+            0% { transform: translate(-50%, -50%) scale(1.7) rotate(45deg); opacity: 1; }
+            100% { transform: translate(-50%, -50%) scale(0.8) rotate(45deg); opacity: 0; }
+        }
+        .hitmarker-active {
+            animation: hitPop 0.22s ease-out forwards;
+        }
+        .vignette-damage {
+            box-shadow: inset 0 0 110px rgba(255, 25, 65, 0.85);
+            background: radial-gradient(circle, transparent 45%, rgba(255, 20, 50, 0.28) 100%);
+        }
+    </style>
+</head>
+<body class="text-cyan-50">
+
+    <!-- 3D Viewport Container -->
+    <div id="canvas-container" class="relative w-screen h-screen"></div>
+
+    <!-- Screen Vignette Overlay (Damage & Critical Alerts) -->
+    <div id="vignette" class="pointer-events-none fixed inset-0 z-10 transition-opacity duration-200 opacity-0 vignette-damage"></div>
+
+    <!-- Desktop / Mobile Crosshair -->
+    <div id="crosshair" class="pointer-events-none fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 hidden">
+        <div class="w-8 h-8 rounded-full border border-cyan-400/50 flex items-center justify-center relative">
+            <div class="w-1.5 h-1.5 rounded-full bg-cyan-300 shadow-[0_0_8px_#00f3ff]"></div>
+            <div class="absolute -top-1.5 left-1/2 -translate-x-1/2 w-0.5 h-2 bg-cyan-400"></div>
+            <div class="absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-0.5 h-2 bg-cyan-400"></div>
+            <div class="absolute -left-1.5 top-1/2 -translate-y-1/2 w-2 h-0.5 bg-cyan-400"></div>
+            <div class="absolute -right-1.5 top-1/2 -translate-y-1/2 w-2 h-0.5 bg-cyan-400"></div>
+        </div>
+        <!-- Hitmarker X -->
+        <div id="hitmarker" class="fixed top-1/2 left-1/2 w-7 h-7 opacity-0 pointer-events-none">
+            <div id="hm-bar1" class="absolute top-1/2 left-0 w-full h-0.5 bg-rose-500 -translate-y-1/2"></div>
+            <div id="hm-bar2" class="absolute left-1/2 top-0 h-full w-0.5 bg-rose-500 -translate-x-1/2"></div>
+        </div>
+    </div>
+
+    <!-- Top HUD Bar -->
+    <div id="hud-top" class="fixed top-0 left-0 right-0 p-3 sm:p-5 flex justify-between items-start pointer-events-none z-20 hidden gap-2">
+        <!-- Score, Combo & Player Shield HP -->
+        <div class="glass-panel rounded-xl px-3.5 py-2.5 sm:px-5 sm:py-3 min-w-[140px] sm:min-w-[200px]">
+            <div class="flex justify-between items-baseline">
+                <span class="text-[10px] sm:text-xs text-cyan-400 tracking-widest uppercase">SCORE</span>
+                <span id="hud-combo" class="text-xs sm:text-sm font-bold text-amber-400 hud-glow-amber">x1.0</span>
+            </div>
+            <div id="hud-score" class="text-xl sm:text-3xl font-black hud-glow tracking-wider">00000</div>
+
+            <!-- Player Shield HP Bar -->
+            <div class="mt-2 pt-1.5 border-t border-cyan-500/20">
+                <div class="flex justify-between items-center text-[10px] sm:text-xs mb-1">
+                    <span class="text-cyan-300 font-bold tracking-wider">SHIELD</span>
+                    <span id="hud-hp-text" class="font-black text-emerald-400">100%</span>
+                </div>
+                <div class="w-full h-2 sm:h-2.5 bg-slate-900 rounded-full overflow-hidden border border-slate-700">
+                    <div id="hud-hp-bar" class="h-full bg-gradient-to-r from-cyan-400 to-emerald-400 transition-all duration-200" style="width: 100%"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Wave, Zone & Enemy Counter -->
+        <div class="glass-panel rounded-xl px-4 py-2.5 sm:px-6 sm:py-3 text-center">
+            <div id="hud-wave" class="text-[10px] sm:text-xs text-rose-400 font-bold tracking-widest uppercase">WAVE 1 // INDOOR BUNKER</div>
+            <div id="hud-wave-progress" class="text-xl sm:text-3xl font-black text-white hud-glow mt-0.5">0 / 10</div>
+            <div class="text-[10px] text-slate-400 mt-0.5">DEFEATED: <span id="hud-kills" class="text-cyan-300 font-bold">0</span></div>
+        </div>
+
+        <!-- Mode & VR Trigger -->
+        <div class="flex flex-col items-end gap-2 pointer-events-auto">
+            <button id="vr-button" class="hidden btn-cyber rounded-xl px-3.5 py-2 text-xs sm:text-sm font-bold text-cyan-200 tracking-wider flex items-center gap-1.5">
+                <span>🥽 VR</span>
+            </button>
+            <div class="flex items-center gap-2">
+                <button id="pause-btn" class="glass-panel hover:bg-cyan-950/60 rounded-xl px-3 py-2 text-xs font-bold text-cyan-300 border border-cyan-500/30">
+                    MENU
+                </button>
+                <button id="abort-btn" type="button" class="bg-rose-950/90 hover:bg-rose-600 active:scale-95 transition-all rounded-xl px-3.5 py-2.5 text-xs sm:text-sm font-black text-rose-100 border-2 border-rose-500 shadow-[0_0_15px_rgba(244,63,94,0.5)] tracking-wider cursor-pointer">
+                    ✕ 強制終了 [Q]
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Floating Feedback Toast -->
+    <div id="center-toast" class="pointer-events-none fixed top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 text-center opacity-0 transition-opacity duration-200">
+        <div id="center-toast-text" class="text-xl sm:text-3xl font-black tracking-widest text-amber-400 hud-glow-amber">CRITICAL!</div>
+    </div>
+
+    <!-- Bottom HUD Bar (Ammo & Controls) -->
+    <div id="hud-bottom" class="fixed bottom-0 left-0 right-0 p-3 sm:p-6 flex justify-between items-end pointer-events-none z-20 hidden gap-2">
+        <!-- Control Hints & Mobile Movement Pad -->
+        <div class="flex flex-col gap-2">
+            <!-- Mobile Touch Movement & Jump Pad -->
+            <div class="md:hidden flex items-center gap-2 pointer-events-auto">
+                <div class="grid grid-cols-3 gap-1 bg-slate-900/75 p-1.5 rounded-xl border border-cyan-500/30">
+                    <div></div>
+                    <button id="btn-move-w" class="w-10 h-10 bg-cyan-950/80 active:bg-cyan-500/50 rounded-lg text-cyan-300 font-bold border border-cyan-500/40">▲</button>
+                    <div></div>
+                    <button id="btn-move-a" class="w-10 h-10 bg-cyan-950/80 active:bg-cyan-500/50 rounded-lg text-cyan-300 font-bold border border-cyan-500/40">◀</button>
+                    <button id="btn-move-s" class="w-10 h-10 bg-cyan-950/80 active:bg-cyan-500/50 rounded-lg text-cyan-300 font-bold border border-cyan-500/40">▼</button>
+                    <button id="btn-move-d" class="w-10 h-10 bg-cyan-950/80 active:bg-cyan-500/50 rounded-lg text-cyan-300 font-bold border border-cyan-500/40">▶</button>
+                </div>
+                <button id="btn-mobile-jump" class="h-14 px-3.5 bg-emerald-950/85 active:bg-emerald-500/50 rounded-xl text-xs font-black text-emerald-300 border border-emerald-400/50 shadow-lg">
+                    ⤴ JUMP
+                </button>
+            </div>
+
+            <div class="hidden md:block glass-panel rounded-xl px-4 py-3 text-xs text-slate-300 space-y-1">
+                <div><span class="text-emerald-400 font-bold">[W A S D]</span> 移動 (前後ゲートから<span class="text-sky-300 font-bold">屋外エリア</span>へ出られます！) / <span class="text-emerald-300 font-bold">[SHIFT / E]</span> ジャンプ</div>
+                <div><span class="text-cyan-400 font-bold">[CLICK / SPACE]</span> 射撃 (頭部2倍 / 💖ハートで回復)</div>
+                <div><span class="text-cyan-400 font-bold">[R / 右クリック]</span> リロード / <span class="text-rose-400 font-bold">[Q]</span> 強制終了</div>
+            </div>
+        </div>
+
+        <!-- Mobile Reload Button -->
+        <div class="flex flex-col sm:flex-row gap-2 pointer-events-auto">
+            <button id="mobile-reload-btn" class="md:hidden glass-panel active:bg-cyan-500/40 rounded-2xl px-5 py-3.5 text-sm font-bold text-cyan-300 border border-cyan-400/50 shadow-lg">
+                🔄 RELOAD
+            </button>
+        </div>
+
+        <!-- Ammo Counter -->
+        <div class="glass-panel rounded-xl px-5 py-3 sm:px-7 sm:py-4 text-right pointer-events-auto cursor-pointer" id="ammo-panel" title="クリックでリロード">
+            <div class="flex items-center justify-end gap-2">
+                <span id="reload-status" class="text-[10px] sm:text-xs font-bold tracking-widest text-cyan-400">PLASMA CELL READY</span>
+            </div>
+            <div class="flex items-baseline justify-end gap-1.5 mt-0.5">
+                <span id="hud-ammo" class="text-3xl sm:text-5xl font-black text-cyan-300 hud-glow">15</span>
+                <span class="text-base sm:text-xl text-slate-400 font-bold">/ 15</span>
+            </div>
+            <!-- Visual Ammo Pips -->
+            <div id="ammo-pips" class="flex gap-1 justify-end mt-2"></div>
+        </div>
+    </div>
+
+    <!-- Start / Pause / Game Over Overlay Modal -->
+    <div id="menu-overlay" class="fixed inset-0 z-30 flex items-center justify-center bg-slate-950/85 backdrop-blur-md p-4">
+        <div class="glass-panel rounded-2xl max-w-lg w-full p-6 sm:p-8 text-center relative overflow-hidden">
+            <div class="absolute top-0 left-0 w-16 h-16 border-t-2 border-l-2 border-cyan-400 rounded-tl-2xl pointer-events-none"></div>
+            <div class="absolute bottom-0 right-0 w-16 h-16 border-b-2 border-r-2 border-rose-500 rounded-br-2xl pointer-events-none"></div>
+
+            <div class="inline-block px-3 py-1 rounded-full bg-rose-500/15 border border-rose-400/40 text-rose-300 text-xs tracking-widest mb-3">
+                INDOOR BUNKER & OUTDOOR NIGHT COMBAT
+            </div>
+            <h1 id="menu-title" class="text-3xl sm:text-5xl font-black tracking-wider text-white hud-glow mb-2">
+                CYBER RANGE
+            </h1>
+            <p id="menu-subtitle" class="text-sm sm:text-base text-slate-300 mb-5 font-sans">
+                施設内部から開放されたブラストゲートを抜けて屋外エリアまで自由に戦える！<br>
+                <span class="text-pink-300 font-bold">💖 出現するハートを撃つか近づいてSHIELD回復！</span>
+            </p>
+
+            <!-- Results Box -->
+            <div id="result-box" class="hidden bg-slate-900/80 border border-cyan-500/30 rounded-xl p-4 mb-6">
+                <div id="result-header" class="text-xs text-rose-400 tracking-widest mb-2 font-bold">SHIELD DEPLETED // MISSION FAILED</div>
+                <div class="grid grid-cols-3 gap-2 text-center">
+                    <div>
+                        <div class="text-[10px] text-slate-400">FINAL SCORE</div>
+                        <div id="final-score" class="text-xl sm:text-2xl font-black text-cyan-300">0</div>
+                    </div>
+                    <div>
+                        <div class="text-[10px] text-slate-400">ENEMIES DEFEATED</div>
+                        <div id="final-kills" class="text-xl sm:text-2xl font-black text-white">0</div>
+                    </div>
+                    <div>
+                        <div class="text-[10px] text-slate-400">ACCURACY</div>
+                        <div id="final-accuracy" class="text-xl sm:text-2xl font-black text-amber-400">0%</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Action Buttons -->
+            <div class="flex flex-col sm:flex-row gap-3 justify-center">
+                <button id="start-btn" class="btn-cyber rounded-xl px-8 py-4 text-base sm:text-lg font-black text-white tracking-widest flex-1">
+                    START COMBAT
+                </button>
+                <button id="menu-abort-btn" class="hidden bg-rose-950/85 hover:bg-rose-700/90 active:scale-95 transition-all rounded-xl px-6 py-4 text-base font-black text-rose-200 border border-rose-500/70 shadow-[0_0_15px_rgba(244,63,94,0.35)] tracking-wider">
+                    ✕ ABORT MISSION (強制終了)
+                </button>
+                <button id="menu-vr-btn" class="hidden btn-cyber rounded-xl px-6 py-4 text-base font-bold text-amber-300 border-amber-400 tracking-wider">
+                    🥽 VR START
+                </button>
+            </div>
+
+            <!-- Enemy Guide & Instructions -->
+            <div class="mt-6 pt-4 border-t border-slate-800 text-xs text-slate-300 font-sans text-left space-y-1.5">
+                <div class="grid grid-cols-3 gap-2 pb-2 mb-2 border-b border-slate-800/80 text-[11px]">
+                    <div class="bg-slate-900/70 p-2 rounded-lg border border-cyan-500/20">
+                        <div class="text-cyan-300 font-bold">💀 スケルトン兵</div>
+                        <div class="text-slate-400">高速突進・頭蓋骨が弱点</div>
+                    </div>
+                    <div class="bg-slate-900/70 p-2 rounded-lg border border-amber-500/20">
+                        <div class="text-amber-300 font-bold">🦇 飛行スカル</div>
+                        <div class="text-slate-400">2連射魔弾・高速回避</div>
+                    </div>
+                    <div class="bg-slate-900/70 p-2 rounded-lg border border-rose-500/20">
+                        <div class="text-rose-400 font-bold">☠️ 大型骸骨</div>
+                        <div class="text-slate-400">超耐久・3方向拡散弾</div>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="text-sky-400 font-bold">● 🌙 屋外フィールド:</span>
+                    <span>正面ゲート（奥）や背後ゲートを通って<span class="text-sky-300 font-bold">建物の外</span>へ自由に出入り可能！</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="text-pink-400 font-bold">● 💖 回復ハート:</span>
+                    <span>敵撃破などで出現！銃で撃ち抜くか近づいて触れると <span class="text-pink-300 font-bold">SHIELD +25%回復</span></span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="text-cyan-400 font-bold">● VR強制終了:</span>
+                    <span>正面上の <span class="text-rose-300 font-bold">✕ 強制終了</span> パネルを撃つか、左手首ボタン / B・Yボタンで即終了</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * CYBER RANGE - VR Skeleton Defense (Indoor Bunker + Outdoor Night Field)
+         * ============================================================================
+         */
+
+        class SoundFX {
+            constructor() {
+                this.ctx = null;
+                this.ambientStarted = false;
+            }
+
+            init() {
+                if (!this.ctx) {
+                    const AudioContext = window.AudioContext || window.webkitAudioContext;
+                    this.ctx = new AudioContext();
+                }
+                if (this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+                if (!this.ambientStarted) {
+                    this.ambientStarted = true;
+                    this.startBunkerAmbience();
+                }
+            }
+
+            startBunkerAmbience() {
+                if (!this.ctx) return;
+                try {
+                    const osc = this.ctx.createOscillator();
+                    const filter = this.ctx.createBiquadFilter();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'sawtooth';
+                    osc.frequency.value = 46;
+                    filter.type = 'lowpass';
+                    filter.frequency.value = 95;
+                    gain.gain.value = 0.035;
+                    osc.connect(filter);
+                    filter.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start();
+                } catch (e) {}
+            }
+
+            playLaserShot() {
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(920, now);
+                osc.frequency.exponentialRampToValueAtTime(110, now + 0.14);
+                gain.gain.setValueAtTime(0.3, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+
+                const osc2 = this.ctx.createOscillator();
+                const gain2 = this.ctx.createGain();
+                osc2.type = 'triangle';
+                osc2.frequency.setValueAtTime(1850, now);
+                osc2.frequency.exponentialRampToValueAtTime(240, now + 0.09);
+                gain2.gain.setValueAtTime(0.2, now);
+                gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc2.connect(gain2);
+                gain2.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.15);
+                osc2.start(now);
+                osc2.stop(now + 0.1);
+            }
+
+            playEmptyClick() {
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'square';
+                osc.frequency.setValueAtTime(420, now);
+                osc.frequency.setValueAtTime(280, now + 0.02);
+                gain.gain.setValueAtTime(0.15, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.05);
+            }
+
+            playReload() {
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc1 = this.ctx.createOscillator();
+                const gain1 = this.ctx.createGain();
+                osc1.type = 'triangle';
+                osc1.frequency.setValueAtTime(300, now);
+                osc1.frequency.setValueAtTime(480, now + 0.08);
+                gain1.gain.setValueAtTime(0.2, now);
+                gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+                osc1.connect(gain1);
+                gain1.connect(this.ctx.destination);
+                osc1.start(now);
+                osc1.stop(now + 0.14);
+
+                const osc2 = this.ctx.createOscillator();
+                const gain2 = this.ctx.createGain();
+                osc2.type = 'sine';
+                osc2.frequency.setValueAtTime(280, now + 0.18);
+                osc2.frequency.exponentialRampToValueAtTime(1150, now + 0.42);
+                gain2.gain.setValueAtTime(0.01, now + 0.18);
+                gain2.gain.linearRampToValueAtTime(0.22, now + 0.36);
+                gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+                osc2.connect(gain2);
+                gain2.connect(this.ctx.destination);
+                osc2.start(now + 0.18);
+                osc2.stop(now + 0.45);
+            }
+
+            playHitArmor(isHeadshot = false) {
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = isHeadshot ? 'sine' : 'triangle';
+                osc.frequency.setValueAtTime(isHeadshot ? 1480 : 620, now);
+                osc.frequency.exponentialRampToValueAtTime(isHeadshot ? 2100 : 220, now + 0.08);
+                gain.gain.setValueAtTime(0.24, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.09);
+            }
+
+            playEnemyExplosion(isHeavy = false) {
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+                const duration = isHeavy ? 0.45 : 0.28;
+                const bufferSize = this.ctx.sampleRate * duration;
+                const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) {
+                    data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (this.ctx.sampleRate * (isHeavy ? 0.14 : 0.08)));
+                }
+                const noise = this.ctx.createBufferSource();
+                noise.buffer = buffer;
+
+                const filter = this.ctx.createBiquadFilter();
+                filter.type = 'lowpass';
+                filter.frequency.setValueAtTime(isHeavy ? 520 : 980, now);
+
+                const gain = this.ctx.createGain();
+                gain.gain.setValueAtTime(0.4, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+                noise.connect(filter);
+                filter.connect(gain);
+                gain.connect(this.ctx.destination);
+                noise.start(now);
+            }
+
+            playEnemyShoot() {
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(240, now);
+                osc.frequency.exponentialRampToValueAtTime(520, now + 0.16);
+                gain.gain.setValueAtTime(0.14, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.18);
+            }
+
+            playPlayerDamage() {
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(150, now);
+                osc.frequency.exponentialRampToValueAtTime(45, now + 0.28);
+                gain.gain.setValueAtTime(0.38, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.3);
+            }
+
+            playHealHeart() {
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+                const notes = [523.25, 659.25, 783.99, 1046.5];
+                notes.forEach((freq, idx) => {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(freq, now + idx * 0.055);
+                    gain.gain.setValueAtTime(0.18, now + idx * 0.055);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.055 + 0.22);
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(now + idx * 0.055);
+                    osc.stop(now + idx * 0.055 + 0.22);
+                });
+            }
+        }
+
+        const sfx = new SoundFX();
+
+        // --- Game State & Configuration ---
+        const GAME_CONFIG = {
+            maxAmmo: 15,
+            reloadDuration: 0.72,
+            maxHP: 100,
+            baseDamage: 35,
+            headshotMultiplier: 2.0
+        };
+
+        const state = {
+            isPlaying: false,
+            isPaused: false,
+            isVR: false,
+            score: 0,
+            combo: 1.0,
+            hp: GAME_CONFIG.maxHP,
+            wave: 1,
+            waveKills: 0,
+            waveGoal: 10,
+            waveSpawnedCount: 0,
+            totalKills: 0,
+            shotsFired: 0,
+            shotsHit: 0,
+            ammo: GAME_CONFIG.maxAmmo,
+            isReloading: false,
+            reloadTimer: 0,
+            spawnTimer: 0,
+            heartSpawnTimer: 12.0,
+            recoilOffset: 0,
+            yaw: 0,
+            pitch: 0,
+            cameraShake: 0,
+            isPointerLocked: false,
+            touchStartX: 0,
+            touchStartY: 0,
+            touchMoved: false,
+            playerPos: new THREE.Vector3(0, 0, 4.2),
+            playerVelY: 0,
+            isGrounded: true,
+            keys: { w: false, a: false, s: false, d: false },
+            vrAbortHoldTimer: 0,
+            wasOutdoors: false
+        };
+
+        // --- Procedural PBR Textures ---
+        function createProceduralTextures() {
+            const floorCanvas = document.createElement('canvas');
+            floorCanvas.width = 512;
+            floorCanvas.height = 512;
+            const fCtx = floorCanvas.getContext('2d');
+            fCtx.fillStyle = '#1b1f24';
+            fCtx.fillRect(0, 0, 512, 512);
+
+            for (let i = 0; i < 14000; i++) {
+                const shade = 20 + Math.floor(Math.random() * 26);
+                fCtx.fillStyle = `rgb(${shade},${shade + 2},${shade + 5})`;
+                fCtx.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
+            }
+
+            fCtx.strokeStyle = 'rgba(0, 0, 0, 0.55)';
+            fCtx.lineWidth = 3;
+            fCtx.strokeRect(2, 2, 508, 508);
+            fCtx.beginPath();
+            fCtx.moveTo(0, 256);
+            fCtx.lineTo(512, 256);
+            fCtx.moveTo(256, 0);
+            fCtx.lineTo(256, 512);
+            fCtx.stroke();
+
+            fCtx.fillStyle = 'rgba(215, 160, 25, 0.45)';
+            for (let x = 0; x < 512; x += 32) {
+                fCtx.fillRect(x, 12, 16, 8);
+            }
+
+            const floorTex = new THREE.CanvasTexture(floorCanvas);
+            floorTex.wrapS = THREE.RepeatWrapping;
+            floorTex.wrapT = THREE.RepeatWrapping;
+            floorTex.repeat.set(7, 12);
+
+            const roughCanvas = document.createElement('canvas');
+            roughCanvas.width = 512;
+            roughCanvas.height = 512;
+            const rCtx = roughCanvas.getContext('2d');
+            rCtx.fillStyle = '#d4d4d4';
+            rCtx.fillRect(0, 0, 512, 512);
+
+            for (let i = 0; i < 6; i++) {
+                const px = 80 + Math.random() * 350;
+                const py = 80 + Math.random() * 350;
+                const pr = 40 + Math.random() * 75;
+                const grad = rCtx.createRadialGradient(px, py, 5, px, py, pr);
+                grad.addColorStop(0, 'rgba(32, 32, 32, 0.9)');
+                grad.addColorStop(0.7, 'rgba(85, 85, 85, 0.6)');
+                grad.addColorStop(1, 'rgba(212, 212, 212, 0)');
+                rCtx.fillStyle = grad;
+                rCtx.beginPath();
+                rCtx.arc(px, py, pr, 0, Math.PI * 2);
+                rCtx.fill();
+            }
+
+            const roughTex = new THREE.CanvasTexture(roughCanvas);
+            roughTex.wrapS = THREE.RepeatWrapping;
+            roughTex.wrapT = THREE.RepeatWrapping;
+            roughTex.repeat.set(7, 12);
+
+            const wallCanvas = document.createElement('canvas');
+            wallCanvas.width = 512;
+            wallCanvas.height = 512;
+            const wCtx = wallCanvas.getContext('2d');
+            wCtx.fillStyle = '#2d333b';
+            wCtx.fillRect(0, 0, 512, 512);
+
+            for (let i = 0; i < 12000; i++) {
+                const v = 35 + Math.floor(Math.random() * 28);
+                wCtx.fillStyle = `rgb(${v},${v + 3},${v + 7})`;
+                wCtx.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
+            }
+
+            wCtx.strokeStyle = 'rgba(12, 15, 20, 0.7)';
+            wCtx.lineWidth = 4;
+            wCtx.strokeRect(4, 4, 504, 250);
+            wCtx.strokeRect(4, 258, 504, 250);
+
+            for (let i = 0; i < 18; i++) {
+                const sx = Math.random() * 512;
+                const sy = Math.random() * 260;
+                const len = 40 + Math.random() * 140;
+                const grad = wCtx.createLinearGradient(sx, sy, sx, sy + len);
+                grad.addColorStop(0, 'rgba(10, 14, 18, 0.5)');
+                grad.addColorStop(1, 'rgba(10, 14, 18, 0)');
+                wCtx.fillStyle = grad;
+                wCtx.fillRect(sx, sy, 3 + Math.random() * 5, len);
+            }
+
+            const wallTex = new THREE.CanvasTexture(wallCanvas);
+            wallTex.wrapS = THREE.RepeatWrapping;
+            wallTex.wrapT = THREE.RepeatWrapping;
+            wallTex.repeat.set(6, 2);
+
+            // Asphalt texture for Outdoor Night Road
+            const asphaltCanvas = document.createElement('canvas');
+            asphaltCanvas.width = 512;
+            asphaltCanvas.height = 512;
+            const aCtx = asphaltCanvas.getContext('2d');
+            aCtx.fillStyle = '#15181e';
+            aCtx.fillRect(0, 0, 512, 512);
+            for (let i = 0; i < 16000; i++) {
+                const s = 14 + Math.floor(Math.random() * 26);
+                aCtx.fillStyle = `rgb(${s},${s + 2},${s + 6})`;
+                aCtx.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
+            }
+            // Center dashed road markings
+            aCtx.fillStyle = 'rgba(226, 232, 240, 0.45)';
+            aCtx.fillRect(250, 24, 12, 96);
+            aCtx.fillRect(250, 280, 12, 96);
+            const asphaltTex = new THREE.CanvasTexture(asphaltCanvas);
+            asphaltTex.wrapS = THREE.RepeatWrapping;
+            asphaltTex.wrapT = THREE.RepeatWrapping;
+            asphaltTex.repeat.set(4, 14);
+
+            const boneCanvas = document.createElement('canvas');
+            boneCanvas.width = 256;
+            boneCanvas.height = 256;
+            const bCtx = boneCanvas.getContext('2d');
+            bCtx.fillStyle = '#d9cfb8';
+            bCtx.fillRect(0, 0, 256, 256);
+            for (let i = 0; i < 2500; i++) {
+                const shade = 175 + Math.floor(Math.random() * 50);
+                bCtx.fillStyle = `rgb(${shade},${shade - 10},${shade - 26})`;
+                bCtx.fillRect(Math.random() * 256, Math.random() * 256, 2, 3);
+            }
+            const boneTex = new THREE.CanvasTexture(boneCanvas);
+
+            const signCanvas = document.createElement('canvas');
+            signCanvas.width = 512;
+            signCanvas.height = 192;
+            const sCtx = signCanvas.getContext('2d');
+            sCtx.fillStyle = '#181a1f';
+            sCtx.fillRect(0, 0, 512, 192);
+            sCtx.strokeStyle = '#eab308';
+            sCtx.lineWidth = 10;
+            sCtx.strokeRect(8, 8, 496, 176);
+            sCtx.fillStyle = '#eab308';
+            sCtx.fillRect(16, 16, 480, 44);
+            sCtx.fillStyle = '#111111';
+            sCtx.font = 'bold 30px Orbitron, sans-serif';
+            sCtx.textAlign = 'center';
+            sCtx.fillText('EXIT // OUTER PERIMETER', 256, 48);
+            sCtx.fillStyle = '#f8fafc';
+            sCtx.font = 'bold 26px Orbitron, sans-serif';
+            sCtx.fillText('BLAST GATES UNLOCKED', 256, 108);
+            sCtx.fillStyle = '#38bdf8';
+            sCtx.font = 'bold 22px Orbitron, sans-serif';
+            sCtx.fillText('OUTDOOR FIELD ACCESSIBLE', 256, 150);
+            const signTex = new THREE.CanvasTexture(signCanvas);
+
+            return { floorTex, roughTex, wallTex, asphaltTex, boneTex, signTex };
+        }
+
+        // --- Three.js Scene & WebXR Setup ---
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x060b16);
+        scene.fog = new THREE.FogExp2(0x080f1e, 0.015);
+
+        const textures = createProceduralTextures();
+
+        const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.1, 180);
+        const playerRig = new THREE.Group();
+        playerRig.position.set(0, 1.6, 4.2);
+        playerRig.add(camera);
+        scene.add(playerRig);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.15;
+        renderer.xr.enabled = true;
+        container.appendChild(renderer.domElement);
+
+        // --- Indoor Bunker + Outdoor Moonlight Lighting ---
+        const hemiLight = new THREE.HemisphereLight(0x93b4dc, 0x1a1e24, 0.65);
+        scene.add(hemiLight);
+
+        const moonDirLight = new THREE.DirectionalLight(0xb8d4ff, 1.35);
+        moonDirLight.position.set(16, 28, -42);
+        moonDirLight.castShadow = true;
+        moonDirLight.shadow.mapSize.width = 2048;
+        moonDirLight.shadow.mapSize.height = 2048;
+        moonDirLight.shadow.camera.near = 1;
+        moonDirLight.shadow.camera.far = 110;
+        const dShadow = 32;
+        moonDirLight.shadow.camera.left = -dShadow;
+        moonDirLight.shadow.camera.right = dShadow;
+        moonDirLight.shadow.camera.top = dShadow;
+        moonDirLight.shadow.camera.bottom = -dShadow;
+        moonDirLight.shadow.bias = -0.0005;
+        scene.add(moonDirLight);
+
+        const barrelFireLight = new THREE.PointLight(0xff6b1a, 2.4, 15, 1.5);
+        barrelFireLight.position.set(-7.5, 1.8, -11);
+        scene.add(barrelFireLight);
+
+        const emergencyRedLight = new THREE.PointLight(0xff1e38, 2.2, 18, 1.5);
+        emergencyRedLight.position.set(0, 6.2, -27.5);
+        scene.add(emergencyRedLight);
+
+        const ceilingLights = [];
+        const fireSparks = [];
+
+        // --- Build Indoor Bunker + Open Blast Gates + Outdoor Night Field ---
+        function buildFacilityAndOutdoorEnvironment() {
+            const roomWidth = 22;
+            const roomHeight = 8.2;
+            const roomLength = 38;
+            const centerZ = -9; // Bunker spans Z = +10 (south) to Z = -28 (north)
+
+            // 1. INDOOR BUNKER FLOOR
+            const floorMat = new THREE.MeshStandardMaterial({
+                map: textures.floorTex,
+                roughnessMap: textures.roughTex,
+                bumpMap: textures.floorTex,
+                bumpScale: 0.03,
+                roughness: 0.85,
+                metalness: 0.18
+            });
+            const floor = new THREE.Mesh(new THREE.PlaneGeometry(roomWidth, roomLength), floorMat);
+            floor.rotation.x = -Math.PI / 2;
+            floor.position.z = centerZ;
+            floor.receiveShadow = true;
+            scene.add(floor);
+
+            const wallMat = new THREE.MeshStandardMaterial({
+                map: textures.wallTex,
+                bumpMap: textures.wallTex,
+                bumpScale: 0.04,
+                roughness: 0.9,
+                metalness: 0.08
+            });
+
+            // Left & Right Bunker Walls
+            const leftWall = new THREE.Mesh(new THREE.PlaneGeometry(roomLength, roomHeight), wallMat);
+            leftWall.position.set(-roomWidth / 2, roomHeight / 2, centerZ);
+            leftWall.rotation.y = Math.PI / 2;
+            leftWall.receiveShadow = true;
+            scene.add(leftWall);
+
+            const rightWall = new THREE.Mesh(new THREE.PlaneGeometry(roomLength, roomHeight), wallMat);
+            rightWall.position.set(roomWidth / 2, roomHeight / 2, centerZ);
+            rightWall.rotation.y = -Math.PI / 2;
+            rightWall.receiveShadow = true;
+            scene.add(rightWall);
+
+            // Helper to build wall with an open 9.2m wide x 5.4m tall doorway in the center
+            function addWallWithOpenGate(zPos, rotY) {
+                const sideWidth = (roomWidth - 9.2) / 2; // 6.4m each side
+                const leftSeg = new THREE.Mesh(new THREE.BoxGeometry(sideWidth, roomHeight, 0.5), wallMat);
+                leftSeg.position.set(-(9.2 / 2 + sideWidth / 2), roomHeight / 2, zPos);
+                leftSeg.castShadow = true;
+                leftSeg.receiveShadow = true;
+                scene.add(leftSeg);
+
+                const rightSeg = new THREE.Mesh(new THREE.BoxGeometry(sideWidth, roomHeight, 0.5), wallMat);
+                rightSeg.position.set(9.2 / 2 + sideWidth / 2, roomHeight / 2, zPos);
+                rightSeg.castShadow = true;
+                rightSeg.receiveShadow = true;
+                scene.add(rightSeg);
+
+                const topHeaderH = roomHeight - 5.4;
+                const topHeader = new THREE.Mesh(new THREE.BoxGeometry(9.2, topHeaderH, 0.5), wallMat);
+                topHeader.position.set(0, 5.4 + topHeaderH / 2, zPos);
+                topHeader.castShadow = true;
+                topHeader.receiveShadow = true;
+                scene.add(topHeader);
+            }
+
+            // North Wall (Z = -28) & South Wall (Z = +10) both have wide open gateways!
+            const northGateZ = centerZ - roomLength / 2; // -28
+            const southGateZ = centerZ + roomLength / 2; // +10
+            addWallWithOpenGate(northGateZ, 0);
+            addWallWithOpenGate(southGateZ, Math.PI);
+
+            // Bunker Ceiling
+            const ceilingMat = new THREE.MeshStandardMaterial({
+                color: 0x191d24,
+                roughness: 0.92,
+                metalness: 0.2
+            });
+            const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(roomWidth, roomLength), ceilingMat);
+            ceiling.rotation.x = Math.PI / 2;
+            ceiling.position.set(0, roomHeight, centerZ);
+            scene.add(ceiling);
+
+            // Steel Beams, Columns & Ceiling Fluorescent Lamps
+            const steelMat = new THREE.MeshStandardMaterial({
+                color: 0x2a3038,
+                roughness: 0.48,
+                metalness: 0.8
+            });
+            const lampHousingMat = new THREE.MeshStandardMaterial({
+                color: 0x3b424c,
+                roughness: 0.4,
+                metalness: 0.7
+            });
+
+            for (let z = 6; z >= -24; z -= 6) {
+                const beam = new THREE.Mesh(new THREE.BoxGeometry(roomWidth, 0.45, 0.38), steelMat);
+                beam.position.set(0, roomHeight - 0.22, z);
+                beam.castShadow = true;
+                scene.add(beam);
+
+                [-roomWidth / 2 + 0.35, roomWidth / 2 - 0.35].forEach((px) => {
+                    const col = new THREE.Mesh(new THREE.BoxGeometry(0.65, roomHeight, 0.65), steelMat);
+                    col.position.set(px, roomHeight / 2, z);
+                    col.castShadow = true;
+                    col.receiveShadow = true;
+                    scene.add(col);
+                });
+
+                if (z === 0 || z === -12 || z === -24) {
+                    const fixture = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.14, 0.36), lampHousingMat);
+                    fixture.position.set(0, roomHeight - 0.52, z);
+                    scene.add(fixture);
+
+                    const tubeMat = new THREE.MeshBasicMaterial({ color: 0xdbeafe });
+                    const tube = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.06, 0.16), tubeMat);
+                    tube.position.set(0, roomHeight - 0.6, z);
+                    scene.add(tube);
+
+                    const ptLight = new THREE.PointLight(0xdbeafe, z === -12 ? 0.95 : 0.75, 16, 1.6);
+                    ptLight.position.set(0, roomHeight - 0.9, z);
+                    scene.add(ptLight);
+
+                    ceilingLights.push({
+                        tubeMat,
+                        light: ptLight,
+                        baseIntensity: ptLight.intensity,
+                        flicker: z === -12
+                    });
+                }
+            }
+
+            // Ventilation Duct & Pipes
+            const ductMat = new THREE.MeshStandardMaterial({ color: 0x454d59, roughness: 0.42, metalness: 0.85 });
+            const mainDuct = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.8, roomLength - 2), ductMat);
+            mainDuct.position.set(-5.8, roomHeight - 0.85, centerZ);
+            mainDuct.castShadow = true;
+            scene.add(mainDuct);
+
+            const pipeMat = new THREE.MeshStandardMaterial({ color: 0x3b4148, roughness: 0.45, metalness: 0.75 });
+            [4.8, 5.2].forEach((py) => {
+                const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, roomLength - 2, 10), pipeMat);
+                pipe.rotation.x = Math.PI / 2;
+                pipe.position.set(roomWidth / 2 - 0.25, py, centerZ);
+                scene.add(pipe);
+            });
+
+            // Warning Sign
+            const signBoard = new THREE.Mesh(
+                new THREE.PlaneGeometry(3.2, 1.2),
+                new THREE.MeshStandardMaterial({ map: textures.signTex, roughness: 0.4, metalness: 0.2 })
+            );
+            signBoard.position.set(roomWidth / 2 - 0.08, 3.1, -6);
+            signBoard.rotation.y = -Math.PI / 2;
+            scene.add(signBoard);
+
+            // Open North & South Blast Gate Frames (shutter raised up so players can walk outside!)
+            const gateDoorMat = new THREE.MeshStandardMaterial({ color: 0x333a45, roughness: 0.45, metalness: 0.82 });
+            [northGateZ, southGateZ].forEach((gz) => {
+                const leftPillar = new THREE.Mesh(new THREE.BoxGeometry(0.45, 5.6, 0.8), steelMat);
+                leftPillar.position.set(-4.6, 2.8, gz);
+                scene.add(leftPillar);
+
+                const rightPillar = new THREE.Mesh(new THREE.BoxGeometry(0.45, 5.6, 0.8), steelMat);
+                rightPillar.position.set(4.6, 2.8, gz);
+                scene.add(rightPillar);
+
+                const lintel = new THREE.Mesh(new THREE.BoxGeometry(9.65, 0.5, 0.8), steelMat);
+                lintel.position.set(0, 5.4, gz);
+                scene.add(lintel);
+
+                // Raised shutter door tucked near top of doorway
+                const raisedShutter = new THREE.Mesh(new THREE.BoxGeometry(8.8, 0.75, 0.45), gateDoorMat);
+                raisedShutter.position.set(0, 5.05, gz);
+                scene.add(raisedShutter);
+            });
+
+            const beacon = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.18, 0.22, 0.32, 12),
+                new THREE.MeshBasicMaterial({ color: 0xff2244 })
+            );
+            beacon.position.set(0, 5.95, northGateZ + 0.3);
+            scene.add(beacon);
+
+            // Clerestory High Windows & Light Shafts
+            const glassMat = new THREE.MeshBasicMaterial({ color: 0x4a6b94, transparent: true, opacity: 0.55 });
+            const shaftMat = new THREE.MeshBasicMaterial({
+                color: 0x7aa2d4,
+                transparent: true,
+                opacity: 0.055,
+                depthWrite: false,
+                side: THREE.DoubleSide
+            });
+
+            [-16, -7].forEach((wz) => {
+                const win = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 1.4), glassMat);
+                win.position.set(-roomWidth / 2 + 0.06, 6.2, wz);
+                win.rotation.y = Math.PI / 2;
+                scene.add(win);
+
+                const shaft = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 9.5), shaftMat);
+                shaft.position.set(-6.5, 3.2, wz);
+                shaft.rotation.y = Math.PI / 2;
+                shaft.rotation.x = 0.52;
+                scene.add(shaft);
+            });
+
+            // Barrels & Crates inside bunker
+            const barrelMat = new THREE.MeshStandardMaterial({ color: 0x6b2c1a, roughness: 0.72, metalness: 0.45 });
+            const barrelPositions = [
+                [-7.5, -11], [-8.4, -12.1], [7.8, -14], [-6.8, -21], [7.2, -22]
+            ];
+            barrelPositions.forEach(([bx, bz], idx) => {
+                const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 1.25, 16), barrelMat);
+                barrel.position.set(bx, 0.625, bz);
+                barrel.castShadow = true;
+                barrel.receiveShadow = true;
+                scene.add(barrel);
+
+                if (idx === 0) {
+                    const ember = new THREE.Mesh(
+                        new THREE.CircleGeometry(0.36, 12),
+                        new THREE.MeshBasicMaterial({ color: 0xff5500 })
+                    );
+                    ember.rotation.x = -Math.PI / 2;
+                    ember.position.set(bx, 1.26, bz);
+                    scene.add(ember);
+                }
+            });
+
+            const crateMat = new THREE.MeshStandardMaterial({ color: 0x3f4638, roughness: 0.85, metalness: 0.15 });
+            [[-8.5, -5, 1.2], [-8.5, -6.4, 1.1], [8.5, -7, 1.3]].forEach(([cx, cz, size]) => {
+                const crate = new THREE.Mesh(new THREE.BoxGeometry(size, size, size), crateMat);
+                crate.position.set(cx, size / 2, cz);
+                crate.castShadow = true;
+                crate.receiveShadow = true;
+                scene.add(crate);
+            });
+
+            // =========================================================================
+            // 2. OUTDOOR NIGHT COMBAT FIELD (North Z = -28..-82 & South Z = +10..+36)
+            // =========================================================================
+            const outdoorGroundMat = new THREE.MeshStandardMaterial({
+                map: textures.asphaltTex,
+                roughness: 0.88,
+                metalness: 0.12
+            });
+
+            // North Outdoor Courtyard & Highway
+            const northGround = new THREE.Mesh(new THREE.PlaneGeometry(90, 62), outdoorGroundMat);
+            northGround.rotation.x = -Math.PI / 2;
+            northGround.position.set(0, -0.01, -59);
+            northGround.receiveShadow = true;
+            scene.add(northGround);
+
+            // South Outdoor Courtyard
+            const southGround = new THREE.Mesh(new THREE.PlaneGeometry(90, 34), outdoorGroundMat);
+            southGround.rotation.x = -Math.PI / 2;
+            southGround.position.set(0, -0.01, 27);
+            southGround.receiveShadow = true;
+            scene.add(southGround);
+
+            // Exterior Bunker Facade Walls (so when looking back from outside, it looks like a real concrete fortress!)
+            const extNorthWall = new THREE.Mesh(new THREE.PlaneGeometry(roomWidth, roomHeight), wallMat);
+            extNorthWall.position.set(0, roomHeight / 2, northGateZ - 0.26);
+            extNorthWall.rotation.y = Math.PI;
+            scene.add(extNorthWall);
+
+            // Glowing Full Moon in the Night Sky
+            const moonMesh = new THREE.Mesh(
+                new THREE.SphereGeometry(3.8, 24, 24),
+                new THREE.MeshBasicMaterial({ color: 0xeaf2ff, fog: false })
+            );
+            moonMesh.position.set(22, 36, -85);
+            scene.add(moonMesh);
+
+            // Starfield above outdoor area
+            const starGeo = new THREE.BufferGeometry();
+            const starCount = 450;
+            const starPos = new Float32Array(starCount * 3);
+            for (let i = 0; i < starCount * 3; i += 3) {
+                starPos[i] = (Math.random() - 0.5) * 180;
+                starPos[i + 1] = 18 + Math.random() * 65;
+                starPos[i + 2] = -110 + Math.random() * 160;
+            }
+            starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+            const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xdbeafe, size: 0.24, fog: false }));
+            scene.add(stars);
+
+            // Outdoor Streetlights along the road outside North & South gates
+            const poleMat = new THREE.MeshStandardMaterial({ color: 0x262c36, metalness: 0.8, roughness: 0.35 });
+            const streetLampCoords = [
+                [-7.5, -36], [7.5, -36],
+                [-7.5, -50], [7.5, -50],
+                [-7.5, -64], [7.5, -64],
+                [-7.5, 18], [7.5, 18]
+            ];
+            streetLampCoords.forEach(([lx, lz], idx) => {
+                const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.15, 6.4, 8), poleMat);
+                pole.position.set(lx, 3.2, lz);
+                pole.castShadow = true;
+                scene.add(pole);
+
+                const arm = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.1, 0.12), poleMat);
+                arm.position.set(lx + (lx < 0 ? 0.7 : -0.7), 6.3, lz);
+                scene.add(arm);
+
+                const bulb = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.45, 0.1, 0.22),
+                    new THREE.MeshBasicMaterial({ color: 0x93c5fd })
+                );
+                bulb.position.set(lx + (lx < 0 ? 1.3 : -1.3), 6.22, lz);
+                scene.add(bulb);
+
+                if (idx < 4) {
+                    const stLight = new THREE.PointLight(0x7dd3fc, 1.35, 18, 1.5);
+                    stLight.position.set(lx + (lx < 0 ? 1.3 : -1.3), 5.8, lz);
+                    scene.add(stLight);
+                }
+            });
+
+            // Distant Ruined City Skyline Buildings & Perimeter Concrete Walls
+            const buildingMat = new THREE.MeshStandardMaterial({ color: 0x111622, roughness: 0.85, metalness: 0.2 });
+            const ruinedBuildings = [
+                [-26, -55, 12, 24, 14],
+                [26, -52, 14, 28, 14],
+                [-22, -76, 16, 32, 12],
+                [0, -82, 26, 22, 10],
+                [22, -75, 15, 26, 12],
+                [-28, 22, 14, 18, 16],
+                [28, 22, 14, 20, 16]
+            ];
+            ruinedBuildings.forEach(([bx, bz, bw, bh, bd]) => {
+                const bldg = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), buildingMat);
+                bldg.position.set(bx, bh / 2, bz);
+                scene.add(bldg);
+            });
+
+            // Concrete Rubble & Debris (both indoor and outdoor)
+            const debrisMat = new THREE.MeshStandardMaterial({ map: textures.wallTex, roughness: 0.92 });
+            for (let i = 0; i < 36; i++) {
+                const s = 0.14 + Math.random() * 0.32;
+                const chunk = new THREE.Mesh(new THREE.DodecahedronGeometry(s, 0), debrisMat);
+                chunk.position.set(
+                    (Math.random() - 0.5) * 26,
+                    s * 0.4,
+                    22 - Math.random() * 88
+                );
+                chunk.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+                chunk.castShadow = true;
+                chunk.receiveShadow = true;
+                scene.add(chunk);
+            }
+
+            // Fire Sparks above burning barrel
+            for (let i = 0; i < 28; i++) {
+                const spark = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.04, 0.04, 0.04),
+                    new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? 0xffaa33 : 0xff5511 })
+                );
+                spark.position.set(-7.5 + (Math.random() - 0.5) * 0.5, 1.3 + Math.random() * 2.5, -11 + (Math.random() - 0.5) * 0.5);
+                scene.add(spark);
+                fireSparks.push({ mesh: spark, speed: 0.8 + Math.random() * 1.4, phase: Math.random() * 6.28 });
+            }
+        }
+        buildFacilityAndOutdoorEnvironment();
+
+        // Atmospheric Floating Dust & Ash Particles
+        const dustCount = 360;
+        const dustGeo = new THREE.BufferGeometry();
+        const dustPositions = new Float32Array(dustCount * 3);
+        for (let i = 0; i < dustCount * 3; i += 3) {
+            dustPositions[i] = (Math.random() - 0.5) * 32;
+            dustPositions[i + 1] = 0.3 + Math.random() * 8.5;
+            dustPositions[i + 2] = -65 + Math.random() * 85;
+        }
+        dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPositions, 3));
+        const dustMat = new THREE.PointsMaterial({
+            color: 0xaab8cc,
+            size: 0.055,
+            transparent: true,
+            opacity: 0.35
+        });
+        const dustSystem = new THREE.Points(dustGeo, dustMat);
+        scene.add(dustSystem);
+
+        // --- Sci-Fi Pistol & VR Controllers ---
+        function createSciFiPistol() {
+            const gunGroup = new THREE.Group();
+
+            const bodyMat = new THREE.MeshStandardMaterial({ color: 0x1e2530, metalness: 0.88, roughness: 0.25 });
+            const barrelMat = new THREE.MeshStandardMaterial({ color: 0x0f141c, metalness: 0.92, roughness: 0.18 });
+            const glowMat = new THREE.MeshBasicMaterial({ color: 0x00f3ff });
+
+            const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.085, 0.26), bodyMat);
+            receiver.position.set(0, 0.02, -0.06);
+            receiver.castShadow = true;
+            gunGroup.add(receiver);
+
+            const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.22, 12), barrelMat);
+            barrel.rotation.x = Math.PI / 2;
+            barrel.position.set(0, 0.035, -0.18);
+            gunGroup.add(barrel);
+
+            const plasmaCoil = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.014, 0.18), glowMat);
+            plasmaCoil.position.set(0, 0.048, -0.08);
+            gunGroup.add(plasmaCoil);
+
+            const grip = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.13, 0.065), bodyMat);
+            grip.position.set(0, -0.065, 0.03);
+            grip.rotation.x = 0.28;
+            gunGroup.add(grip);
+
+            const muzzlePoint = new THREE.Object3D();
+            muzzlePoint.position.set(0, 0.035, -0.30);
+            gunGroup.add(muzzlePoint);
+
+            const flashMesh = new THREE.Mesh(
+                new THREE.OctahedronGeometry(0.065, 1),
+                new THREE.MeshBasicMaterial({ color: 0x80f9ff, transparent: true, opacity: 0 })
+            );
+            flashMesh.position.copy(muzzlePoint.position);
+            gunGroup.add(flashMesh);
+
+            const laserGeo = new THREE.BufferGeometry().setFromPoints([
+                new THREE.Vector3(0, 0, 0),
+                new THREE.Vector3(0, 0, -45)
+            ]);
+            const laserLine = new THREE.Line(
+                laserGeo,
+                new THREE.LineBasicMaterial({ color: 0x00f3ff, transparent: true, opacity: 0.35 })
+            );
+            laserLine.position.copy(muzzlePoint.position);
+            gunGroup.add(laserLine);
+
+            return { group: gunGroup, muzzle: muzzlePoint, flash: flashMesh, plasmaCoil, laserLine };
+        }
+
+        const desktopGun = createSciFiPistol();
+        desktopGun.group.position.set(0.24, -0.22, -0.42);
+        camera.add(desktopGun.group);
+
+        let vrRightController = null;
+        let vrLeftController = null;
+        let vrGun = null;
+        let vrHudCanvas, vrHudCtx, vrHudTexture;
+        let vrAbortButtonMesh = null;
+        let vrSkyAbortMesh = null;
+        let vrResultPanelGroup = null;
+        let vrResultCanvas, vrResultCtx, vrResultTexture;
+
+        function createVRWristHUD() {
+            const group = new THREE.Group();
+
+            vrHudCanvas = document.createElement('canvas');
+            vrHudCanvas.width = 512;
+            vrHudCanvas.height = 256;
+            vrHudCtx = vrHudCanvas.getContext('2d');
+            vrHudTexture = new THREE.CanvasTexture(vrHudCanvas);
+
+            const hudMesh = new THREE.Mesh(
+                new THREE.PlaneGeometry(0.24, 0.12),
+                new THREE.MeshBasicMaterial({ map: vrHudTexture, transparent: true, side: THREE.DoubleSide })
+            );
+            group.add(hudMesh);
+
+            const abortCanvas = document.createElement('canvas');
+            abortCanvas.width = 256;
+            abortCanvas.height = 84;
+            const aCtx = abortCanvas.getContext('2d');
+            aCtx.fillStyle = 'rgba(136, 19, 55, 0.96)';
+            aCtx.fillRect(0, 0, 256, 84);
+            aCtx.strokeStyle = '#fb7185';
+            aCtx.lineWidth = 6;
+            aCtx.strokeRect(3, 3, 250, 78);
+            aCtx.fillStyle = '#ffffff';
+            aCtx.font = 'bold 28px Orbitron, sans-serif';
+            aCtx.textAlign = 'center';
+            aCtx.fillText('✕ 強制終了', 128, 52);
+
+            vrAbortButtonMesh = new THREE.Mesh(
+                new THREE.PlaneGeometry(0.18, 0.062),
+                new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(abortCanvas), side: THREE.DoubleSide })
+            );
+            vrAbortButtonMesh.position.set(0, -0.10, 0.005);
+            group.add(vrAbortButtonMesh);
+
+            group.position.set(0, 0.08, -0.05);
+            group.rotation.x = -Math.PI / 3;
+            return group;
+        }
+
+        function createVRSkyAbortPanel() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 512;
+            canvas.height = 140;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = 'rgba(120, 12, 42, 0.92)';
+            ctx.fillRect(0, 0, 512, 140);
+            ctx.strokeStyle = '#ff4d6d';
+            ctx.lineWidth = 8;
+            ctx.strokeRect(4, 4, 504, 132);
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 42px Orbitron, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('✕ 強制終了 (ABORT)', 256, 68);
+            ctx.fillStyle = '#fecdd3';
+            ctx.font = 'bold 22px Orbitron, sans-serif';
+            ctx.fillText('SHOOT PANEL OR PRESS B/Y TO EXIT', 256, 112);
+
+            const mesh = new THREE.Mesh(
+                new THREE.PlaneGeometry(1.45, 0.4),
+                new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(canvas), transparent: true, side: THREE.DoubleSide })
+            );
+            mesh.position.set(0, 4.3, -4.5);
+            mesh.rotation.x = 0.25;
+            mesh.visible = false;
+            return mesh;
+        }
+
+        function createVRResultPanel() {
+            const group = new THREE.Group();
+            vrResultCanvas = document.createElement('canvas');
+            vrResultCanvas.width = 640;
+            vrResultCanvas.height = 420;
+            vrResultCtx = vrResultCanvas.getContext('2d');
+            vrResultTexture = new THREE.CanvasTexture(vrResultCanvas);
+
+            const panel = new THREE.Mesh(
+                new THREE.PlaneGeometry(2.1, 1.38),
+                new THREE.MeshBasicMaterial({ map: vrResultTexture, transparent: true, side: THREE.DoubleSide })
+            );
+            group.add(panel);
+            group.position.set(0, 1.75, -3.2);
+            group.visible = false;
+            return group;
+        }
+
+        function updateVRResultPanel(headerText) {
+            if (!vrResultCtx) return;
+            const ctx = vrResultCtx;
+            ctx.clearRect(0, 0, 640, 420);
+            ctx.fillStyle = 'rgba(8, 15, 30, 0.94)';
+            ctx.fillRect(0, 0, 640, 420);
+            ctx.strokeStyle = '#00f3ff';
+            ctx.lineWidth = 8;
+            ctx.strokeRect(4, 4, 632, 412);
+
+            ctx.fillStyle = '#fb7185';
+            ctx.font = 'bold 28px Orbitron, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText(headerText, 320, 62);
+
+            const acc = state.shotsFired > 0 ? Math.round((state.shotsHit / state.shotsFired) * 100) : 0;
+            ctx.fillStyle = '#00f3ff';
+            ctx.font = 'bold 34px Orbitron, sans-serif';
+            ctx.fillText(`SCORE: ${state.score.toLocaleString()}`, 320, 130);
+
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 28px Orbitron, sans-serif';
+            ctx.fillText(`DEFEATED: ${state.totalKills}   |   ACCURACY: ${acc}%`, 320, 185);
+
+            ctx.fillStyle = 'rgba(0, 180, 216, 0.85)';
+            ctx.fillRect(110, 245, 420, 95);
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 4;
+            ctx.strokeRect(110, 245, 420, 95);
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 32px Orbitron, sans-serif';
+            ctx.fillText('▶ PULL TRIGGER TO RESTART', 320, 304);
+
+            vrResultTexture.needsUpdate = true;
+        }
+
+        function updateVRHUD() {
+            if (!vrHudCtx) return;
+            vrHudCtx.clearRect(0, 0, 512, 256);
+            vrHudCtx.fillStyle = 'rgba(8, 16, 32, 0.9)';
+            vrHudCtx.fillRect(0, 0, 512, 256);
+            vrHudCtx.strokeStyle = '#00f3ff';
+            vrHudCtx.lineWidth = 6;
+            vrHudCtx.strokeRect(4, 4, 504, 248);
+
+            vrHudCtx.fillStyle = '#34d399';
+            vrHudCtx.font = 'bold 26px Orbitron, sans-serif';
+            vrHudCtx.fillText(`SHIELD: ${Math.max(0, Math.round(state.hp))}%`, 26, 46);
+
+            vrHudCtx.fillStyle = '#00f3ff';
+            vrHudCtx.font = 'bold 36px Orbitron, sans-serif';
+            vrHudCtx.fillText(`SCORE ${state.score}`, 26, 98);
+
+            vrHudCtx.fillStyle = '#ffaa00';
+            vrHudCtx.font = 'bold 24px Orbitron, sans-serif';
+            vrHudCtx.fillText(`WAVE ${state.wave} (${state.waveKills}/${state.waveGoal})`, 26, 146);
+
+            vrHudCtx.fillStyle = state.isReloading ? '#ff4466' : '#ffffff';
+            vrHudCtx.font = 'bold 32px Orbitron, sans-serif';
+            vrHudCtx.fillText(state.isReloading ? 'RELOADING...' : `AMMO: ${state.ammo}/${GAME_CONFIG.maxAmmo}`, 26, 206);
+
+            vrHudTexture.needsUpdate = true;
+        }
+
+        function clampPlayerPosition(x, z) {
+            // Inside bunker: Z in [-28, 10], walls at X = +-9.5
+            // Outdoors: North Z in [-66, -28) or South Z in (10, 24], wider X in [-16, 16]
+            const isInsideZ = z >= -28.0 && z <= 10.0;
+            if (isInsideZ) {
+                return {
+                    x: Math.max(-9.4, Math.min(9.4, x)),
+                    z: Math.max(-66.0, Math.min(24.0, z))
+                };
+            } else {
+                // Prevent walking into exterior bunker walls outside the 9.2m doorway
+                let clampedX = Math.max(-16.0, Math.min(16.0, x));
+                let clampedZ = Math.max(-66.0, Math.min(24.0, z));
+                if (Math.abs(clampedX) > 4.2 && clampedZ > -28.6 && clampedZ < -27.4) {
+                    clampedZ = -28.6;
+                }
+                if (Math.abs(clampedX) > 4.2 && clampedZ < 10.6 && clampedZ > 9.4) {
+                    clampedZ = 10.6;
+                }
+                return { x: clampedX, z: clampedZ };
+            }
+        }
+
+        function setupVR() {
+            if ('xr' in navigator) {
+                navigator.xr.isSessionSupported('immersive-vr').then((supported) => {
+                    if (supported) {
+                        const vrBtn = document.getElementById('vr-button');
+                        const menuVrBtn = document.getElementById('menu-vr-btn');
+                        vrBtn.classList.remove('hidden');
+                        menuVrBtn.classList.remove('hidden');
+
+                        const enterVR = async () => {
+                            sfx.init();
+                            const session = await navigator.xr.requestSession('immersive-vr', {
+                                optionalFeatures: ['local-floor', 'bounded-floor']
+                            });
+                            renderer.xr.setSession(session);
+                        };
+
+                        vrBtn.addEventListener('click', enterVR);
+                        menuVrBtn.addEventListener('click', enterVR);
+                    }
+                });
+
+                vrSkyAbortMesh = createVRSkyAbortPanel();
+                scene.add(vrSkyAbortMesh);
+
+                vrResultPanelGroup = createVRResultPanel();
+                scene.add(vrResultPanelGroup);
+
+                vrRightController = renderer.xr.getController(0);
+                vrGun = createSciFiPistol();
+                vrRightController.add(vrGun.group);
+                vrRightController.addEventListener('selectstart', () => {
+                    if (!state.isPlaying) {
+                        startGame();
+                    } else {
+                        fireWeapon();
+                    }
+                });
+                playerRig.add(vrRightController);
+
+                vrLeftController = renderer.xr.getController(1);
+                vrLeftController.addEventListener('selectstart', () => {
+                    if (state.isPlaying) {
+                        const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion()));
+                        forward.y = 0;
+                        if (forward.lengthSq() > 0.001) {
+                            forward.normalize();
+                            const next = clampPlayerPosition(
+                                state.playerPos.x + forward.x * 2.2,
+                                state.playerPos.z + forward.z * 2.2
+                            );
+                            state.playerPos.x = next.x;
+                            state.playerPos.z = next.z;
+                            playerRig.position.x = state.playerPos.x;
+                            playerRig.position.z = state.playerPos.z;
+                        }
+                    }
+                });
+                const wristHUD = createVRWristHUD();
+                vrLeftController.add(wristHUD);
+                playerRig.add(vrLeftController);
+
+                renderer.xr.addEventListener('sessionstart', () => {
+                    state.isVR = true;
+                    desktopGun.group.visible = false;
+                    playerRig.position.set(state.playerPos.x, 0, state.playerPos.z);
+                    if (vrSkyAbortMesh) vrSkyAbortMesh.visible = true;
+                    if (!state.isPlaying) startGame();
+                });
+
+                renderer.xr.addEventListener('sessionend', () => {
+                    state.isVR = false;
+                    desktopGun.group.visible = true;
+                    playerRig.position.set(state.playerPos.x, 1.6, state.playerPos.z);
+                    if (vrSkyAbortMesh) vrSkyAbortMesh.visible = false;
+                    if (vrResultPanelGroup) vrResultPanelGroup.visible = false;
+                });
+            }
+        }
+        setupVR();
+
+        // --- Enemy Skeleton Builders, Projectiles, Hearts & Particles ---
+        const activeEnemies = [];
+        const enemyProjectiles = [];
+        const activeHearts = [];
+        const activeBolts = [];
+        const activeParticles = [];
+
+        function createHeartMesh() {
+            const heartShape = new THREE.Shape();
+            const x = 0, y = 0;
+            heartShape.moveTo(x + 0.25, y + 0.25);
+            heartShape.bezierCurveTo(x + 0.25, y + 0.25, x + 0.20, y, x, y);
+            heartShape.bezierCurveTo(x - 0.30, y, x - 0.30, y + 0.35, x - 0.30, y + 0.35);
+            heartShape.bezierCurveTo(x - 0.30, y + 0.55, x - 0.10, y + 0.77, x + 0.25, y + 0.95);
+            heartShape.bezierCurveTo(x + 0.60, y + 0.77, x + 0.80, y + 0.55, x + 0.80, y + 0.35);
+            heartShape.bezierCurveTo(x + 0.80, y + 0.35, x + 0.80, y, x + 0.50, y);
+            heartShape.bezierCurveTo(x + 0.35, y, x + 0.25, y + 0.25, x + 0.25, y + 0.25);
+
+            const extrudeSettings = {
+                depth: 0.18,
+                bevelEnabled: true,
+                bevelSegments: 3,
+                steps: 1,
+                bevelSize: 0.05,
+                bevelThickness: 0.05
+            };
+            const geo = new THREE.ExtrudeGeometry(heartShape, extrudeSettings);
+            geo.center();
+            geo.rotateZ(Math.PI);
+
+            const mat = new THREE.MeshStandardMaterial({
+                color: 0xff2e7e,
+                emissive: 0xd90452,
+                emissiveIntensity: 0.65,
+                roughness: 0.2,
+                metalness: 0.3
+            });
+
+            const group = new THREE.Group();
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.scale.set(0.68, 0.68, 0.68);
+            group.add(mesh);
+
+            const ring = new THREE.Mesh(
+                new THREE.RingGeometry(0.45, 0.51, 24),
+                new THREE.MeshBasicMaterial({ color: 0xff7eb3, side: THREE.DoubleSide, transparent: true, opacity: 0.75 })
+            );
+            group.add(ring);
+
+            return { group, mesh, ring };
+        }
+
+        function spawnHeart(pos = null) {
+            if (activeHearts.length >= 4) return;
+            const heartObj = createHeartMesh();
+            if (pos) {
+                heartObj.group.position.set(pos.x, Math.max(1.15, pos.y), pos.z);
+            } else {
+                const hx = (Math.random() - 0.5) * 14;
+                const hz = state.playerPos.z - 6 - Math.random() * 14;
+                heartObj.group.position.set(hx, 1.35, Math.max(-55, hz));
+            }
+
+            scene.add(heartObj.group);
+            activeHearts.push({
+                group: heartObj.group,
+                ring: heartObj.ring,
+                baseY: heartObj.group.position.y,
+                phase: Math.random() * Math.PI * 2,
+                life: 16.0
+            });
+        }
+
+        function collectHeart(index) {
+            const h = activeHearts[index];
+            if (!h) return;
+            const pos = h.group.position.clone();
+
+            const healAmount = 25;
+            state.hp = Math.min(GAME_CONFIG.maxHP, state.hp + healAmount);
+            state.score += 100;
+            sfx.playHealHeart();
+            createExplosion(pos, 0xff4d94, 16);
+            showCenterToast(`💖 SHIELD RECOVERED +${healAmount}%!`, 'text-pink-400 hud-glow-red');
+
+            scene.remove(h.group);
+            h.group.traverse((c) => {
+                if (c.isMesh) {
+                    c.geometry.dispose();
+                    c.material.dispose();
+                }
+            });
+            activeHearts.splice(index, 1);
+            updateHUD();
+        }
+
+        function createEnemyHPBar(width = 0.8) {
+            const group = new THREE.Group();
+            const bg = new THREE.Mesh(
+                new THREE.PlaneGeometry(width, 0.09),
+                new THREE.MeshBasicMaterial({ color: 0x111622, side: THREE.DoubleSide })
+            );
+            const fill = new THREE.Mesh(
+                new THREE.PlaneGeometry(width - 0.04, 0.05),
+                new THREE.MeshBasicMaterial({ color: 0x00ff88, side: THREE.DoubleSide })
+            );
+            fill.position.z = 0.005;
+            group.add(bg);
+            group.add(fill);
+            return { group, fill, maxWidth: width - 0.04 };
+        }
+
+        function createSkullHead(boneMat, eyeColor, scale = 1.0) {
+            const headGroup = new THREE.Group();
+
+            const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.18 * scale, 16, 14), boneMat);
+            cranium.scale.set(0.92, 1.05, 1.05);
+            cranium.position.y = 0.04 * scale;
+            headGroup.add(cranium);
+
+            const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.18 * scale, 0.11 * scale, 0.19 * scale), boneMat);
+            jaw.position.set(0, -0.10 * scale, 0.03 * scale);
+            headGroup.add(jaw);
+
+            const socketMat = new THREE.MeshBasicMaterial({ color: 0x08040a });
+            const eyeGlowMat = new THREE.MeshBasicMaterial({ color: eyeColor });
+
+            [-0.065 * scale, 0.065 * scale].forEach((ex) => {
+                const socket = new THREE.Mesh(new THREE.SphereGeometry(0.045 * scale, 10, 10), socketMat);
+                socket.position.set(ex, 0.02 * scale, 0.15 * scale);
+                headGroup.add(socket);
+
+                const eye = new THREE.Mesh(new THREE.SphereGeometry(0.024 * scale, 8, 8), eyeGlowMat);
+                eye.position.set(ex, 0.02 * scale, 0.18 * scale);
+                headGroup.add(eye);
+            });
+
+            const toothMat = new THREE.MeshStandardMaterial({ color: 0xf5f0e1, roughness: 0.4 });
+            for (let t = -2; t <= 2; t++) {
+                const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.022 * scale, 0.035 * scale, 0.022 * scale), toothMat);
+                tooth.position.set(t * 0.032 * scale, -0.055 * scale, 0.125 * scale);
+                headGroup.add(tooth);
+            }
+
+            return headGroup;
+        }
+
+        function spawnEnemy() {
+            const roll = Math.random();
+            let type = 'trooper';
+            if (roll > 0.65) {
+                type = 'heavy';
+            } else if (roll > 0.35) {
+                type = 'drone';
+            }
+
+            const enemyGroup = new THREE.Group();
+            // Spawn in the outdoor courtyard (Z = -32..-48) if player is outdoors, or across bunker/gate
+            const isPlayerOut = state.playerPos.z < -26;
+            const spawnX = (Math.random() - 0.5) * (isPlayerOut ? 22 : 12);
+            const spawnZ = isPlayerOut
+                ? Math.max(-62, state.playerPos.z - 18 - Math.random() * 12)
+                : -24 - Math.random() * 12;
+
+            if (type === 'drone') {
+                const boneMat = new THREE.MeshStandardMaterial({ map: textures.boneTex, color: 0xe6d9bf, roughness: 0.65, metalness: 0.1 });
+                const darkBoneMat = new THREE.MeshStandardMaterial({ color: 0x3b2c35, roughness: 0.5, metalness: 0.4 });
+                const eyeColor = 0xffaa00;
+
+                const skull = createSkullHead(boneMat, eyeColor, 1.35);
+                enemyGroup.add(skull);
+
+                const leftWing = new THREE.Group();
+                const rightWing = new THREE.Group();
+                for (let w = 0; w < 3; w++) {
+                    const ribL = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.01, 0.55 - w * 0.1, 6), darkBoneMat);
+                    ribL.position.set(-0.35 - w * 0.08, 0.08 - w * 0.08, -0.05);
+                    ribL.rotation.z = Math.PI / 2.4 + w * 0.22;
+                    leftWing.add(ribL);
+
+                    const ribR = ribL.clone();
+                    ribR.position.x = -ribL.position.x;
+                    ribR.rotation.z = -ribL.rotation.z;
+                    rightWing.add(ribR);
+                }
+                enemyGroup.add(leftWing);
+                enemyGroup.add(rightWing);
+
+                const hpBar = createEnemyHPBar(0.75);
+                hpBar.group.position.set(0, 0.52, 0);
+                enemyGroup.add(hpBar.group);
+
+                const spawnY = 2.0 + Math.random() * 1.6;
+                enemyGroup.position.set(spawnX, spawnY, spawnZ);
+
+                const maxHP = 55 + state.wave * 15;
+                enemyGroup.userData = {
+                    type: 'drone',
+                    hp: maxHP,
+                    maxHP: maxHP,
+                    speed: 3.8 + state.wave * 0.35,
+                    points: 180,
+                    damage: 14,
+                    headYOffset: 0.0,
+                    headRadius: 0.36,
+                    hitRadius: 0.55,
+                    baseX: spawnX,
+                    baseY: spawnY,
+                    strafeAmp: 2.2 + Math.random() * 1.8,
+                    strafeFreq: 2.2 + Math.random() * 1.1,
+                    phase: Math.random() * Math.PI * 2,
+                    attackCooldown: 0.9 + Math.random() * 1.1,
+                    leftWing,
+                    rightWing,
+                    hpBar,
+                    flashMeshes: [skull.children[0], skull.children[1]],
+                    explosionColor: 0xffaa00
+                };
+            } else if (type === 'trooper') {
+                const boneMat = new THREE.MeshStandardMaterial({ map: textures.boneTex, color: 0xded3bc, roughness: 0.72, metalness: 0.08 });
+                const armorMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.75 });
+                const glowColor = 0x00f3ff;
+
+                const spine = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.045, 0.65, 8), boneMat);
+                spine.position.y = 1.12;
+                enemyGroup.add(spine);
+
+                for (let r = 0; r < 4; r++) {
+                    const rib = new THREE.Mesh(new THREE.TorusGeometry(0.15 - r * 0.012, 0.018, 6, 12, Math.PI * 1.3), boneMat);
+                    rib.rotation.x = Math.PI / 2;
+                    rib.rotation.z = -Math.PI * 0.15;
+                    rib.position.y = 1.32 - r * 0.085;
+                    enemyGroup.add(rib);
+                }
+
+                const pelvis = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.11, 0.16), boneMat);
+                pelvis.position.y = 0.78;
+                enemyGroup.add(pelvis);
+
+                const head = createSkullHead(boneMat, glowColor, 1.02);
+                head.position.set(0, 1.64, 0.02);
+                enemyGroup.add(head);
+
+                const shoulderL = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 8), armorMat);
+                shoulderL.position.set(-0.23, 1.38, 0);
+                const shoulderR = shoulderL.clone();
+                shoulderR.position.x = 0.23;
+                enemyGroup.add(shoulderL, shoulderR);
+
+                const leftArm = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.024, 0.56, 8), boneMat);
+                leftArm.position.set(-0.24, 1.12, 0.12);
+                leftArm.rotation.x = -0.65;
+                const rightArm = leftArm.clone();
+                rightArm.position.x = 0.24;
+                enemyGroup.add(leftArm, rightArm);
+
+                const leftLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.028, 0.76, 8), boneMat);
+                leftLeg.position.set(-0.1, 0.38, 0);
+                const rightLeg = leftLeg.clone();
+                rightLeg.position.x = 0.1;
+                enemyGroup.add(leftLeg, rightLeg);
+
+                const hpBar = createEnemyHPBar(0.75);
+                hpBar.group.position.set(0, 2.02, 0);
+                enemyGroup.add(hpBar.group);
+
+                enemyGroup.position.set(spawnX, 0, spawnZ);
+
+                const maxHP = 95 + state.wave * 22;
+                enemyGroup.userData = {
+                    type: 'trooper',
+                    hp: maxHP,
+                    maxHP: maxHP,
+                    speed: 3.6 + state.wave * 0.35,
+                    points: 150,
+                    damage: 16,
+                    headYOffset: 1.64,
+                    headRadius: 0.24,
+                    hitRadius: 0.55,
+                    phase: Math.random() * Math.PI * 2,
+                    attackCooldown: 1.0 + Math.random() * 1.1,
+                    leftArm,
+                    rightArm,
+                    leftLeg,
+                    rightLeg,
+                    hpBar,
+                    flashMeshes: [spine, pelvis, head.children[0]],
+                    explosionColor: 0x00f3ff
+                };
+            } else {
+                const darkBoneMat = new THREE.MeshStandardMaterial({ map: textures.boneTex, color: 0xb8a48c, roughness: 0.75, metalness: 0.2 });
+                const heavyPlateMat = new THREE.MeshStandardMaterial({ color: 0x3f0d1c, roughness: 0.38, metalness: 0.85 });
+                const glowColor = 0xff2a55;
+
+                const spine = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 0.9, 8), darkBoneMat);
+                spine.position.y = 1.45;
+                enemyGroup.add(spine);
+
+                for (let r = 0; r < 5; r++) {
+                    const rib = new THREE.Mesh(new THREE.TorusGeometry(0.26 - r * 0.015, 0.03, 6, 12, Math.PI * 1.4), darkBoneMat);
+                    rib.rotation.x = Math.PI / 2;
+                    rib.rotation.z = -Math.PI * 0.2;
+                    rib.position.y = 1.75 - r * 0.11;
+                    enemyGroup.add(rib);
+                }
+
+                const head = createSkullHead(darkBoneMat, glowColor, 1.38);
+                head.position.set(0, 2.18, 0.04);
+                enemyGroup.add(head);
+
+                const hornGeo = new THREE.ConeGeometry(0.045, 0.28, 6);
+                const hornL = new THREE.Mesh(hornGeo, heavyPlateMat);
+                hornL.position.set(-0.22, 2.34, 0.04);
+                hornL.rotation.z = 0.55;
+                const hornR = hornL.clone();
+                hornR.position.x = 0.22;
+                hornR.rotation.z = -0.55;
+                enemyGroup.add(hornL, hornR);
+
+                const pauldronL = new THREE.Mesh(new THREE.DodecahedronGeometry(0.18, 0), heavyPlateMat);
+                pauldronL.position.set(-0.38, 1.82, 0);
+                const pauldronR = pauldronL.clone();
+                pauldronR.position.x = 0.38;
+                enemyGroup.add(pauldronL, pauldronR);
+
+                const leftArm = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.045, 0.78, 8), darkBoneMat);
+                leftArm.position.set(-0.4, 1.4, 0.15);
+                leftArm.rotation.x = -0.55;
+                const rightArm = leftArm.clone();
+                rightArm.position.x = 0.4;
+                enemyGroup.add(leftArm, rightArm);
+
+                const leftLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.05, 1.0, 8), darkBoneMat);
+                leftLeg.position.set(-0.16, 0.5, 0);
+                const rightLeg = leftLeg.clone();
+                rightLeg.position.x = 0.16;
+                enemyGroup.add(leftLeg, rightLeg);
+
+                const hpBar = createEnemyHPBar(1.1);
+                hpBar.group.position.set(0, 2.68, 0);
+                enemyGroup.add(hpBar.group);
+
+                enemyGroup.position.set(spawnX, 0, spawnZ);
+
+                const maxHP = 230 + state.wave * 55;
+                enemyGroup.userData = {
+                    type: 'heavy',
+                    hp: maxHP,
+                    maxHP: maxHP,
+                    speed: 2.5 + state.wave * 0.22,
+                    points: 400,
+                    damage: 28,
+                    headYOffset: 2.18,
+                    headRadius: 0.32,
+                    hitRadius: 0.78,
+                    phase: Math.random() * Math.PI * 2,
+                    attackCooldown: 1.4 + Math.random() * 1.1,
+                    leftArm,
+                    rightArm,
+                    leftLeg,
+                    rightLeg,
+                    hpBar,
+                    flashMeshes: [spine, pauldronL, pauldronR, head.children[0]],
+                    explosionColor: 0xff2a55
+                };
+            }
+
+            enemyGroup.traverse((child) => {
+                if (child.isMesh) {
+                    child.castShadow = true;
+                    child.receiveShadow = true;
+                }
+            });
+
+            scene.add(enemyGroup);
+            activeEnemies.push(enemyGroup);
+            state.waveSpawnedCount++;
+        }
+
+        function spawnEnemyProjectile(startPos, damage, angleOffset = 0, speedBoost = 0) {
+            const orb = new THREE.Mesh(
+                new THREE.SphereGeometry(0.15, 10, 10),
+                new THREE.MeshBasicMaterial({ color: 0xff2a55 })
+            );
+            orb.position.copy(startPos);
+
+            const targetPos = new THREE.Vector3(
+                state.playerPos.x + (Math.random() - 0.5) * 0.7,
+                state.playerPos.y + 1.35 + (Math.random() - 0.5) * 0.25,
+                state.playerPos.z
+            );
+            const velocity = new THREE.Vector3().subVectors(targetPos, startPos).normalize();
+            if (angleOffset !== 0) {
+                velocity.applyAxisAngle(new THREE.Vector3(0, 1, 0), angleOffset);
+            }
+            velocity.multiplyScalar(14.5 + state.wave * 0.65 + speedBoost);
+
+            scene.add(orb);
+            enemyProjectiles.push({ mesh: orb, velocity, damage });
+            sfx.playEnemyShoot();
+        }
+
+        function damagePlayer(amount) {
+            if (!state.isPlaying) return;
+            state.hp = Math.max(0, state.hp - amount);
+            state.combo = 1.0;
+            state.cameraShake = 0.28;
+            sfx.playPlayerDamage();
+
+            const vig = document.getElementById('vignette');
+            vig.style.opacity = '1';
+            setTimeout(() => { vig.style.opacity = '0'; }, 240);
+
+            updateHUD();
+
+            if (state.hp <= 0) {
+                endGame();
+            }
+        }
+
+        function spawnTracerBolt(startPos, endPos, colorHex = 0x00f3ff) {
+            const distance = startPos.distanceTo(endPos);
+            const boltGeo = new THREE.CylinderGeometry(0.015, 0.015, distance, 6);
+            boltGeo.rotateX(Math.PI / 2);
+            const boltMat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.95 });
+            const bolt = new THREE.Mesh(boltGeo, boltMat);
+
+            bolt.position.copy(startPos).lerp(endPos, 0.5);
+            bolt.lookAt(endPos);
+
+            scene.add(bolt);
+            activeBolts.push({ mesh: bolt, life: 0.12 });
+        }
+
+        function createExplosion(position, colorHex, count = 18) {
+            const geo = new THREE.BoxGeometry(0.09, 0.09, 0.09);
+            for (let i = 0; i < count; i++) {
+                const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 1 });
+                const particle = new THREE.Mesh(geo, mat);
+                particle.position.copy(position);
+
+                const vel = new THREE.Vector3(
+                    (Math.random() - 0.5) * 8,
+                    Math.random() * 5 + 1.5,
+                    (Math.random() - 0.5) * 8
+                );
+                scene.add(particle);
+                activeParticles.push({ mesh: particle, vel, life: 0.65 + Math.random() * 0.35 });
+            }
+        }
+
+        // --- Shooting & Reloading Logic ---
+        function fireWeapon() {
+            if (!state.isPlaying || state.isReloading) return;
+
+            if (state.ammo <= 0) {
+                sfx.playEmptyClick();
+                startReload();
+                return;
+            }
+
+            state.ammo--;
+            state.shotsFired++;
+            state.recoilOffset = 0.06;
+            state.cameraShake = Math.max(state.cameraShake, 0.045);
+            sfx.playLaserShot();
+
+            const activeGun = state.isVR && vrGun ? vrGun : desktopGun;
+            activeGun.flash.material.opacity = 1.0;
+            activeGun.flash.rotation.z = Math.random() * Math.PI;
+
+            const muzzlePos = new THREE.Vector3();
+            activeGun.muzzle.getWorldPosition(muzzlePos);
+
+            const rayOrigin = new THREE.Vector3();
+            const rayDir = new THREE.Vector3();
+
+            if (state.isVR && vrRightController) {
+                vrRightController.getWorldPosition(rayOrigin);
+                const tempMatrix = new THREE.Matrix4().extractRotation(vrRightController.matrixWorld);
+                rayDir.set(0, 0, -1).applyMatrix4(tempMatrix).normalize();
+            } else {
+                camera.getWorldPosition(rayOrigin);
+                camera.getWorldDirection(rayDir).normalize();
+            }
+
+            const ray = new THREE.Ray(rayOrigin, rayDir);
+
+            // Check VR Wrist Button & Overhead VR Abort Panel first if in VR
+            if (state.isVR) {
+                if (vrLeftController && vrAbortButtonMesh) {
+                    const abortPos = new THREE.Vector3();
+                    vrAbortButtonMesh.getWorldPosition(abortPos);
+                    if (ray.distanceSqToPoint(abortPos) <= 0.045) {
+                        spawnTracerBolt(muzzlePos, abortPos, 0xf43f5e);
+                        abortMission();
+                        return;
+                    }
+                }
+                if (vrSkyAbortMesh && vrSkyAbortMesh.visible) {
+                    const skyPos = new THREE.Vector3();
+                    vrSkyAbortMesh.getWorldPosition(skyPos);
+                    if (ray.distanceSqToPoint(skyPos) <= 0.65) {
+                        spawnTracerBolt(muzzlePos, skyPos, 0xf43f5e);
+                        abortMission();
+                        return;
+                    }
+                }
+            }
+
+            // Check floating Healing Hearts
+            for (let i = activeHearts.length - 1; i >= 0; i--) {
+                const heart = activeHearts[i];
+                const hPos = heart.group.position;
+                const toHeart = new THREE.Vector3().subVectors(hPos, rayOrigin);
+                if (toHeart.dot(rayDir) > 0 && ray.distanceSqToPoint(hPos) <= 0.36) {
+                    spawnTracerBolt(muzzlePos, hPos, 0xff4d94);
+                    state.shotsHit++;
+                    triggerHitmarker(true);
+                    collectHeart(i);
+                    return;
+                }
+            }
+
+            // Check enemy projectiles
+            for (let i = enemyProjectiles.length - 1; i >= 0; i--) {
+                const proj = enemyProjectiles[i];
+                const pPos = proj.mesh.position;
+                const toProj = new THREE.Vector3().subVectors(pPos, rayOrigin);
+                if (toProj.dot(rayDir) > 0 && ray.distanceSqToPoint(pPos) <= 0.14) {
+                    spawnTracerBolt(muzzlePos, pPos, 0xffaa00);
+                    createExplosion(pPos, 0xffaa00, 8);
+                    scene.remove(proj.mesh);
+                    proj.mesh.geometry.dispose();
+                    proj.mesh.material.dispose();
+                    enemyProjectiles.splice(i, 1);
+                    state.score += 30;
+                    state.shotsHit++;
+                    triggerHitmarker(false);
+                    updateHUD();
+                    return;
+                }
+            }
+
+            // Check enemy hits (Headshot vs Body)
+            let closestEnemyIndex = -1;
+            let closestDist = Infinity;
+            let isHeadshot = false;
+            let hitPoint = new THREE.Vector3();
+
+            for (let i = 0; i < activeEnemies.length; i++) {
+                const enemy = activeEnemies[i];
+                const data = enemy.userData;
+
+                const headCenter = enemy.position.clone().add(new THREE.Vector3(0, data.headYOffset, 0));
+                const toHead = new THREE.Vector3().subVectors(headCenter, rayOrigin);
+                if (toHead.dot(rayDir) > 0) {
+                    const headDistSq = ray.distanceSqToPoint(headCenter);
+                    if (headDistSq <= data.headRadius * data.headRadius) {
+                        const dist = rayOrigin.distanceTo(headCenter);
+                        if (dist < closestDist) {
+                            closestDist = dist;
+                            closestEnemyIndex = i;
+                            isHeadshot = true;
+                            hitPoint.copy(headCenter);
+                            continue;
+                        }
+                    }
+                }
+
+                const bodyCenter = enemy.position.clone().add(new THREE.Vector3(0, data.type === 'drone' ? 0 : 1.0, 0));
+                const toBody = new THREE.Vector3().subVectors(bodyCenter, rayOrigin);
+                if (toBody.dot(rayDir) > 0) {
+                    const bodyDistSq = ray.distanceSqToPoint(bodyCenter);
+                    if (bodyDistSq <= data.hitRadius * data.hitRadius) {
+                        const dist = rayOrigin.distanceTo(bodyCenter);
+                        if (dist < closestDist) {
+                            closestDist = dist;
+                            closestEnemyIndex = i;
+                            isHeadshot = false;
+                            hitPoint.copy(bodyCenter);
+                        }
+                    }
+                }
+            }
+
+            if (closestEnemyIndex !== -1) {
+                const hitEnemy = activeEnemies[closestEnemyIndex];
+                const data = hitEnemy.userData;
+                state.shotsHit++;
+
+                const dmg = Math.round(GAME_CONFIG.baseDamage * (isHeadshot ? GAME_CONFIG.headshotMultiplier : 1.0));
+                data.hp -= dmg;
+
+                spawnTracerBolt(muzzlePos, hitPoint, isHeadshot ? 0xffaa00 : 0x00f3ff);
+                triggerHitmarker(isHeadshot);
+                sfx.playHitArmor(isHeadshot);
+
+                if (data.hpBar) {
+                    const ratio = Math.max(0, data.hp / data.maxHP);
+                    data.hpBar.fill.scale.x = Math.max(0.001, ratio);
+                    data.hpBar.fill.position.x = -(data.hpBar.maxWidth * (1 - ratio)) / 2;
+                    data.hpBar.fill.material.color.setHex(ratio > 0.5 ? 0x00ff88 : ratio > 0.25 ? 0xffaa00 : 0xff2a55);
+                }
+
+                data.flashMeshes.forEach((m) => {
+                    if (m && m.material && m.material.emissive) {
+                        m.material.emissive.setHex(0xffffff);
+                        m.material.emissiveIntensity = 0.8;
+                        setTimeout(() => {
+                            if (m && m.material) {
+                                m.material.emissive.setHex(0x000000);
+                                m.material.emissiveIntensity = 0;
+                            }
+                        }, 75);
+                    }
+                });
+
+                if (data.hp <= 0) {
+                    sfx.playEnemyExplosion(data.type === 'heavy');
+                    createExplosion(hitPoint, data.explosionColor, data.type === 'heavy' ? 28 : 18);
+
+                    const dropChance = data.type === 'heavy' ? 0.85 : 0.35;
+                    if (Math.random() < dropChance) {
+                        spawnHeart(hitPoint);
+                    }
+
+                    const bonus = isHeadshot ? 1.5 : 1.0;
+                    state.score += Math.round(data.points * state.combo * bonus);
+                    state.combo = Math.min(5.0, +(state.combo + 0.2).toFixed(1));
+                    state.totalKills++;
+                    state.waveKills++;
+
+                    if (isHeadshot) {
+                        showCenterToast('CRITICAL HEADSHOT!', 'text-amber-400 hud-glow-amber');
+                    }
+
+                    scene.remove(hitEnemy);
+                    hitEnemy.traverse((c) => {
+                        if (c.isMesh) {
+                            c.geometry.dispose();
+                            c.material.dispose();
+                        }
+                    });
+                    activeEnemies.splice(closestEnemyIndex, 1);
+
+                    if (state.waveKills >= state.waveGoal) {
+                        state.wave++;
+                        state.waveKills = 0;
+                        state.waveSpawnedCount = 0;
+                        state.waveGoal = 10 + (state.wave - 1) * 4;
+                        state.hp = Math.min(GAME_CONFIG.maxHP, state.hp + 20);
+                        showCenterToast(`WAVE ${state.wave} // SHIELD +20%`, 'text-cyan-300 hud-glow');
+                    }
+                } else {
+                    createExplosion(hitPoint, 0xffffff, 5);
+                }
+            } else {
+                const missPoint = rayOrigin.clone().addScaledVector(rayDir, 45);
+                spawnTracerBolt(muzzlePos, missPoint, 0x00f3ff);
+                state.combo = 1.0;
+            }
+
+            updateHUD();
+
+            if (state.ammo === 0) {
+                startReload();
+            }
+        }
+
+        function startReload() {
+            if (state.isReloading || state.ammo === GAME_CONFIG.maxAmmo) return;
+            state.isReloading = true;
+            state.reloadTimer = GAME_CONFIG.reloadDuration;
+            sfx.playReload();
+
+            const statusEl = document.getElementById('reload-status');
+            statusEl.textContent = 'RECHARGING CELL...';
+            statusEl.className = 'text-[10px] sm:text-xs font-bold tracking-widest text-amber-400 animate-pulse';
+
+            const activeGun = state.isVR && vrGun ? vrGun : desktopGun;
+            activeGun.plasmaCoil.material.color.setHex(0xffaa00);
+        }
+
+        // --- HUD & Visual Feedback ---
+        function initAmmoPips() {
+            const container = document.getElementById('ammo-pips');
+            container.innerHTML = '';
+            for (let i = 0; i < GAME_CONFIG.maxAmmo; i++) {
+                const pip = document.createElement('div');
+                pip.className = 'w-1.5 sm:w-2 h-3 sm:h-4 rounded-sm bg-cyan-400 shadow-[0_0_6px_#00f3ff] transition-all duration-150';
+                container.appendChild(pip);
+            }
+        }
+        initAmmoPips();
+
+        function updateHUD() {
+            const isOutdoors = state.playerPos.z < -28.0 || state.playerPos.z > 10.0;
+            const zoneLabel = isOutdoors ? 'OUTDOOR FIELD' : 'INDOOR BUNKER';
+
+            document.getElementById('hud-score').textContent = String(state.score).padStart(5, '0');
+            document.getElementById('hud-combo').textContent = `x${state.combo.toFixed(1)}`;
+            document.getElementById('hud-ammo').textContent = state.ammo;
+            document.getElementById('hud-wave').textContent = `WAVE ${state.wave} // ${zoneLabel}`;
+            document.getElementById('hud-wave-progress').textContent = `${state.waveKills} / ${state.waveGoal}`;
+            document.getElementById('hud-kills').textContent = state.totalKills;
+
+            const hpPct = Math.max(0, Math.round(state.hp));
+            document.getElementById('hud-hp-text').textContent = `${hpPct}%`;
+            const hpBar = document.getElementById('hud-hp-bar');
+            hpBar.style.width = `${hpPct}%`;
+            if (hpPct > 50) {
+                hpBar.className = 'h-full bg-gradient-to-r from-cyan-400 to-emerald-400 transition-all duration-200';
+                document.getElementById('hud-hp-text').className = 'font-black text-emerald-400';
+            } else if (hpPct > 25) {
+                hpBar.className = 'h-full bg-gradient-to-r from-amber-500 to-yellow-300 transition-all duration-200';
+                document.getElementById('hud-hp-text').className = 'font-black text-amber-400';
+            } else {
+                hpBar.className = 'h-full bg-gradient-to-r from-rose-600 to-red-400 transition-all duration-200';
+                document.getElementById('hud-hp-text').className = 'font-black text-rose-400 animate-pulse';
+            }
+
+            const pips = document.getElementById('ammo-pips').children;
+            for (let i = 0; i < pips.length; i++) {
+                if (i < state.ammo) {
+                    pips[i].className = 'w-1.5 sm:w-2 h-3 sm:h-4 rounded-sm bg-cyan-400 shadow-[0_0_6px_#00f3ff] transition-all duration-150';
+                } else {
+                    pips[i].className = 'w-1.5 sm:w-2 h-3 sm:h-4 rounded-sm bg-slate-800 border border-slate-700 transition-all duration-150';
+                }
+            }
+
+            if (state.isVR) {
+                updateVRHUD();
+            }
+        }
+
+        let toastTimeout = null;
+        function showCenterToast(text, colorClass) {
+            const el = document.getElementById('center-toast');
+            const txt = document.getElementById('center-toast-text');
+            txt.textContent = text;
+            txt.className = `text-xl sm:text-3xl font-black tracking-widest ${colorClass}`;
+            el.style.opacity = '1';
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                el.style.opacity = '0';
+            }, 950);
+        }
+
+        function triggerHitmarker(isHeadshot = false) {
+            const hm = document.getElementById('hitmarker');
+            const b1 = document.getElementById('hm-bar1');
+            const b2 = document.getElementById('hm-bar2');
+            const colorClass = isHeadshot ? 'bg-amber-400' : 'bg-rose-500';
+            b1.className = `absolute top-1/2 left-0 w-full h-0.5 ${colorClass} -translate-y-1/2`;
+            b2.className = `absolute left-1/2 top-0 h-full w-0.5 ${colorClass} -translate-x-1/2`;
+
+            hm.classList.remove('hitmarker-active');
+            void hm.offsetWidth;
+            hm.classList.add('hitmarker-active');
+        }
+
+        // --- Game Lifecycle Controls ---
+        function clearAllEntities() {
+            while (activeEnemies.length > 0) {
+                const e = activeEnemies.pop();
+                scene.remove(e);
+                e.traverse((c) => {
+                    if (c.isMesh) {
+                        c.geometry.dispose();
+                        c.material.dispose();
+                    }
+                });
+            }
+            while (activeHearts.length > 0) {
+                const h = activeHearts.pop();
+                scene.remove(h.group);
+                h.group.traverse((c) => {
+                    if (c.isMesh) {
+                        c.geometry.dispose();
+                        c.material.dispose();
+                    }
+                });
+            }
+            while (enemyProjectiles.length > 0) {
+                const p = enemyProjectiles.pop();
+                scene.remove(p.mesh);
+                p.mesh.geometry.dispose();
+                p.mesh.material.dispose();
+            }
+            while (activeBolts.length > 0) {
+                const b = activeBolts.pop();
+                scene.remove(b.mesh);
+                b.mesh.geometry.dispose();
+                b.mesh.material.dispose();
+            }
+            while (activeParticles.length > 0) {
+                const pt = activeParticles.pop();
+                scene.remove(pt.mesh);
+                pt.mesh.material.dispose();
+            }
+        }
+
+        function resetMovementKeys() {
+            state.keys.w = false;
+            state.keys.a = false;
+            state.keys.s = false;
+            state.keys.d = false;
+        }
+
+        function startGame() {
+            sfx.init();
+            resetMovementKeys();
+            state.isPlaying = true;
+            state.isPaused = false;
+            state.score = 0;
+            state.combo = 1.0;
+            state.hp = GAME_CONFIG.maxHP;
+            state.wave = 1;
+            state.waveKills = 0;
+            state.waveGoal = 10;
+            state.waveSpawnedCount = 0;
+            state.totalKills = 0;
+            state.shotsFired = 0;
+            state.shotsHit = 0;
+            state.ammo = GAME_CONFIG.maxAmmo;
+            state.isReloading = false;
+            state.heartSpawnTimer = 12.0;
+            state.vrAbortHoldTimer = 0;
+            state.wasOutdoors = false;
+            state.playerPos.set(0, 0, 4.2);
+            state.playerVelY = 0;
+            state.isGrounded = true;
+            playerRig.position.set(0, state.isVR ? 0 : 1.6, 4.2);
+            desktopGun.plasmaCoil.material.color.setHex(0x00f3ff);
+
+            if (vrSkyAbortMesh) vrSkyAbortMesh.visible = state.isVR;
+            if (vrResultPanelGroup) vrResultPanelGroup.visible = false;
+
+            clearAllEntities();
+            for (let i = 0; i < 4; i++) {
+                spawnEnemy();
+            }
+            spawnHeart(new THREE.Vector3(0, 1.4, -5.5));
+
+            document.getElementById('menu-overlay').classList.add('hidden');
+            document.getElementById('hud-top').classList.remove('hidden');
+            document.getElementById('hud-bottom').classList.remove('hidden');
+            if (!state.isVR) {
+                document.getElementById('crosshair').classList.remove('hidden');
+                requestDesktopPointerLock();
+            }
+
+            updateHUD();
+        }
+
+        function pauseGame() {
+            if (!state.isPlaying) return;
+            resetMovementKeys();
+            state.isPlaying = false;
+            state.isPaused = true;
+            if (document.pointerLockElement) {
+                document.exitPointerLock();
+            }
+            document.getElementById('menu-title').textContent = 'SYSTEM PAUSED';
+            document.getElementById('menu-subtitle').textContent = '防衛戦を一時停止しました。再開または強制終了を選択できます。';
+            document.getElementById('result-box').classList.add('hidden');
+            document.getElementById('start-btn').textContent = 'RESUME DEFENSE';
+            document.getElementById('menu-abort-btn').classList.remove('hidden');
+            document.getElementById('menu-overlay').classList.remove('hidden');
+        }
+
+        function resumeGame() {
+            resetMovementKeys();
+            state.isPlaying = true;
+            state.isPaused = false;
+            document.getElementById('menu-abort-btn').classList.add('hidden');
+            document.getElementById('menu-overlay').classList.add('hidden');
+            if (!state.isVR) {
+                requestDesktopPointerLock();
+            }
+        }
+
+        function abortMission() {
+            if (!state.isPlaying && !state.isPaused) return;
+            resetMovementKeys();
+            state.isPlaying = false;
+            state.isPaused = false;
+            state.isReloading = false;
+            state.vrAbortHoldTimer = 0;
+            clearAllEntities();
+
+            if (document.pointerLockElement) {
+                document.exitPointerLock();
+            }
+
+            const accuracy = state.shotsFired > 0 ? Math.round((state.shotsHit / state.shotsFired) * 100) : 0;
+
+            if (state.isVR) {
+                if (vrSkyAbortMesh) vrSkyAbortMesh.visible = false;
+                if (vrResultPanelGroup) {
+                    updateVRResultPanel('MISSION ABORTED // 強制終了');
+                    vrResultPanelGroup.position.set(state.playerPos.x, 1.75, state.playerPos.z - 3.2);
+                    vrResultPanelGroup.visible = true;
+                }
+            }
+
+            document.getElementById('hud-top').classList.add('hidden');
+            document.getElementById('hud-bottom').classList.add('hidden');
+            document.getElementById('crosshair').classList.add('hidden');
+
+            document.getElementById('menu-title').textContent = 'MISSION ABORTED';
+            document.getElementById('menu-subtitle').textContent = 'ミッションを強制終了しました。戦績を確認して再出撃できます。';
+            document.getElementById('result-header').textContent = 'ABORTED BY OPERATOR // 強制終了';
+            document.getElementById('result-box').classList.remove('hidden');
+            document.getElementById('final-score').textContent = state.score.toLocaleString();
+            document.getElementById('final-kills').textContent = state.totalKills;
+            document.getElementById('final-accuracy').textContent = `${accuracy}%`;
+
+            document.getElementById('start-btn').textContent = 'PLAY AGAIN';
+            document.getElementById('menu-abort-btn').classList.add('hidden');
+            document.getElementById('menu-overlay').classList.remove('hidden');
+        }
+
+        function endGame() {
+            resetMovementKeys();
+            state.isPlaying = false;
+            state.isPaused = false;
+            clearAllEntities();
+            if (document.pointerLockElement) {
+                document.exitPointerLock();
+            }
+
+            const accuracy = state.shotsFired > 0 ? Math.round((state.shotsHit / state.shotsFired) * 100) : 0;
+
+            if (state.isVR) {
+                if (vrSkyAbortMesh) vrSkyAbortMesh.visible = false;
+                if (vrResultPanelGroup) {
+                    updateVRResultPanel('SHIELD DEPLETED // GAME OVER');
+                    vrResultPanelGroup.position.set(state.playerPos.x, 1.75, state.playerPos.z - 3.2);
+                    vrResultPanelGroup.visible = true;
+                }
+            }
+
+            document.getElementById('hud-top').classList.add('hidden');
+            document.getElementById('hud-bottom').classList.add('hidden');
+            document.getElementById('crosshair').classList.add('hidden');
+
+            document.getElementById('menu-title').textContent = 'DEFENSE BREACHED';
+            document.getElementById('menu-subtitle').textContent = 'シールドが破壊されました。戦績を確認して再挑戦してください。';
+            document.getElementById('result-header').textContent = 'SHIELD DEPLETED // MISSION FAILED';
+            document.getElementById('result-box').classList.remove('hidden');
+            document.getElementById('final-score').textContent = state.score.toLocaleString();
+            document.getElementById('final-kills').textContent = state.totalKills;
+            document.getElementById('final-accuracy').textContent = `${accuracy}%`;
+
+            document.getElementById('start-btn').textContent = 'RETRY DEFENSE';
+            document.getElementById('menu-abort-btn').classList.add('hidden');
+            document.getElementById('menu-overlay').classList.remove('hidden');
+        }
+
+        // --- Desktop & Touch Input Controls ---
+        function requestDesktopPointerLock() {
+            if (window.innerWidth >= 768 && renderer.domElement.requestPointerLock) {
+                renderer.domElement.requestPointerLock();
+            }
+        }
+
+        document.addEventListener('pointerlockchange', () => {
+            state.isPointerLocked = document.pointerLockElement === renderer.domElement;
+        });
+
+        window.addEventListener('blur', resetMovementKeys);
+
+        document.addEventListener('mousemove', (e) => {
+            if (!state.isPlaying || state.isVR) return;
+            if (state.isPointerLocked) {
+                const sensitivity = 0.0022;
+                state.yaw -= e.movementX * sensitivity;
+                state.pitch -= e.movementY * sensitivity;
+                state.pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, state.pitch));
+            }
+        });
+
+        renderer.domElement.addEventListener('mousedown', (e) => {
+            if (!state.isPlaying || state.isVR) return;
+            if (e.button === 0) {
+                if (!state.isPointerLocked && window.innerWidth >= 768) {
+                    requestDesktopPointerLock();
+                }
+                fireWeapon();
+            } else if (e.button === 2) {
+                startReload();
+            }
+        });
+
+        window.addEventListener('contextmenu', (e) => e.preventDefault());
+
+        renderer.domElement.addEventListener('touchstart', (e) => {
+            if (!state.isPlaying || state.isVR) return;
+            if (e.touches.length === 1) {
+                state.touchStartX = e.touches[0].clientX;
+                state.touchStartY = e.touches[0].clientY;
+                state.touchMoved = false;
+            }
+        }, { passive: false });
+
+        renderer.domElement.addEventListener('touchmove', (e) => {
+            if (!state.isPlaying || state.isVR) return;
+            e.preventDefault();
+            if (e.touches.length === 1) {
+                const dx = e.touches[0].clientX - state.touchStartX;
+                const dy = e.touches[0].clientY - state.touchStartY;
+                if (Math.hypot(dx, dy) > 6) {
+                    state.touchMoved = true;
+                }
+                state.yaw -= dx * 0.0045;
+                state.pitch -= dy * 0.0045;
+                state.pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, state.pitch));
+                state.touchStartX = e.touches[0].clientX;
+                state.touchStartY = e.touches[0].clientY;
+            }
+        }, { passive: false });
+
+        renderer.domElement.addEventListener('touchend', (e) => {
+            if (!state.isPlaying || state.isVR) return;
+            if (!state.touchMoved) {
+                fireWeapon();
+            }
+        });
+
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'KeyQ' || e.code === 'Backspace' || e.code === 'Delete') {
+                e.preventDefault();
+                abortMission();
+                return;
+            }
+            if (e.code === 'KeyW' || e.code === 'ArrowUp') state.keys.w = true;
+            if (e.code === 'KeyS' || e.code === 'ArrowDown') state.keys.s = true;
+            if (e.code === 'KeyA' || e.code === 'ArrowLeft') state.keys.a = true;
+            if (e.code === 'KeyD' || e.code === 'ArrowRight') state.keys.d = true;
+
+            if (!state.isPlaying) return;
+            if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyE') && state.isGrounded) {
+                state.playerVelY = 6.8;
+                state.isGrounded = false;
+            } else if (e.code === 'KeyR') {
+                startReload();
+            } else if (e.code === 'Space') {
+                e.preventDefault();
+                fireWeapon();
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            if (e.code === 'KeyW' || e.code === 'ArrowUp') state.keys.w = false;
+            if (e.code === 'KeyS' || e.code === 'ArrowDown') state.keys.s = false;
+            if (e.code === 'KeyA' || e.code === 'ArrowLeft') state.keys.a = false;
+            if (e.code === 'KeyD' || e.code === 'ArrowRight') state.keys.d = false;
+        });
+
+        // Mobile Touch Movement & Jump Button Bindings
+        function bindHoldButton(id, keyName) {
+            const el = document.getElementById(id);
+            if (!el) return;
+            const setKey = (val) => (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                state.keys[keyName] = val;
+            };
+            el.addEventListener('touchstart', setKey(true), { passive: false });
+            el.addEventListener('touchend', setKey(false), { passive: false });
+            el.addEventListener('mousedown', setKey(true));
+            el.addEventListener('mouseup', setKey(false));
+            el.addEventListener('mouseleave', setKey(false));
+        }
+        bindHoldButton('btn-move-w', 'w');
+        bindHoldButton('btn-move-a', 'a');
+        bindHoldButton('btn-move-s', 's');
+        bindHoldButton('btn-move-d', 'd');
+
+        const mobileJumpBtn = document.getElementById('btn-mobile-jump');
+        if (mobileJumpBtn) {
+            const triggerJump = (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (state.isPlaying && state.isGrounded) {
+                    state.playerVelY = 6.8;
+                    state.isGrounded = false;
+                }
+            };
+            mobileJumpBtn.addEventListener('touchstart', triggerJump, { passive: false });
+            mobileJumpBtn.addEventListener('mousedown', triggerJump);
+        }
+
+        // UI Button Listeners
+        document.getElementById('start-btn').addEventListener('click', () => {
+            if (state.isPaused) {
+                resumeGame();
+            } else {
+                startGame();
+            }
+        });
+        document.getElementById('pause-btn').addEventListener('click', (e) => {
+            e.stopPropagation();
+            pauseGame();
+        });
+
+        const abortBtn = document.getElementById('abort-btn');
+        abortBtn.addEventListener('mousedown', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            abortMission();
+        });
+        abortBtn.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            abortMission();
+        }, { passive: false });
+
+        document.getElementById('menu-abort-btn').addEventListener('click', (e) => {
+            e.stopPropagation();
+            abortMission();
+        });
+        document.getElementById('mobile-reload-btn').addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            startReload();
+        }, { passive: false });
+        document.getElementById('ammo-panel').addEventListener('click', () => startReload());
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // --- Main Animation & Simulation Loop ---
+        const clock = new THREE.Clock();
+
+        function animate() {
+            const dt = Math.min(clock.getDelta(), 0.1);
+            const elapsed = clock.getElapsedTime();
+
+            // 1. Environment Atmospheric Updates
+            dustSystem.rotation.y = elapsed * 0.012;
+            const dPos = dustSystem.geometry.attributes.position.array;
+            for (let i = 1; i < dPos.length; i += 3) {
+                dPos[i] -= dt * 0.16;
+                if (dPos[i] < 0.2) dPos[i] = 8.4;
+            }
+            dustSystem.geometry.attributes.position.needsUpdate = true;
+
+            fireSparks.forEach((s) => {
+                s.mesh.position.y += s.speed * dt;
+                s.mesh.position.x += Math.sin(elapsed * 5 + s.phase) * 0.008;
+                if (s.mesh.position.y > 4.2) {
+                    s.mesh.position.y = 1.3;
+                    s.mesh.position.x = -7.5 + (Math.random() - 0.5) * 0.4;
+                }
+            });
+
+            barrelFireLight.intensity = 2.1 + Math.sin(elapsed * 18) * 0.45 + Math.cos(elapsed * 29) * 0.25;
+            emergencyRedLight.intensity = 1.4 + Math.sin(elapsed * 6.5) * 1.1;
+
+            ceilingLights.forEach((cl) => {
+                if (cl.flicker) {
+                    const flickerVal = Math.sin(elapsed * 43) * Math.cos(elapsed * 17) > 0.72 ? 0.15 : 1.0;
+                    cl.light.intensity = cl.baseIntensity * flickerVal;
+                    cl.tubeMat.color.setHex(flickerVal < 0.5 ? 0x475569 : 0xdbeafe);
+                }
+            });
+
+            // 2. Player Movement, Jump & VR Controls
+            if (state.isPlaying) {
+                const moveSpeed = 6.2;
+                let moveForward = (state.keys.w ? 1 : 0) - (state.keys.s ? 1 : 0);
+                let moveRight = (state.keys.d ? 1 : 0) - (state.keys.a ? 1 : 0);
+
+                if (state.isVR) {
+                    const session = renderer.xr.getSession();
+                    let gripPressed = false;
+                    let abortButtonPressed = false;
+                    if (session && session.inputSources) {
+                        for (const src of session.inputSources) {
+                            if (src.gamepad) {
+                                if (src.handedness === 'left' && src.gamepad.axes.length >= 4) {
+                                    const axX = src.gamepad.axes[2];
+                                    const axY = src.gamepad.axes[3];
+                                    if (Math.abs(axX) > 0.15) moveRight += axX;
+                                    if (Math.abs(axY) > 0.15) moveForward -= axY;
+                                }
+                                if (src.gamepad.buttons[1] && src.gamepad.buttons[1].pressed) {
+                                    gripPressed = true;
+                                }
+                                if ((src.gamepad.buttons[4] && src.gamepad.buttons[4].pressed) ||
+                                    (src.gamepad.buttons[5] && src.gamepad.buttons[5].pressed)) {
+                                    abortButtonPressed = true;
+                                }
+                            }
+                        }
+                    }
+
+                    if (abortButtonPressed) {
+                        abortMission();
+                        return;
+                    }
+
+                    if (gripPressed) {
+                        state.vrAbortHoldTimer += dt;
+                        if (state.vrAbortHoldTimer >= 0.8) {
+                            abortMission();
+                            return;
+                        }
+                    } else {
+                        state.vrAbortHoldTimer = 0;
+                    }
+
+                    if (vrRightController && vrAbortButtonMesh) {
+                        const muzzlePos = new THREE.Vector3();
+                        vrGun.muzzle.getWorldPosition(muzzlePos);
+                        const abortPos = new THREE.Vector3();
+                        vrAbortButtonMesh.getWorldPosition(abortPos);
+                        if (muzzlePos.distanceTo(abortPos) < 0.11) {
+                            abortMission();
+                            return;
+                        }
+                    }
+
+                    if (vrSkyAbortMesh && vrSkyAbortMesh.visible) {
+                        vrSkyAbortMesh.position.set(state.playerPos.x, 4.3, state.playerPos.z - 4.5);
+                        vrSkyAbortMesh.lookAt(camera.getWorldPosition(new THREE.Vector3()));
+                    }
+                }
+
+                const lookYaw = state.isVR
+                    ? new THREE.Euler().setFromQuaternion(camera.getWorldQuaternion(new THREE.Quaternion()), 'YXZ').y
+                    : state.yaw;
+
+                const forwardVec = new THREE.Vector3(-Math.sin(lookYaw), 0, -Math.cos(lookYaw));
+                const rightVec = new THREE.Vector3(Math.cos(lookYaw), 0, -Math.sin(lookYaw));
+                const moveDelta = new THREE.Vector3()
+                    .addScaledVector(forwardVec, moveForward)
+                    .addScaledVector(rightVec, moveRight);
+
+                if (moveDelta.lengthSq() > 0.001) {
+                    moveDelta.normalize().multiplyScalar(moveSpeed * dt);
+                    const next = clampPlayerPosition(
+                        state.playerPos.x + moveDelta.x,
+                        state.playerPos.z + moveDelta.z
+                    );
+                    state.playerPos.x = next.x;
+                    state.playerPos.z = next.z;
+                }
+
+                // Notify when crossing between Indoor Bunker and Outdoor Field
+                const nowOutdoors = state.playerPos.z < -28.0 || state.playerPos.z > 10.0;
+                if (nowOutdoors !== state.wasOutdoors) {
+                    state.wasOutdoors = nowOutdoors;
+                    updateHUD();
+                    showCenterToast(
+                        nowOutdoors ? '🌙 OUTDOOR FIELD // 屋外エリア' : '🏢 INDOOR BUNKER // 施設内部',
+                        nowOutdoors ? 'text-sky-300 hud-glow' : 'text-cyan-300 hud-glow'
+                    );
+                }
+
+                if (!state.isGrounded || state.playerPos.y > 0) {
+                    state.playerPos.y += state.playerVelY * dt;
+                    state.playerVelY -= 16.5 * dt;
+                    if (state.playerPos.y <= 0) {
+                        state.playerPos.y = 0;
+                        state.playerVelY = 0;
+                        state.isGrounded = true;
+                    }
+                }
+
+                const baseEyeHeight = state.isVR ? 0 : 1.6;
+                playerRig.position.set(
+                    state.playerPos.x,
+                    baseEyeHeight + state.playerPos.y,
+                    state.playerPos.z
+                );
+            }
+
+            if (!state.isVR) {
+                camera.rotation.order = 'YXZ';
+                camera.rotation.y = state.yaw;
+                camera.rotation.x = state.pitch;
+
+                if (state.cameraShake > 0) {
+                    camera.position.x = (Math.random() - 0.5) * state.cameraShake;
+                    camera.position.y = (Math.random() - 0.5) * state.cameraShake;
+                    state.cameraShake = Math.max(0, state.cameraShake - dt * 1.4);
+                } else {
+                    camera.position.set(0, 0, 0);
+                }
+            }
+
+            // 3. Weapon Recoil, Muzzle Flash & Reload Timer
+            const activeGun = state.isVR && vrGun ? vrGun : desktopGun;
+            if (state.recoilOffset > 0) {
+                state.recoilOffset = Math.max(0, state.recoilOffset - dt * 0.35);
+            }
+            if (activeGun.flash.material.opacity > 0) {
+                activeGun.flash.material.opacity = Math.max(0, activeGun.flash.material.opacity - dt * 16);
+            }
+            if (!state.isVR) {
+                desktopGun.group.position.z = -0.42 + state.recoilOffset;
+                desktopGun.group.rotation.x = state.recoilOffset * 2.4;
+            }
+
+            if (state.isReloading) {
+                state.reloadTimer -= dt;
+                if (state.reloadTimer <= 0) {
+                    state.isReloading = false;
+                    state.ammo = GAME_CONFIG.maxAmmo;
+                    activeGun.plasmaCoil.material.color.setHex(0x00f3ff);
+                    const statusEl = document.getElementById('reload-status');
+                    statusEl.textContent = 'PLASMA CELL READY';
+                    statusEl.className = 'text-[10px] sm:text-xs font-bold tracking-widest text-cyan-400';
+                    updateHUD();
+                }
+            }
+
+            // 4. Enemy Spawning & Skeleton Movement / Attack AI
+            if (state.isPlaying) {
+                state.spawnTimer -= dt;
+                const maxConcurrent = Math.min(12, 5 + state.wave);
+                const remainingKillsNeeded = state.waveGoal - state.waveKills;
+
+                if (state.spawnTimer <= 0 && activeEnemies.length < maxConcurrent && remainingKillsNeeded > activeEnemies.length) {
+                    spawnEnemy();
+                    state.spawnTimer = Math.max(0.55, 1.85 - state.wave * 0.16);
+                }
+
+                // Periodic random Heart spawn
+                state.heartSpawnTimer -= dt;
+                if (state.heartSpawnTimer <= 0) {
+                    spawnHeart();
+                    state.heartSpawnTimer = 14.0 + Math.random() * 6.0;
+                }
+
+                // Separation force so enemies don't stack on the exact same spot
+                for (let i = 0; i < activeEnemies.length; i++) {
+                    for (let j = i + 1; j < activeEnemies.length; j++) {
+                        const a = activeEnemies[i];
+                        const b = activeEnemies[j];
+                        const dx = a.position.x - b.position.x;
+                        const dz = a.position.z - b.position.z;
+                        const distSq = dx * dx + dz * dz;
+                        if (distSq > 0.0001 && distSq < 1.1) {
+                            const dist = Math.sqrt(distSq);
+                            const push = (1.05 - dist) * 1.5 * dt;
+                            a.position.x += (dx / dist) * push;
+                            b.position.x -= (dx / dist) * push;
+                        }
+                    }
+                }
+
+                for (let i = 0; i < activeEnemies.length; i++) {
+                    const enemy = activeEnemies[i];
+                    const d = enemy.userData;
+
+                    const dxToPlayer = state.playerPos.x - enemy.position.x;
+                    const dzToPlayer = state.playerPos.z - enemy.position.z;
+                    const horizDist = Math.hypot(dxToPlayer, dzToPlayer);
+                    const stopDist = d.type === 'drone' ? 4.5 : 1.45;
+
+                    if (d.type === 'drone') {
+                        if (horizDist > stopDist) {
+                            enemy.position.z += (dzToPlayer / horizDist) * d.speed * dt;
+                        }
+                        enemy.position.x = d.baseX + Math.sin(elapsed * d.strafeFreq + d.phase) * d.strafeAmp;
+                        enemy.position.x = Math.max(-14.0, Math.min(14.0, enemy.position.x));
+                        enemy.position.y = d.baseY + Math.cos(elapsed * 2.8 + d.phase) * 0.45;
+
+                        if (d.leftWing && d.rightWing) {
+                            const flap = Math.sin(elapsed * 15 + d.phase) * 0.45;
+                            d.leftWing.rotation.z = flap;
+                            d.rightWing.rotation.z = -flap;
+                        }
+                        enemy.lookAt(playerRig.position.x, enemy.position.y, playerRig.position.z);
+                    } else {
+                        if (horizDist > stopDist) {
+                            enemy.position.x += (dxToPlayer / horizDist) * d.speed * dt;
+                            enemy.position.z += (dzToPlayer / horizDist) * d.speed * dt;
+                            const walkCycle = elapsed * (d.type === 'heavy' ? 7.2 : 10.5) + d.phase;
+                            if (d.leftLeg && d.rightLeg) {
+                                d.leftLeg.rotation.x = Math.sin(walkCycle) * 0.58;
+                                d.rightLeg.rotation.x = -Math.sin(walkCycle) * 0.58;
+                            }
+                            if (d.leftArm && d.rightArm) {
+                                d.leftArm.rotation.x = -0.65 - Math.sin(walkCycle) * 0.35;
+                                d.rightArm.rotation.x = -0.65 + Math.sin(walkCycle) * 0.35;
+                            }
+                        } else if (d.leftArm && d.rightArm) {
+                            const bash = Math.sin(elapsed * 10 + d.phase) * 0.7;
+                            d.leftArm.rotation.x = -1.1 + bash;
+                            d.rightArm.rotation.x = -1.1 - bash;
+                        }
+                        enemy.lookAt(playerRig.position.x, enemy.position.y, playerRig.position.z);
+                    }
+
+                    if (d.hpBar) {
+                        d.hpBar.group.lookAt(camera.getWorldPosition(new THREE.Vector3()));
+                    }
+
+                    d.attackCooldown -= dt;
+                    if (d.attackCooldown <= 0) {
+                        const muzzle = enemy.position.clone().add(new THREE.Vector3(0, d.headYOffset, 0.35));
+                        if (d.type === 'heavy') {
+                            spawnEnemyProjectile(muzzle, d.damage, -0.14, 1.5);
+                            spawnEnemyProjectile(muzzle, d.damage, 0, 1.5);
+                            spawnEnemyProjectile(muzzle, d.damage, 0.14, 1.5);
+                            d.attackCooldown = Math.max(1.5, 2.7 - state.wave * 0.15);
+                        } else if (d.type === 'drone') {
+                            spawnEnemyProjectile(muzzle, d.damage, -0.06, 1.0);
+                            spawnEnemyProjectile(muzzle, d.damage, 0.06, 1.0);
+                            d.attackCooldown = Math.max(1.2, 2.2 - state.wave * 0.14);
+                        } else if (horizDist <= stopDist + 0.35) {
+                            damagePlayer(d.damage);
+                            d.attackCooldown = 1.15;
+                        } else {
+                            spawnEnemyProjectile(muzzle, d.damage, 0, 0.5);
+                            d.attackCooldown = Math.max(1.2, 2.3 - state.wave * 0.14) + Math.random() * 0.6;
+                        }
+                    }
+                }
+            }
+
+            // 5. Update Floating Healing Hearts (Rotation, Bobbing & Walk-Over Pickup)
+            for (let i = activeHearts.length - 1; i >= 0; i--) {
+                const h = activeHearts[i];
+                h.life -= dt;
+                if (h.life <= 0) {
+                    scene.remove(h.group);
+                    h.group.traverse((c) => {
+                        if (c.isMesh) {
+                            c.geometry.dispose();
+                            c.material.dispose();
+                        }
+                    });
+                    activeHearts.splice(i, 1);
+                    continue;
+                }
+
+                h.group.rotation.y += dt * 2.4;
+                h.group.position.y = h.baseY + Math.sin(elapsed * 3.2 + h.phase) * 0.16;
+                if (h.ring) {
+                    h.ring.lookAt(camera.getWorldPosition(new THREE.Vector3()));
+                }
+
+                const distToPlayer = Math.hypot(
+                    state.playerPos.x - h.group.position.x,
+                    state.playerPos.z - h.group.position.z
+                );
+                if (state.isPlaying && distToPlayer < 1.25) {
+                    collectHeart(i);
+                }
+            }
+
+            // 6. Update Enemy Projectiles
+            for (let i = enemyProjectiles.length - 1; i >= 0; i--) {
+                const proj = enemyProjectiles[i];
+                if (!proj) continue;
+                proj.mesh.position.addScaledVector(proj.velocity, dt);
+                const hitPlayerDist = proj.mesh.position.distanceTo(new THREE.Vector3(state.playerPos.x, state.playerPos.y + 1.3, state.playerPos.z));
+
+                if (hitPlayerDist < 0.78) {
+                    const dmg = proj.damage;
+                    scene.remove(proj.mesh);
+                    proj.mesh.geometry.dispose();
+                    proj.mesh.material.dispose();
+                    enemyProjectiles.splice(i, 1);
+                    damagePlayer(dmg);
+                    if (!state.isPlaying) break;
+                } else if (
+                    Math.abs(proj.mesh.position.x) > 25 ||
+                    proj.mesh.position.y < 0 ||
+                    proj.mesh.position.y > 14 ||
+                    proj.mesh.position.z > 30 ||
+                    proj.mesh.position.z < -75
+                ) {
+                    scene.remove(proj.mesh);
+                    proj.mesh.geometry.dispose();
+                    proj.mesh.material.dispose();
+                    enemyProjectiles.splice(i, 1);
+                }
+            }
+
+            // 7. Update Laser Tracer Bolts & Explosion Particles
+            for (let i = activeBolts.length - 1; i >= 0; i--) {
+                const b = activeBolts[i];
+                b.life -= dt;
+                b.mesh.material.opacity = Math.max(0, b.life / 0.12);
+                if (b.life <= 0) {
+                    scene.remove(b.mesh);
+                    b.mesh.geometry.dispose();
+                    b.mesh.material.dispose();
+                    activeBolts.splice(i, 1);
+                }
+            }
+
+            for (let i = activeParticles.length - 1; i >= 0; i--) {
+                const p = activeParticles[i];
+                p.life -= dt;
+                p.mesh.position.addScaledVector(p.vel, dt);
+                p.vel.y -= 11 * dt;
+                p.mesh.material.opacity = Math.max(0, p.life);
+                if (p.life <= 0) {
+                    scene.remove(p.mesh);
+                    p.mesh.material.dispose();
+                    activeParticles.splice(i, 1);
+                }
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        window.onload = function () {
+            renderer.setAnimationLoop(animate);
+        };
+    </script>
+</body>
+</html>
