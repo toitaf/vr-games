@@ -1,0 +1,1881 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>VR リアルバッティングセンター - Meta Quest 3 & 魔球モード</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=Noto+Sans+JP:wght@500;700;900&display=swap" rel="stylesheet">
+  <style>
+    body {
+      margin: 0;
+      overflow: hidden;
+      font-family: 'Noto Sans JP', 'Inter', sans-serif;
+      background-color: #0f172a;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+    }
+    #hud-overlay {
+      pointer-events: none;
+    }
+    .interactive-btn {
+      pointer-events: auto;
+    }
+  </style>
+</head>
+<body>
+  <!-- エラー診断表示バナー（万が一プレビュー環境で問題が起きた際に表示） -->
+  <div id="error-banner" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-50 bg-red-600/95 text-white px-4 py-3 rounded-xl shadow-2xl max-w-lg text-xs font-mono border border-red-300"></div>
+
+  <!-- 2D HUD / PC操作ガイド & Meta Quest 3 WebXR起動パネル -->
+  <div id="hud-overlay" class="fixed inset-0 flex flex-col justify-between p-4 sm:p-6 z-10">
+    <!-- 上部ステータスバー -->
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="bg-white/90 backdrop-blur-md border border-sky-200 rounded-2xl px-4 py-2.5 text-slate-800 shadow-lg">
+        <div class="flex items-center gap-2">
+          <span class="inline-block w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+          <h1 class="text-sm sm:text-base font-black tracking-wide text-sky-700">☀️ DAYLIGHT STADIUM VR</h1>
+        </div>
+        <p id="status-text" class="text-xs text-slate-600 mt-0.5">右の「▶ スタート」ボタンまたは下ボタンで開始！</p>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button id="bgm-toggle-btn" class="interactive-btn bg-amber-400 hover:bg-amber-300 active:scale-95 text-slate-900 font-extrabold text-xs sm:text-sm px-3.5 py-2.5 rounded-2xl shadow-lg border border-amber-500/40 transition">
+          🎵 BGM: ON
+        </button>
+        <div class="bg-white/90 backdrop-blur-md border border-sky-200 rounded-2xl px-4 py-2 text-slate-800 shadow-lg flex items-center gap-4">
+          <div>
+            <div class="text-[10px] text-slate-400 font-bold">SCORE</div>
+            <div id="hud-score" class="text-lg sm:text-xl font-black text-amber-500">0</div>
+          </div>
+          <div class="h-7 w-px bg-slate-200"></div>
+          <div>
+            <div class="text-[10px] text-slate-400 font-bold">STREAK</div>
+            <div id="hud-streak" class="text-lg sm:text-xl font-black text-sky-600">0</div>
+          </div>
+          <div class="h-7 w-px bg-slate-200"></div>
+          <div>
+            <div class="text-[10px] text-slate-400 font-bold">LAST PITCH</div>
+            <div id="hud-pitch" class="text-xs sm:text-sm font-bold text-rose-600">待機中</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 中央フィードバック表示 -->
+    <div id="result-banner" class="self-center transition-all duration-300 opacity-0 scale-90">
+      <div id="result-card" class="bg-white/95 backdrop-blur-md border-2 border-amber-400 rounded-3xl px-8 py-4 text-center shadow-2xl">
+        <div id="result-title" class="text-3xl sm:text-5xl font-black tracking-wider text-amber-500">HOME RUN!</div>
+        <div id="result-sub" class="text-xs sm:text-sm text-slate-700 font-bold mt-1">打球速度 142 km/h ・ 推定飛距離 36 m</div>
+      </div>
+    </div>
+
+    <!-- 下部コントロールバー（PC操作・WebXR VRボタン・クイックスタート） -->
+    <div class="flex flex-col sm:flex-row items-center justify-between gap-3">
+      <div class="bg-white/90 backdrop-blur-md border border-sky-200 rounded-2xl px-4 py-2.5 text-xs text-slate-700 shadow-lg max-w-md">
+        <span class="font-bold text-sky-700">Meta Quest 3:</span> 「▶ スタート」を押すと<span class="text-rose-600 font-bold">右コントローラーの握り位置</span>にバットが出現！<br/>
+        <span class="font-bold text-amber-600">PC操作:</span> マウス移動で操作・左クリック長押し/速い動きでスイング速度変化（右ドラッグで周囲を見渡せます）
+      </div>
+
+      <div id="vr-button-container" class="interactive-btn flex flex-wrap items-center justify-center gap-2">
+        <button id="pc-start-btn" class="bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-white font-black text-sm px-5 py-3 rounded-2xl shadow-lg border border-emerald-300 transition cursor-pointer">
+          ▶ スタート (バット出現)
+        </button>
+        <button id="pc-exit-btn" class="bg-rose-500 hover:bg-rose-400 active:scale-95 text-white font-black text-sm px-4 py-3 rounded-2xl shadow-lg border border-rose-300 transition cursor-pointer">
+          ■ EXIT
+        </button>
+        <button id="mode-toggle-btn" class="bg-white/95 hover:bg-sky-50 active:scale-95 text-slate-800 font-bold text-xs sm:text-sm px-4 py-3 rounded-2xl border border-sky-300 shadow-lg transition cursor-pointer">
+          モード: 魔球ミックス
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Three.js & WebXR アプリケーション本体 -->
+  <script type="module">
+    import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+    import { VRButton } from 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/webxr/VRButton.js';
+
+    const errorBanner = document.getElementById('error-banner');
+    function showError(msg) {
+      console.error(msg);
+      errorBanner.textContent = '表示エラー: ' + msg;
+      errorBanner.classList.remove('hidden');
+    }
+
+    window.addEventListener('error', (e) => showError(e.message || 'Unknown error'));
+
+    // =========================================================================
+    // 1. WEB AUDIO API SOUND & CHEERFUL ARCADE BGM ENGINE
+    // =========================================================================
+    class SoundEngine {
+      constructor() {
+        this.ctx = null;
+        this.bgmPlaying = false;
+        this.bgmMuted = false;
+        this.bgmTimer = null;
+        this.step = 0;
+      }
+
+      init() {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) {
+            this.ctx = new AudioCtx();
+          }
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume().catch(() => {});
+        }
+      }
+
+      startBGM() {
+        this.init();
+        if (this.bgmPlaying || !this.ctx) return;
+        this.bgmPlaying = true;
+
+        const leadNotes = [
+          523.25, 0, 659.25, 783.99, 1046.50, 783.99, 659.25, 523.25,
+          587.33, 0, 698.46, 880.00, 987.77, 880.00, 698.46, 587.33,
+          659.25, 783.99, 1046.50, 1174.66, 1318.51, 1046.50, 783.99, 659.25,
+          783.99, 880.00, 987.77, 1046.50, 1046.50, 0, 783.99, 0
+        ];
+        const bassNotes = [
+          130.81, 196.00, 130.81, 196.00, 130.81, 196.00, 130.81, 196.00,
+          146.83, 220.00, 146.83, 220.00, 146.83, 220.00, 146.83, 220.00,
+          164.81, 246.94, 164.81, 246.94, 164.81, 246.94, 164.81, 246.94,
+          196.00, 293.66, 196.00, 293.66, 130.81, 196.00, 130.81, 0
+        ];
+
+        this.bgmTimer = setInterval(() => {
+          if (this.bgmMuted || !this.ctx || this.ctx.state !== 'running') return;
+          const idx = this.step % leadNotes.length;
+          const lead = leadNotes[idx];
+          const bass = bassNotes[idx];
+          if (lead > 0) this.playTone(lead, 'triangle', 0.14, 0.035, 0);
+          if (bass > 0) this.playTone(bass, 'sine', 0.16, 0.045, 0);
+          if (idx % 2 === 1) this.playTone(4200, 'square', 0.02, 0.008, 0);
+          this.step++;
+        }, 185);
+      }
+
+      toggleBGM() {
+        this.init();
+        if (!this.bgmPlaying) {
+          this.startBGM();
+          this.bgmMuted = false;
+        } else {
+          this.bgmMuted = !this.bgmMuted;
+        }
+        return !this.bgmMuted;
+      }
+
+      playTone(freq, type, duration, gainVal = 0.25, delay = 0) {
+        this.init();
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime + delay;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        gain.gain.setValueAtTime(gainVal, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + duration);
+      }
+
+      playButtonClick() {
+        this.playTone(880, 'sine', 0.08, 0.22);
+        this.playTone(1320, 'triangle', 0.12, 0.18, 0.04);
+      }
+
+      playPitchMachineBeep(isMagic) {
+        if (isMagic) {
+          this.playTone(520, 'sawtooth', 0.12, 0.14, 0);
+          this.playTone(780, 'sawtooth', 0.12, 0.14, 0.10);
+          this.playTone(1170, 'sine', 0.25, 0.18, 0.20);
+        } else {
+          this.playTone(660, 'sine', 0.14, 0.14, 0);
+          this.playTone(880, 'sine', 0.16, 0.14, 0.14);
+        }
+      }
+
+      playWhoosh(speed = 10) {
+        this.init();
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'triangle';
+        const baseFreq = Math.min(480, 140 + speed * 14);
+        osc.frequency.setValueAtTime(baseFreq, now);
+        osc.frequency.exponentialRampToValueAtTime(65, now + 0.16);
+        gain.gain.setValueAtTime(Math.min(0.24, speed * 0.014), now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.17);
+      }
+
+      playBatCrack(power = 1.0) {
+        this.init();
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const vol = Math.min(0.65, 0.28 + power * 0.35);
+
+        // 1. 重低音の衝撃波（ドォォン！）
+        const subOsc = this.ctx.createOscillator();
+        const subGain = this.ctx.createGain();
+        subOsc.type = 'sine';
+        subOsc.frequency.setValueAtTime(140 + power * 60, now);
+        subOsc.frequency.exponentialRampToValueAtTime(28, now + 0.45);
+        subGain.gain.setValueAtTime(vol * 1.15, now);
+        subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+        subOsc.connect(subGain);
+        subGain.connect(this.ctx.destination);
+        subOsc.start(now);
+        subOsc.stop(now + 0.5);
+
+        // 2. 金属バットの超高音キーン音（カキィィィン！！）
+        this.playTone(220 + power * 110, 'square', 0.14, vol, 0);
+        this.playTone(1380 + power * 620, 'triangle', 0.45, vol * 1.1, 0);
+        this.playTone(2760 + power * 840, 'sine', 0.55, vol * 0.85, 0.01);
+        this.playTone(4120, 'sine', 0.38, vol * 0.45, 0.02);
+
+        // 3. 爆発的なホワイトノイズバースト（バシィィッ！）
+        const bufferSize = Math.floor(this.ctx.sampleRate * 0.35);
+        const noiseBuffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+        const output = noiseBuffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) {
+          output[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.28));
+        }
+        const whiteNoise = this.ctx.createBufferSource();
+        whiteNoise.buffer = noiseBuffer;
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(900 + power * 900, now);
+        filter.Q.setValueAtTime(0.8, now);
+        const noiseGain = this.ctx.createGain();
+        noiseGain.gain.setValueAtTime(vol * 0.9, now);
+        noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+        whiteNoise.connect(filter);
+        filter.connect(noiseGain);
+        noiseGain.connect(this.ctx.destination);
+        whiteNoise.start(now);
+
+        // 4. フルスイング時のスタジアム歓声＋レーザー音
+        if (power > 0.65) {
+          this.playTone(1800, 'sawtooth', 0.3, vol * 0.4, 0.03);
+          this.playTone(3200, 'sine', 0.4, vol * 0.5, 0.05);
+        }
+      }
+
+      playHomeRunFanfare(isTargetJackpot = false) {
+        const notes = isTargetJackpot
+          ? [523.25, 659.25, 783.99, 1046.50, 1318.51, 1567.98, 2093.00]
+          : [523.25, 659.25, 783.99, 1046.50, 783.99, 1046.50];
+        notes.forEach((n, idx) => {
+          this.playTone(n, 'triangle', 0.28, 0.26, idx * 0.11);
+          this.playTone(n * 0.5, 'sine', 0.3, 0.18, idx * 0.11);
+        });
+      }
+
+      playMiss() {
+        this.playTone(180, 'sawtooth', 0.18, 0.12, 0);
+        this.playTone(135, 'sawtooth', 0.24, 0.12, 0.12);
+      }
+    }
+
+    const sound = new SoundEngine();
+
+    // =========================================================================
+    // 2. THREE.JS SCENE, BRIGHT DAYLIGHT SKY & RENDERER SETUP
+    // =========================================================================
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x87ceeb);
+    scene.fog = new THREE.FogExp2(0xbae6fd, 0.0055);
+
+    const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.05, 220);
+    camera.position.set(0, 1.62, 0);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    renderer.xr.enabled = true;
+    renderer.xr.setReferenceSpaceType('local-floor');
+    document.body.appendChild(renderer.domElement);
+
+    const vrButton = VRButton.createButton(renderer);
+    vrButton.style.position = 'static';
+    vrButton.style.padding = '12px 18px';
+    vrButton.style.borderRadius = '16px';
+    vrButton.style.background = 'linear-gradient(135deg, #0284c7, #2563eb)';
+    vrButton.style.color = '#ffffff';
+    vrButton.style.fontWeight = '800';
+    vrButton.style.fontSize = '14px';
+    vrButton.style.border = '1px solid rgba(255,255,255,0.4)';
+    vrButton.style.boxShadow = '0 10px 25px rgba(2, 132, 199, 0.35)';
+    document.getElementById('vr-button-container').appendChild(vrButton);
+
+    // =========================================================================
+    // 3. BRIGHT DAYTIME LIGHTING & SKY DOME WITH CLOUDS
+    // =========================================================================
+    const hemiLight = new THREE.HemisphereLight(0xf0f9ff, 0x4ade80, 1.15);
+    scene.add(hemiLight);
+
+    const sunLight = new THREE.DirectionalLight(0xfffbeb, 1.85);
+    sunLight.position.set(16, 28, 12);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.width = 2048;
+    sunLight.shadow.mapSize.height = 2048;
+    sunLight.shadow.camera.near = 1;
+    sunLight.shadow.camera.far = 90;
+    const d = 28;
+    sunLight.shadow.camera.left = -d;
+    sunLight.shadow.camera.right = d;
+    sunLight.shadow.camera.top = d;
+    sunLight.shadow.camera.bottom = -d;
+    sunLight.shadow.bias = -0.0005;
+    scene.add(sunLight);
+
+    const sunOrb = new THREE.Mesh(
+      new THREE.SphereGeometry(2.5, 24, 24),
+      new THREE.MeshBasicMaterial({ color: 0xfef08a })
+    );
+    sunOrb.position.set(42, 65, -75);
+    scene.add(sunOrb);
+
+    const cloudMat = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 });
+    [
+      [-24, 34, -55, 6], [8, 38, -68, 8], [32, 32, -52, 5.5],
+      [-35, 30, -25, 5], [36, 33, -15, 6], [0, 36, 28, 7]
+    ].forEach(([cx, cy, cz, cs]) => {
+      const cloudGroup = new THREE.Group();
+      for (let i = 0; i < 4; i++) {
+        const puff = new THREE.Mesh(new THREE.SphereGeometry(cs * (0.65 + Math.random() * 0.45), 14, 14), cloudMat);
+        puff.position.set((i - 1.5) * cs * 0.75, (i % 2) * 0.8, (Math.random() - 0.5) * 1.5);
+        puff.scale.set(1.2, 0.7, 0.9);
+        cloudGroup.add(puff);
+      }
+      cloudGroup.position.set(cx, cy, cz);
+      scene.add(cloudGroup);
+    });
+
+    // =========================================================================
+    // 4. BATTING CENTER FACILITY, TURF, ADJACENT BOOTHS & WAITING LOUNGE
+    // =========================================================================
+    function createTurfTexture() {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 512;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#16a34a';
+      ctx.fillRect(0, 0, 512, 512);
+      for (let y = 0; y < 512; y += 64) {
+        ctx.fillStyle = (y / 64) % 2 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)';
+        ctx.fillRect(0, y, 512, 64);
+      }
+      for (let i = 0; i < 9000; i++) {
+        ctx.fillStyle = Math.random() > 0.5 ? 'rgba(134,239,172,0.16)' : 'rgba(20,83,45,0.16)';
+        ctx.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(18, 28);
+      return tex;
+    }
+
+    function createNetTexture() {
+      const c = document.createElement('canvas');
+      c.width = 128;
+      c.height = 128;
+      const ctx = c.getContext('2d');
+      ctx.clearRect(0, 0, 128, 128);
+      ctx.strokeStyle = 'rgba(30, 41, 59, 0.34)';
+      ctx.lineWidth = 2.5;
+      for (let i = 0; i <= 128; i += 16) {
+        ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 128); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(128, i); ctx.stroke();
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(24, 14);
+      return tex;
+    }
+
+    const turfMat = new THREE.MeshStandardMaterial({ map: createTurfTexture(), roughness: 0.85 });
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(34, 48), turfMat);
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.set(0, 0, -14);
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    // 距離マーカーライン（10m / 20m / 30m）
+    [10, 20, 30].forEach(dist => {
+      const lineMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(5.6, 0.12),
+        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55 })
+      );
+      lineMesh.rotation.x = -Math.PI / 2;
+      lineMesh.position.set(0, 0.006, -dist);
+      scene.add(lineMesh);
+    });
+
+    const netMat = new THREE.MeshBasicMaterial({
+      map: createNetTexture(),
+      transparent: true,
+      side: THREE.DoubleSide,
+      depthWrite: false
+    });
+    const pillarMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.4, roughness: 0.4 });
+    const cageWidth = 6.2;
+
+    // 3ブース分のネット仕切り（中央：プレイヤー、左右：隣接ブース）
+    [-1.5, -0.5, 0.5, 1.5].forEach(mult => {
+      const xPos = mult * cageWidth;
+      const sideNet = new THREE.Mesh(new THREE.PlaneGeometry(36, 7.5), netMat);
+      sideNet.rotation.y = Math.PI / 2;
+      sideNet.position.set(xPos, 3.75, -16);
+      scene.add(sideNet);
+
+      for (let z = 2; z >= -34; z -= 6) {
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 7.6, 12), pillarMat);
+        pole.position.set(xPos, 3.8, z);
+        pole.castShadow = true;
+        scene.add(pole);
+      }
+    });
+
+    // 天井ネット
+    const topNet = new THREE.Mesh(new THREE.PlaneGeometry(cageWidth * 3, 36), netMat);
+    topNet.rotation.x = Math.PI / 2;
+    topNet.position.set(0, 7.5, -16);
+    scene.add(topNet);
+
+    // 奥のスタジアムウォール（ホームランフェンス）
+    const backWall = new THREE.Mesh(
+      new THREE.BoxGeometry(22, 8.5, 0.6),
+      new THREE.MeshStandardMaterial({ color: 0x0369a1, roughness: 0.6 })
+    );
+    backWall.position.set(0, 4.25, -35);
+    backWall.receiveShadow = true;
+    scene.add(backWall);
+
+    const yellowTopLine = new THREE.Mesh(
+      new THREE.BoxGeometry(22, 0.35, 0.66),
+      new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4 })
+    );
+    yellowTopLine.position.set(0, 5.2, -35);
+    scene.add(yellowTopLine);
+
+    // ホームランの的（3箇所）
+    const hrTargets = [];
+    [
+      { x: 0, y: 5.8, z: -34.6, r: 1.35 },
+      { x: -3.2, y: 5.2, z: -34.6, r: 1.1 },
+      { x: 3.2, y: 5.2, z: -34.6, r: 1.1 }
+    ].forEach(cfg => {
+      const targetGroup = new THREE.Group();
+      targetGroup.position.set(cfg.x, cfg.y, cfg.z);
+
+      const outerRing = new THREE.Mesh(
+        new THREE.CylinderGeometry(cfg.r, cfg.r, 0.14, 32),
+        new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0x991b1b, emissiveIntensity: 0.4 })
+      );
+      outerRing.rotation.x = Math.PI / 2;
+      targetGroup.add(outerRing);
+
+      const midRing = new THREE.Mesh(
+        new THREE.CylinderGeometry(cfg.r * 0.66, cfg.r * 0.66, 0.16, 32),
+        new THREE.MeshStandardMaterial({ color: 0xffffff })
+      );
+      midRing.rotation.x = Math.PI / 2;
+      targetGroup.add(midRing);
+
+      const centerBull = new THREE.Mesh(
+        new THREE.CylinderGeometry(cfg.r * 0.34, cfg.r * 0.34, 0.18, 32),
+        new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xd97706, emissiveIntensity: 0.6 })
+      );
+      centerBull.rotation.x = Math.PI / 2;
+      targetGroup.add(centerBull);
+
+      const tCanvas = document.createElement('canvas');
+      tCanvas.width = 256; tCanvas.height = 96;
+      const tCtx = tCanvas.getContext('2d');
+      tCtx.fillStyle = '#0f172a';
+      tCtx.fillRect(0, 0, 256, 96);
+      tCtx.strokeStyle = '#facc15';
+      tCtx.lineWidth = 6;
+      tCtx.strokeRect(4, 4, 248, 88);
+      tCtx.fillStyle = '#facc15';
+      tCtx.font = '900 36px sans-serif';
+      tCtx.textAlign = 'center';
+      tCtx.fillText('HOME RUN', 128, 60);
+      const sign = new THREE.Mesh(
+        new THREE.PlaneGeometry(cfg.r * 1.9, cfg.r * 0.7),
+        new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(tCanvas) })
+      );
+      sign.position.set(0, -cfg.r - 0.45, 0.05);
+      targetGroup.add(sign);
+
+      scene.add(targetGroup);
+      hrTargets.push({ group: targetGroup, outerRing, centerBull, radius: cfg.r, flashTimer: 0 });
+    });
+
+    // ホームベース＆バッターボックス
+    const matBase = new THREE.Mesh(
+      new THREE.BoxGeometry(2.6, 0.02, 2.2),
+      new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.9 })
+    );
+    matBase.position.set(0, 0.01, 0);
+    matBase.receiveShadow = true;
+    scene.add(matBase);
+
+    const homePlate = new THREE.Mesh(
+      new THREE.BoxGeometry(0.43, 0.025, 0.43),
+      new THREE.MeshStandardMaterial({ color: 0xffffff })
+    );
+    homePlate.position.set(0, 0.015, 0);
+    scene.add(homePlate);
+
+    // 隣接ブースのNPCバッター（左右2名）
+    const npcBatters = [];
+    [-cageWidth, cageWidth].forEach((bx, idx) => {
+      const npcGroup = new THREE.Group();
+      npcGroup.position.set(bx - 0.55, 0, 0);
+
+      const bodyColor = idx === 0 ? 0x2563eb : 0xe11d48;
+      const torso = new THREE.Mesh(
+        new THREE.CapsuleGeometry(0.22, 0.55, 8, 16),
+        new THREE.MeshStandardMaterial({ color: bodyColor })
+      );
+      torso.position.y = 1.05;
+      torso.castShadow = true;
+      npcGroup.add(torso);
+
+      const head = new THREE.Mesh(
+        new THREE.SphereGeometry(0.18, 16, 16),
+        new THREE.MeshStandardMaterial({ color: 0xfde68a })
+      );
+      head.position.y = 1.62;
+      npcGroup.add(head);
+
+      const helmet = new THREE.Mesh(
+        new THREE.SphereGeometry(0.20, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.6),
+        new THREE.MeshStandardMaterial({ color: 0x0f172a })
+      );
+      helmet.position.y = 1.64;
+      npcGroup.add(helmet);
+
+      const armPivot = new THREE.Group();
+      armPivot.position.set(0.22, 1.32, 0);
+      const npcBat = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.032, 0.018, 0.85, 12),
+        new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.5 })
+      );
+      npcBat.position.set(0, 0.42, 0);
+      armPivot.add(npcBat);
+      npcGroup.add(armPivot);
+
+      const npcBall = new THREE.Mesh(
+        new THREE.SphereGeometry(0.07, 12, 12),
+        new THREE.MeshBasicMaterial({ color: 0xffffff })
+      );
+      npcBall.position.set(bx, 1.0, -18.4);
+      scene.add(npcBall);
+
+      scene.add(npcGroup);
+      npcBatters.push({
+        group: npcGroup,
+        armPivot,
+        ball: npcBall,
+        baseX: bx,
+        timer: idx * 2.2,
+        swinging: false,
+        swingProg: 0
+      });
+    });
+
+    // 後方の待合ラウンジ・ベンチ・自動販売機・観戦客
+    const loungeFloor = new THREE.Mesh(
+      new THREE.PlaneGeometry(22, 8),
+      new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.75 })
+    );
+    loungeFloor.rotation.x = -Math.PI / 2;
+    loungeFloor.position.set(0, 0.005, 5.5);
+    loungeFloor.receiveShadow = true;
+    scene.add(loungeFloor);
+
+    const backFence = new THREE.Mesh(
+      new THREE.BoxGeometry(19, 1.1, 0.12),
+      new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.5 })
+    );
+    backFence.position.set(0, 0.55, 2.3);
+    scene.add(backFence);
+
+    // 自動販売機3台
+    [
+      { x: -4.2, color: 0xdc2626, label: 'COLA & SODA' },
+      { x: -2.9, color: 0x0284c7, label: 'SPORTS DRINK' },
+      { x: -1.6, color: 0x16a34a, label: 'GREEN TEA' }
+    ].forEach(vm => {
+      const vmGroup = new THREE.Group();
+      vmGroup.position.set(vm.x, 0, 7.6);
+      const cabinet = new THREE.Mesh(
+        new THREE.BoxGeometry(1.05, 2.05, 0.75),
+        new THREE.MeshStandardMaterial({ color: vm.color, roughness: 0.3, metalness: 0.2 })
+      );
+      cabinet.position.y = 1.025;
+      cabinet.castShadow = true;
+      vmGroup.add(cabinet);
+
+      const displayWindow = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.82, 0.95),
+        new THREE.MeshBasicMaterial({ color: 0xf8fafc })
+      );
+      displayWindow.position.set(0, 1.32, -0.38);
+      displayWindow.rotation.y = Math.PI;
+      vmGroup.add(displayWindow);
+
+      scene.add(vmGroup);
+    });
+
+    // ベンチと観戦している人々
+    const spectators = [];
+    [1.6, 4.2].forEach((bx, bIdx) => {
+      const bench = new THREE.Mesh(
+        new THREE.BoxGeometry(2.1, 0.45, 0.55),
+        new THREE.MeshStandardMaterial({ color: 0xb45309 })
+      );
+      bench.position.set(bx, 0.225, 4.4);
+      bench.castShadow = true;
+      scene.add(bench);
+
+      [-0.55, 0.55].forEach((offset, sIdx) => {
+        const person = new THREE.Group();
+        person.position.set(bx + offset, 0, 4.35);
+        const shirtColors = [0xf59e0b, 0x8b5cf6, 0x10b981, 0xec4899];
+        const torso = new THREE.Mesh(
+          new THREE.CapsuleGeometry(0.18, 0.45, 8, 12),
+          new THREE.MeshStandardMaterial({ color: shirtColors[(bIdx * 2 + sIdx) % shirtColors.length] })
+        );
+        torso.position.y = 0.78;
+        person.add(torso);
+
+        const head = new THREE.Mesh(
+          new THREE.SphereGeometry(0.15, 14, 14),
+          new THREE.MeshStandardMaterial({ color: 0xfde68a })
+        );
+        head.position.y = 1.24;
+        person.add(head);
+
+        const leftArm = new THREE.Mesh(
+          new THREE.CapsuleGeometry(0.05, 0.35, 6, 8),
+          new THREE.MeshStandardMaterial({ color: 0xfde68a })
+        );
+        leftArm.position.set(-0.24, 0.95, 0);
+        person.add(leftArm);
+
+        const rightArm = new THREE.Mesh(
+          new THREE.CapsuleGeometry(0.05, 0.35, 6, 8),
+          new THREE.MeshStandardMaterial({ color: 0xfde68a })
+        );
+        rightArm.position.set(0.24, 0.95, 0);
+        person.add(rightArm);
+
+        scene.add(person);
+        spectators.push({ person, leftArm, rightArm, cheerTimer: 0, phase: Math.random() * Math.PI * 2 });
+      });
+    });
+
+    // =========================================================================
+    // 5. PITCHER ROBOT ON MOUND
+    // =========================================================================
+    const PITCH_RELEASE_POS = new THREE.Vector3(0.28, 1.52, -17.6);
+    const pitcherRobot = new THREE.Group();
+    pitcherRobot.position.set(0, 0, -18.4);
+    scene.add(pitcherRobot);
+
+    const mound = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.1, 1.45, 0.16, 24),
+      new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.95 })
+    );
+    mound.position.y = 0.08;
+    pitcherRobot.add(mound);
+
+    const robotMetal = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, metalness: 0.65, roughness: 0.25 });
+    const robotAccent = new THREE.MeshStandardMaterial({ color: 0x0284c7, metalness: 0.5, roughness: 0.35 });
+    const robotJoint = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7, roughness: 0.4 });
+
+    const robotTorso = new THREE.Group();
+    robotTorso.position.y = 1.15;
+    pitcherRobot.add(robotTorso);
+
+    const chest = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.68, 0.38), robotMetal);
+    chest.castShadow = true;
+    robotTorso.add(chest);
+
+    const chestCore = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.11, 0.11, 0.41, 16),
+      new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.8 })
+    );
+    chestCore.rotation.x = Math.PI / 2;
+    chestCore.position.set(0, 0.08, 0.02);
+    robotTorso.add(chestCore);
+
+    const robotHead = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.32, 0.34), robotMetal);
+    robotHead.position.y = 0.56;
+    robotTorso.add(robotHead);
+
+    const robotVisorMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 1.2
+    });
+    const robotVisor = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.10, 0.04), robotVisorMat);
+    robotVisor.position.set(0, 0.57, 0.17);
+    robotTorso.add(robotVisor);
+
+    const robotLeftLeg = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.65, 8, 12), robotJoint);
+    robotLeftLeg.position.set(-0.18, 0.62, 0);
+    pitcherRobot.add(robotLeftLeg);
+
+    const robotRightLeg = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.65, 8, 12), robotJoint);
+    robotRightLeg.position.set(0.18, 0.62, 0);
+    pitcherRobot.add(robotRightLeg);
+
+    const pitchingArmPivot = new THREE.Group();
+    pitchingArmPivot.position.set(0.40, 0.24, 0);
+    robotTorso.add(pitchingArmPivot);
+
+    const upperArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.56, 8, 12), robotAccent);
+    upperArm.position.set(0, -0.28, 0);
+    pitchingArmPivot.add(upperArm);
+
+    const robotHeldBall = new THREE.Mesh(
+      new THREE.SphereGeometry(0.074, 16, 16),
+      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 })
+    );
+    robotHeldBall.position.set(0, -0.62, 0.05);
+    pitchingArmPivot.add(robotHeldBall);
+
+    const gloveArmPivot = new THREE.Group();
+    gloveArmPivot.position.set(-0.40, 0.24, 0);
+    robotTorso.add(gloveArmPivot);
+    const gloveArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.52, 8, 12), robotJoint);
+    gloveArm.position.set(0, -0.24, 0.12);
+    gloveArm.rotation.x = -0.5;
+    gloveArmPivot.add(gloveArm);
+
+    // =========================================================================
+    // 6. SCOREBOARD (3D LED DISPLAY ABOVE BACK WALL)
+    // =========================================================================
+    const sbCanvas = document.createElement('canvas');
+    sbCanvas.width = 1024;
+    sbCanvas.height = 384;
+    const sbCtx = sbCanvas.getContext('2d');
+    const sbTexture = new THREE.CanvasTexture(sbCanvas);
+
+    const scoreboardMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(11.5, 4.3),
+      new THREE.MeshBasicMaterial({ map: sbTexture })
+    );
+    scoreboardMesh.position.set(0, 8.2, -34.2);
+    scene.add(scoreboardMesh);
+
+    function updateScoreboard(title = 'READY TO PLAY', sub = '「▶ スタート」を押してバッティング開始！', speedText = '-- km/h') {
+      sbCtx.fillStyle = '#0f172a';
+      sbCtx.fillRect(0, 0, 1024, 384);
+      sbCtx.strokeStyle = '#38bdf8';
+      sbCtx.lineWidth = 10;
+      sbCtx.strokeRect(10, 10, 1004, 364);
+
+      sbCtx.fillStyle = '#38bdf8';
+      sbCtx.font = 'bold 34px sans-serif';
+      sbCtx.textAlign = 'left';
+      sbCtx.fillText(`SCORE: ${gameState.score}   STREAK: ${gameState.streak}`, 45, 72);
+
+      sbCtx.fillStyle = '#facc15';
+      sbCtx.textAlign = 'right';
+      sbCtx.fillText(speedText, 975, 72);
+
+      sbCtx.fillStyle = '#ffffff';
+      sbCtx.font = '900 74px sans-serif';
+      sbCtx.textAlign = 'center';
+      sbCtx.fillText(title, 512, 205);
+
+      sbCtx.fillStyle = '#94a3b8';
+      sbCtx.font = 'bold 34px sans-serif';
+      sbCtx.fillText(sub, 512, 300);
+
+      sbTexture.needsUpdate = true;
+    }
+
+    // =========================================================================
+    // 7. 3D TOUCHABLE START & EXIT CONSOLE + BAT & META QUEST 3 RIGHT GRIP SYNC
+    // =========================================================================
+    const consoleGroup = new THREE.Group();
+    consoleGroup.position.set(0.68, 0.92, -0.45);
+    consoleGroup.rotation.y = -0.42;
+    scene.add(consoleGroup);
+
+    const standPole = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.035, 0.055, 0.92, 16),
+      new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.6 })
+    );
+    standPole.position.y = -0.46;
+    consoleGroup.add(standPole);
+
+    const panelBox = new THREE.Mesh(
+      new THREE.BoxGeometry(0.56, 0.34, 0.08),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.3 })
+    );
+    panelBox.rotation.x = -0.45;
+    consoleGroup.add(panelBox);
+
+    function create3DButton(label, colorHex, xOffset) {
+      const btnGroup = new THREE.Group();
+      btnGroup.position.set(xOffset, 0.02, 0.045);
+      btnGroup.rotation.x = -0.45;
+
+      const base = new THREE.Mesh(
+        new THREE.BoxGeometry(0.22, 0.16, 0.03),
+        new THREE.MeshStandardMaterial({ color: 0x0f172a })
+      );
+      btnGroup.add(base);
+
+      const capMat = new THREE.MeshStandardMaterial({
+        color: colorHex,
+        emissive: colorHex,
+        emissiveIntensity: 0.35,
+        roughness: 0.25
+      });
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.13, 0.045), capMat);
+      cap.position.z = 0.025;
+      btnGroup.add(cap);
+
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 128;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#' + colorHex.toString(16).padStart(6, '0');
+      ctx.fillRect(0, 0, 256, 128);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 44px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(label, 128, 78);
+
+      const labelMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.18, 0.11),
+        new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c) })
+      );
+      labelMesh.position.z = 0.024;
+      cap.add(labelMesh);
+
+      consoleGroup.add(btnGroup);
+      return { group: btnGroup, cap, capMat, pressedCooldown: 0 };
+    }
+
+    const startBtn3D = create3DButton('▶ スタート', 0x10b981, -0.13);
+    const exitBtn3D = create3DButton('■ EXIT', 0xef4444, 0.13);
+
+    // バット構築（グリップ中心をローカル原点 (0,0,0) に完全一致させる）
+    const batHolder = new THREE.Group();
+    batHolder.visible = false; // スタートボタンを押すまで非表示
+
+    const batMeshGroup = new THREE.Group();
+    // Meta Quest 3 右コントローラーのグリップ握り軸に合わせて角度を自然に設定
+    batMeshGroup.rotation.x = -Math.PI * 0.32;
+    batHolder.add(batMeshGroup);
+
+    // バット全長 0.86m：グリップ中心(y=0.14)を原点(0,0,0)に配置するため y を -0.14 オフセット
+    const GRIP_CENTER_OFFSET = -0.14;
+
+    const batKnob = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.024, 0.024, 0.02, 16),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a })
+    );
+    batKnob.position.y = 0.01 + GRIP_CENTER_OFFSET;
+    batMeshGroup.add(batKnob);
+
+    const batGrip = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.016, 0.015, 0.26, 16),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.9 })
+    );
+    batGrip.position.y = 0.14 + GRIP_CENTER_OFFSET;
+    batMeshGroup.add(batGrip);
+
+    // 握り位置（原点 0,0,0）を示すゴールドリング
+    const gripRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.022, 0.004, 12, 24),
+      new THREE.MeshBasicMaterial({ color: 0xfacc15 })
+    );
+    gripRing.rotation.x = Math.PI / 2;
+    gripRing.position.y = 0;
+    batMeshGroup.add(gripRing);
+
+    const batTaper = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.028, 0.016, 0.22, 20),
+      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.75, roughness: 0.2 })
+    );
+    batTaper.position.y = 0.38 + GRIP_CENTER_OFFSET;
+    batMeshGroup.add(batTaper);
+
+    const batBarrel = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.034, 0.028, 0.36, 24),
+      new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.65, roughness: 0.22 })
+    );
+    batBarrel.position.y = 0.67 + GRIP_CENTER_OFFSET;
+    batBarrel.castShadow = true;
+    batMeshGroup.add(batBarrel);
+
+    const batSweetSpotRing = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.0345, 0.0345, 0.14, 24),
+      new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.5, roughness: 0.25 })
+    );
+    batSweetSpotRing.position.y = 0.68 + GRIP_CENTER_OFFSET;
+    batMeshGroup.add(batSweetSpotRing);
+
+    // WebXR コントローラー＆グリップ空間のセットアップ
+    const controller0 = renderer.xr.getController(0);
+    const controller1 = renderer.xr.getController(1);
+    const controllerGrip0 = renderer.xr.getControllerGrip(0);
+    const controllerGrip1 = renderer.xr.getControllerGrip(1);
+    scene.add(controller0, controller1, controllerGrip0, controllerGrip1);
+
+    // 各グリップ空間の原点 (0,0,0) に視覚的な握りガイドリングを表示
+    [controllerGrip0, controllerGrip1].forEach(grip => {
+      const handGuide = new THREE.Mesh(
+        new THREE.TorusGeometry(0.028, 0.004, 10, 24),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.65 })
+      );
+      grip.add(handGuide);
+    });
+
+    // 非VR（PC）時のデフォルトバット位置
+    batHolder.position.set(0.35, 1.05, -0.35);
+    scene.add(batHolder);
+
+    // Meta Quest 3 の右コントローラー（handedness === 'right'）にバットを確実に同期
+    let attachedRightGrip = null;
+    function syncRightControllerGrip() {
+      if (!renderer.xr.isPresenting) {
+        if (batHolder.parent !== scene) {
+          scene.add(batHolder);
+        }
+        attachedRightGrip = null;
+        return;
+      }
+
+      const session = renderer.xr.getSession();
+      if (!session) return;
+
+      let targetGrip = null;
+      for (let i = 0; i < session.inputSources.length; i++) {
+        const src = session.inputSources[i];
+        if (src && src.handedness === 'right') {
+          targetGrip = i === 0 ? controllerGrip0 : controllerGrip1;
+          break;
+        }
+      }
+      if (!targetGrip) {
+        targetGrip = controllerGrip0;
+      }
+
+      if (attachedRightGrip !== targetGrip) {
+        targetGrip.add(batHolder);
+        batHolder.position.set(0, 0, 0);
+        batHolder.rotation.set(0, 0, 0);
+        attachedRightGrip = targetGrip;
+      }
+    }
+
+    // レーザーポインター（3Dボタン操作用）
+    [controller0, controller1].forEach(ctrl => {
+      const rayGeo = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(0, 0, -1.5)
+      ]);
+      const rayLine = new THREE.Line(rayGeo, new THREE.LineBasicMaterial({ color: 0x38bdf8 }));
+      ctrl.add(rayLine);
+    });
+
+    // =========================================================================
+    // 8. BASEBALL (2X DIAMETER), PITCH TYPES (1/3 SPEED + 4 MAGIC PITCHES)
+    // =========================================================================
+    const ballMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.074, 24, 24),
+      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35 })
+    );
+    ballMesh.castShadow = true;
+    ballMesh.visible = false;
+    scene.add(ballMesh);
+
+    // =========================================================================
+    // 8.5 EXAGGERATED IMPACT VFX (SHOCKWAVE RINGS, SPARK PARTICLES & FLASH LIGHT)
+    // =========================================================================
+    const impactFlashLight = new THREE.PointLight(0xfacc15, 0, 14);
+    scene.add(impactFlashLight);
+
+    const shockwaveRings = [];
+    const sparkParticles = [];
+    const sparkGeo = new THREE.SphereGeometry(0.038, 6, 6);
+
+    function spawnExaggeratedHitVFX(pos, power = 1.0) {
+      // 1. 強烈なフラッシュライト点灯
+      impactFlashLight.position.copy(pos);
+      impactFlashLight.color.setHex(power > 0.75 ? 0xfacc15 : 0x38bdf8);
+      impactFlashLight.intensity = 6.0 + power * 10.0;
+
+      // 2. 二重の衝撃波リング（ソニックブーム）
+      const ringCount = power > 0.65 ? 2 : 1;
+      for (let r = 0; r < ringCount; r++) {
+        const ringMesh = new THREE.Mesh(
+          new THREE.RingGeometry(0.08, 0.22 + power * 0.14, 32),
+          new THREE.MeshBasicMaterial({
+            color: r === 0 ? 0xfacc15 : 0x38bdf8,
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: 0.95
+          })
+        );
+        ringMesh.position.copy(pos);
+        ringMesh.lookAt(camera.getWorldPosition(new THREE.Vector3()));
+        scene.add(ringMesh);
+        shockwaveRings.push({
+          mesh: ringMesh,
+          age: -r * 0.05,
+          maxAge: 0.55 + power * 0.25,
+          growSpeed: 7.5 + power * 8.0
+        });
+      }
+
+      // 3. 大量の火花・光の破片パーティクル
+      const count = Math.floor(24 + power * 36);
+      const colors = [0xfacc15, 0xf97316, 0x38bdf8, 0xffffff, 0xf43f5e];
+      for (let i = 0; i < count; i++) {
+        const mat = new THREE.MeshBasicMaterial({
+          color: colors[i % colors.length],
+          transparent: true,
+          opacity: 1.0
+        });
+        const pMesh = new THREE.Mesh(sparkGeo, mat);
+        pMesh.position.copy(pos);
+        const scale = 0.7 + Math.random() * (0.9 + power * 0.9);
+        pMesh.scale.setScalar(scale);
+
+        const speed = (3.5 + Math.random() * 9.5) * (0.6 + power * 0.8);
+        const theta = Math.random() * Math.PI * 2;
+        const phi = Math.random() * Math.PI;
+        const vel = new THREE.Vector3(
+          Math.sin(phi) * Math.cos(theta) * speed,
+          Math.abs(Math.cos(phi)) * speed * 0.9 + 1.5,
+          -Math.abs(Math.sin(phi) * Math.sin(theta)) * speed * 1.2
+        );
+        scene.add(pMesh);
+        sparkParticles.push({
+          mesh: pMesh,
+          vel,
+          age: 0,
+          maxAge: 0.45 + Math.random() * 0.45
+        });
+      }
+    }
+
+    function updateExaggeratedVFX(dt) {
+      if (impactFlashLight.intensity > 0) {
+        impactFlashLight.intensity = Math.max(0, impactFlashLight.intensity - dt * 36);
+      }
+
+      for (let i = shockwaveRings.length - 1; i >= 0; i--) {
+        const s = shockwaveRings[i];
+        s.age += dt;
+        if (s.age < 0) continue;
+        if (s.age >= s.maxAge) {
+          scene.remove(s.mesh);
+          s.mesh.geometry.dispose();
+          s.mesh.material.dispose();
+          shockwaveRings.splice(i, 1);
+        } else {
+          const prog = s.age / s.maxAge;
+          const sc = 1 + prog * s.growSpeed;
+          s.mesh.scale.setScalar(sc);
+          s.mesh.material.opacity = (1 - prog) * 0.92;
+        }
+      }
+
+      for (let i = sparkParticles.length - 1; i >= 0; i--) {
+        const p = sparkParticles[i];
+        p.age += dt;
+        if (p.age >= p.maxAge) {
+          scene.remove(p.mesh);
+          p.mesh.material.dispose();
+          sparkParticles.splice(i, 1);
+        } else {
+          p.vel.y -= 9.8 * dt;
+          p.mesh.position.addScaledVector(p.vel, dt);
+          const prog = p.age / p.maxAge;
+          p.mesh.material.opacity = 1 - prog;
+          p.mesh.scale.multiplyScalar(0.96);
+        }
+      }
+    }
+
+    const trailPoints = [];
+    const MAX_TRAIL = 26;
+    const trailGeo = new THREE.BufferGeometry();
+    const trailMat = new THREE.LineBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.85 });
+    const trailLine = new THREE.Line(trailGeo, trailMat);
+    scene.add(trailLine);
+
+    function resetTrail() {
+      trailPoints.length = 0;
+      trailGeo.setFromPoints([]);
+    }
+
+    // 球速は1/3スロー仕様
+    const PITCH_CATALOG = [
+      { id: 'straight', name: 'ストレート', speedKmh: 38, isMagic: false, color: 0xffffff, curveX: 0, dropY: 0 },
+      { id: 'curve', name: 'ドロップカーブ', speedKmh: 33, isMagic: false, color: 0x38bdf8, curveX: -0.24, dropY: -0.35 },
+      { id: 'slider', name: 'スライダー', speedKmh: 36, isMagic: false, color: 0x60a5fa, curveX: -0.34, dropY: -0.12 },
+      { id: 'fork', name: '落差フォーク', speedKmh: 35, isMagic: false, color: 0x818cf8, curveX: 0, dropY: -0.45 },
+      { id: 'vanish', name: '【魔球】消える魔球', speedKmh: 37, isMagic: true, color: 0xc084fc, curveX: 0.08, dropY: -0.10 },
+      { id: 'zigzag', name: '【魔球】蛇行ジグザグ球', speedKmh: 34, isMagic: true, color: 0xf43f5e, curveX: 0, dropY: 0 },
+      { id: 'rising', name: '【魔球】ホップ・ライジング', speedKmh: 42, isMagic: true, color: 0xf97316, curveX: 0, dropY: 0.36 },
+      { id: 'skyball', name: '【魔球】超スロー・天空魔球', speedKmh: 24, isMagic: true, color: 0xfacc15, curveX: 0, dropY: -0.65 }
+    ];
+
+    // =========================================================================
+    // 9. GAME STATE & PITCHING / BATTING / SWING-SPEED-SCALED FLIGHT PHYSICS
+    // =========================================================================
+    const gameState = {
+      isRunning: false,
+      phase: 'IDLE', // IDLE | INTERVAL | WINDUP | PITCHING | HIT_FLIGHT
+      timer: 4.0,
+      windupTime: 0,
+      pitchTime: 0,
+      flightTime: 0,
+      score: 0,
+      streak: 0,
+      magicOnly: false,
+      currentPitch: PITCH_CATALOG[0],
+      ballPos: new THREE.Vector3(),
+      prevBallPos: new THREE.Vector3(),
+      ballVel: new THREE.Vector3(),
+      pitchStartPos: new THREE.Vector3(),
+      pitchTargetPos: new THREE.Vector3(),
+      pitchDuration: 1.6,
+      prevBatBase: new THREE.Vector3(),
+      prevBatTip: new THREE.Vector3(),
+      batSpeed: 0,
+      desktopSwingTimer: 0,
+      desktopSwingPowerSpeed: 12.0,
+      mouseDownTime: 0,
+      mouseMoveSpeed: 0,
+      mouseNorm: new THREE.Vector2(0, 0),
+      hitStopTimer: 0,
+      cameraShakeTimer: 0,
+      cameraShakeIntensity: 0
+    };
+
+    const statusTextEl = document.getElementById('status-text');
+    const hudScoreEl = document.getElementById('hud-score');
+    const hudStreakEl = document.getElementById('hud-streak');
+    const hudPitchEl = document.getElementById('hud-pitch');
+    const resultBannerEl = document.getElementById('result-banner');
+    const resultTitleEl = document.getElementById('result-title');
+    const resultSubEl = document.getElementById('result-sub');
+    const pcStartBtn = document.getElementById('pc-start-btn');
+    const pcExitBtn = document.getElementById('pc-exit-btn');
+
+    let bannerTimeout = null;
+    function showResultBanner(title, sub, colorClass = 'text-amber-500') {
+      resultTitleEl.textContent = title;
+      resultTitleEl.className = `text-3xl sm:text-5xl font-black tracking-wider ${colorClass}`;
+      resultSubEl.textContent = sub;
+      resultBannerEl.classList.remove('opacity-0', 'scale-90');
+      resultBannerEl.classList.add('opacity-100', 'scale-100');
+      clearTimeout(bannerTimeout);
+      bannerTimeout = setTimeout(() => {
+        resultBannerEl.classList.remove('opacity-100', 'scale-100');
+        resultBannerEl.classList.add('opacity-0', 'scale-90');
+      }, 2800);
+    }
+
+    function startGame() {
+      sound.init();
+      sound.startBGM();
+      sound.playButtonClick();
+
+      gameState.isRunning = true;
+      gameState.phase = 'INTERVAL';
+      gameState.timer = 1.5;
+      batHolder.visible = true;
+      syncRightControllerGrip();
+
+      pcStartBtn.textContent = '▶ プレイ中 (リスタート)';
+      statusTextEl.textContent = 'プレイ中！ピッチャーロボットの投球に合わせてスイングしよう！';
+      updateScoreboard('PLAY BALL!', 'バットを構えて投球を待とう！', '-- km/h');
+    }
+
+    function exitGame() {
+      sound.playButtonClick();
+      gameState.isRunning = false;
+      gameState.phase = 'IDLE';
+      ballMesh.visible = false;
+      batHolder.visible = false;
+      robotHeldBall.visible = true;
+      resetTrail();
+
+      pcStartBtn.textContent = '▶ スタート (バット出現)';
+      statusTextEl.textContent = '停止中。「▶ スタート」を押すと右コントローラーにバットが出現します';
+      updateScoreboard('PAUSED / EXIT', '「▶ スタート」を押すと再開します', '-- km/h');
+
+      if (renderer.xr.isPresenting) {
+        const session = renderer.xr.getSession();
+        if (session) session.end().catch(() => {});
+      }
+    }
+
+    function startWindup() {
+      const pool = gameState.magicOnly ? PITCH_CATALOG.filter(p => p.isMagic) : PITCH_CATALOG;
+      const pitch = pool[Math.floor(Math.random() * pool.length)];
+      gameState.currentPitch = pitch;
+      gameState.phase = 'WINDUP';
+      gameState.windupTime = 0;
+
+      robotHeldBall.visible = true;
+      robotVisorMat.color.setHex(pitch.isMagic ? 0xfacc15 : 0x38bdf8);
+      robotVisorMat.emissive.setHex(pitch.isMagic ? 0xd97706 : 0x0ea5e9);
+
+      hudPitchEl.textContent = pitch.name;
+      statusTextEl.textContent = `ピッチャーロボット投球モーション！球種: ${pitch.name}`;
+      sound.playPitchMachineBeep(pitch.isMagic);
+      updateScoreboard(pitch.isMagic ? '⚠️ 魔球の気配！' : 'PITCHING...', `球種: ${pitch.name}`, `${pitch.speedKmh} km/h`);
+    }
+
+    function releaseBallFromRobot() {
+      const pitch = gameState.currentPitch;
+      gameState.phase = 'PITCHING';
+      gameState.pitchTime = 0;
+      robotHeldBall.visible = false;
+
+      // ピッチャーロボットのリリース地点から、バッターのストライクゾーン（Z = 0）へ必ず届く到達目標を設定
+      gameState.pitchStartPos.copy(PITCH_RELEASE_POS);
+      gameState.pitchTargetPos.set(
+        (Math.random() - 0.5) * 0.38,     // ストライクゾーン左右幅（打てる範囲内に収束）
+        0.78 + Math.random() * 0.44,      // ストライクゾーン高さ（0.78m〜1.22m）
+        0.0                               // ホームベース中心（Z = 0）
+      );
+
+      const speedMps = (pitch.speedKmh * 1000) / 3600;
+      const distZ = Math.abs(gameState.pitchTargetPos.z - gameState.pitchStartPos.z);
+      gameState.pitchDuration = distZ / speedMps;
+
+      gameState.ballPos.copy(gameState.pitchStartPos);
+      gameState.prevBallPos.copy(gameState.ballPos);
+
+      // 初期速度ベクトル（後の軌跡表示・表示速度用）
+      gameState.ballVel.subVectors(gameState.pitchTargetPos, gameState.pitchStartPos).divideScalar(gameState.pitchDuration);
+
+      ballMesh.position.copy(gameState.ballPos);
+      ballMesh.material.color.setHex(pitch.color);
+      ballMesh.material.transparent = true;
+      ballMesh.material.opacity = 1.0;
+      ballMesh.visible = true;
+
+      resetTrail();
+      trailMat.color.setHex(pitch.color);
+    }
+
+    function getBatSegmentWorld(outBase, outTip) {
+      batMeshGroup.updateWorldMatrix(true, false);
+      outBase.set(0, 0.25 + GRIP_CENTER_OFFSET, 0).applyMatrix4(batMeshGroup.matrixWorld);
+      outTip.set(0, 0.85 + GRIP_CENTER_OFFSET, 0).applyMatrix4(batMeshGroup.matrixWorld);
+    }
+
+    function closestPointsSegmentToSegment(p1, q1, p2, q2) {
+      const d1 = new THREE.Vector3().subVectors(q1, p1);
+      const d2 = new THREE.Vector3().subVectors(q2, p2);
+      const r = new THREE.Vector3().subVectors(p1, p2);
+      const a = d1.dot(d1);
+      const e = d2.dot(d2);
+      const f = d2.dot(r);
+
+      let s = 0, t = 0;
+      if (a <= 1e-6 && e <= 1e-6) {
+        s = t = 0;
+      } else if (a <= 1e-6) {
+        s = 0;
+        t = Math.max(0, Math.min(1, f / e));
+      } else {
+        const c = d1.dot(r);
+        if (e <= 1e-6) {
+          t = 0;
+          s = Math.max(0, Math.min(1, -c / a));
+        } else {
+          const b = d1.dot(d2);
+          const denom = a * e - b * b;
+          s = denom !== 0 ? Math.max(0, Math.min(1, (b * f - c * e) / denom)) : 0;
+          t = (b * s + f) / e;
+          if (t < 0) {
+            t = 0;
+            s = Math.max(0, Math.min(1, -c / a));
+          } else if (t > 1) {
+            t = 1;
+            s = Math.max(0, Math.min(1, (b - c) / a));
+          }
+        }
+      }
+      const c1 = new THREE.Vector3().copy(p1).addScaledVector(d1, s);
+      const c2 = new THREE.Vector3().copy(p2).addScaledVector(d2, t);
+      return { dist: c1.distanceTo(c2), batT: s, ballT: t, batPoint: c1, ballPoint: c2 };
+    }
+
+    function triggerHaptics(intensity = 0.85, durationMs = 110) {
+      const session = renderer.xr.getSession();
+      if (!session) return;
+      for (const source of session.inputSources) {
+        if (source.handedness === 'right' && source.gamepad && source.gamepad.hapticActuators && source.gamepad.hapticActuators.length > 0) {
+          source.gamepad.hapticActuators[0].pulse(intensity, durationMs).catch(() => {});
+        }
+      }
+    }
+
+    // バットの振り抜きスピードに合わせて飛びづらさ・飛距離を調整した打球処理
+    function handleBatHit(hitInfo, batVelocityVec) {
+      gameState.phase = 'HIT_FLIGHT';
+      gameState.flightTime = 0;
+
+      // バットの芯（batT: 0.55〜0.88）で捉えたかどうかのミート精度 (0.35 〜 1.0)
+      const sweetDist = Math.abs(hitInfo.batT - 0.72);
+      const sweetSpotFactor = Math.max(0.35, 1.0 - sweetDist * 1.15);
+
+      // スイング速度の正規化（ゆっくり当てただけ: ~2m/s → 0.0、フルスイング: ~22m/s → 1.0）
+      const minSwing = 2.0;
+      const maxSwing = 22.0;
+      const swingNorm = Math.max(0.0, Math.min(1.0, (gameState.batSpeed - minSwing) / (maxSwing - minSwing)));
+
+      // 総合打球パワー（スイング速度75% + ミート芯精度25%）
+      const hitQuality = Math.min(1.0, swingNorm * 0.75 + swingNorm * sweetSpotFactor * 0.25);
+
+      // ド派手なヒットストップ・カメラシェイク・衝撃波VFXを発動
+      gameState.hitStopTimer = 0.045 + hitQuality * 0.055;
+      gameState.cameraShakeTimer = 0.22 + hitQuality * 0.25;
+      gameState.cameraShakeIntensity = 0.018 + hitQuality * 0.045;
+      spawnExaggeratedHitVFX(hitInfo.ballPoint, hitQuality);
+
+      // ボールのトレイルと発光も打撃パワーに応じて巨大化
+      ballMesh.material.color.setHex(hitQuality > 0.75 ? 0xfacc15 : 0x38bdf8);
+      trailLine.material.color.setHex(hitQuality > 0.75 ? 0xfacc15 : 0x38bdf8);
+
+      sound.playBatCrack(hitQuality);
+      triggerHaptics(Math.min(1.0, 0.55 + hitQuality * 0.45), Math.round(140 + hitQuality * 180));
+
+      // 飛びすぎを抑えつつ、スイングが速いほど飛距離が伸びる現実的な初速設定 (6.5 m/s 〜 24.5 m/s)
+      const exitSpeedMps = 6.5 + Math.pow(swingNorm, 1.15) * (13.5 + sweetSpotFactor * 4.5);
+      const exitSpeedKmh = Math.round(exitSpeedMps * 3.6);
+
+      // 打ち出し角度もスイング速度と上下ミート位置に応じて変化（遅いスイングはゴロ〜浅いフライ）
+      const verticalOffset = hitInfo.ballPoint.y - hitInfo.batPoint.y;
+      const baseAngle = 4 + swingNorm * 22; // 遅いと4度(ゴロ)、速いと26度(ライナー〜フライ)
+      const launchAngleDeg = Math.max(-4, Math.min(42, baseAngle - verticalOffset * 130));
+      const launchRad = THREE.MathUtils.degToRad(launchAngleDeg);
+
+      // 左右の打ち分け方向
+      const horizontalAngle = Math.max(-0.48, Math.min(0.48, batVelocityVec.x * 0.045 + (hitInfo.ballPoint.z * 0.55)));
+
+      gameState.ballVel.set(
+        Math.sin(horizontalAngle) * Math.cos(launchRad) * exitSpeedMps,
+        Math.sin(launchRad) * exitSpeedMps,
+        -Math.cos(horizontalAngle) * Math.cos(launchRad) * exitSpeedMps
+      );
+
+      ballMesh.material.opacity = 1.0;
+
+      // 空気抵抗を考慮したリアルな推定飛距離計算
+      const rawRange = (exitSpeedMps * exitSpeedMps * Math.sin(2 * Math.max(0.05, launchRad))) / 9.8;
+      const estDist = Math.max(3, Math.round(rawRange * 0.78));
+      const swingSpeedKmh = Math.round(gameState.batSpeed * 3.6);
+
+      gameState.streak++;
+      let points = Math.round(exitSpeedKmh * 4 + estDist * 15);
+      let label = 'HIT!';
+      let colorCls = 'text-sky-600';
+
+      if (estDist >= 33 && launchAngleDeg >= 14) {
+        points += 1500;
+        label = 'HOME RUN!!';
+        colorCls = 'text-amber-500';
+        sound.playHomeRunFanfare(false);
+        spectators.forEach(s => { s.cheerTimer = 3.0; });
+      } else if (estDist >= 20) {
+        points += 400;
+        label = 'CLEAN HIT!';
+        colorCls = 'text-emerald-600';
+        spectators.forEach(s => { s.cheerTimer = 1.8; });
+      } else if (estDist >= 11) {
+        label = 'INFIELD HIT';
+        colorCls = 'text-sky-600';
+      } else {
+        label = 'BUNT / WEAK HIT';
+        colorCls = 'text-slate-600';
+      }
+
+      gameState.score += points;
+      hudScoreEl.textContent = gameState.score;
+      hudStreakEl.textContent = gameState.streak;
+
+      const subInfo = `スイング ${swingSpeedKmh}km/h ・ 打球 ${exitSpeedKmh}km/h ・ 推定飛距離 ${estDist}m (+${points}pts)`;
+      showResultBanner(label, subInfo, colorCls);
+      updateScoreboard(label, subInfo, `${exitSpeedKmh} km/h`);
+    }
+
+    function checkTargetCollision() {
+      for (const target of hrTargets) {
+        const tPos = target.group.position;
+        const dx = gameState.ballPos.x - tPos.x;
+        const dy = gameState.ballPos.y - tPos.y;
+        const dz = Math.abs(gameState.ballPos.z - tPos.z);
+        if (dz < 0.75 && Math.hypot(dx, dy) <= target.radius + 0.16) {
+          target.flashTimer = 2.8;
+          gameState.score += 3000;
+          hudScoreEl.textContent = gameState.score;
+          sound.playHomeRunFanfare(true);
+          spectators.forEach(s => { s.cheerTimer = 3.5; });
+          showResultBanner('🎯 TARGET JACKPOT!!', 'ホームランの的直撃ボーナス +3000 PTS!!', 'text-rose-600');
+          updateScoreboard('TARGET JACKPOT!', 'ホームラン的直撃 +3000 PTS!!', 'JACKPOT');
+          return true;
+        }
+      }
+      return false;
+    }
+
+    function handleMissOrEnd(reasonText) {
+      gameState.phase = 'INTERVAL';
+      gameState.timer = 4.0;
+      ballMesh.visible = false;
+      robotHeldBall.visible = true;
+      if (reasonText) {
+        gameState.streak = 0;
+        hudStreakEl.textContent = 0;
+        sound.playMiss();
+        showResultBanner('STRIKE / MISS', reasonText, 'text-rose-500');
+        updateScoreboard('MISS!', reasonText, `${gameState.currentPitch.speedKmh} km/h`);
+      }
+    }
+
+    // =========================================================================
+    // 10. UI & INPUT EVENT HANDLERS (PC MOUSE + WEBXR CONTROLLERS)
+    // =========================================================================
+    pcStartBtn.addEventListener('click', () => startGame());
+    pcExitBtn.addEventListener('click', () => exitGame());
+
+    const bgmToggleBtn = document.getElementById('bgm-toggle-btn');
+    bgmToggleBtn.addEventListener('click', () => {
+      const isOn = sound.toggleBGM();
+      bgmToggleBtn.textContent = isOn ? '🎵 BGM: ON' : '🔇 BGM: OFF';
+    });
+
+    const modeToggleBtn = document.getElementById('mode-toggle-btn');
+    modeToggleBtn.addEventListener('click', () => {
+      sound.init();
+      gameState.magicOnly = !gameState.magicOnly;
+      modeToggleBtn.textContent = gameState.magicOnly ? 'モード: 魔球のみ！' : 'モード: 魔球ミックス';
+    });
+
+    [controller0, controller1].forEach(ctrl => {
+      ctrl.addEventListener('selectstart', () => {
+        sound.init();
+        const raycaster = new THREE.Raycaster();
+        const tempMat = new THREE.Matrix4().extractRotation(ctrl.matrixWorld);
+        const origin = new THREE.Vector3().setFromMatrixPosition(ctrl.matrixWorld);
+        const dir = new THREE.Vector3(0, 0, -1).applyMatrix4(tempMat);
+        raycaster.set(origin, dir);
+
+        if (raycaster.intersectObject(startBtn3D.cap, true).length > 0) {
+          startBtn3D.pressedCooldown = 0.35;
+          startGame();
+        } else if (raycaster.intersectObject(exitBtn3D.cap, true).length > 0) {
+          exitBtn3D.pressedCooldown = 0.35;
+          exitGame();
+        }
+      });
+    });
+
+    // PC操作：マウス移動速度・長押し時間に応じたスイング速度調整＆右ドラッグカメラ回転
+    let isRightDragging = false;
+    let prevMouseX = 0;
+    let prevMouseY = 0;
+    let cameraYaw = 0;
+    let cameraPitch = 0;
+
+    window.addEventListener('contextmenu', e => e.preventDefault());
+
+    window.addEventListener('mousemove', e => {
+      if (renderer.xr.isPresenting) return;
+      if (isRightDragging) {
+        const dx = e.clientX - prevMouseX;
+        const dy = e.clientY - prevMouseY;
+        cameraYaw -= dx * 0.004;
+        cameraPitch = Math.max(-0.6, Math.min(0.6, cameraPitch - dy * 0.004));
+        camera.rotation.order = 'YXZ';
+        camera.rotation.y = cameraYaw;
+        camera.rotation.x = cameraPitch;
+        prevMouseX = e.clientX;
+        prevMouseY = e.clientY;
+        return;
+      }
+
+      const newX = (e.clientX / window.innerWidth) * 2 - 1;
+      const newY = -(e.clientY / window.innerHeight) * 2 + 1;
+      const deltaMove = Math.hypot(newX - gameState.mouseNorm.x, newY - gameState.mouseNorm.y);
+      gameState.mouseMoveSpeed = Math.min(12.0, deltaMove * 180);
+      gameState.mouseNorm.set(newX, newY);
+    });
+
+    window.addEventListener('mousedown', e => {
+      if (e.target.closest('button')) return;
+      sound.init();
+      if (e.button === 2) {
+        isRightDragging = true;
+        prevMouseX = e.clientX;
+        prevMouseY = e.clientY;
+      } else if (e.button === 0 && !renderer.xr.isPresenting && gameState.isRunning) {
+        gameState.mouseDownTime = performance.now();
+      }
+    });
+
+    window.addEventListener('mouseup', e => {
+      if (e.button === 2) {
+        isRightDragging = false;
+      } else if (e.button === 0 && !renderer.xr.isPresenting && gameState.isRunning && gameState.mouseDownTime > 0) {
+        // クリック長押し時間（溜め）またはマウス移動速度からスイング速度（5〜22 m/s）を決定
+        const holdSec = Math.min(0.6, (performance.now() - gameState.mouseDownTime) / 1000);
+        const chargeRatio = Math.min(1.0, holdSec / 0.45 + gameState.mouseMoveSpeed * 0.04);
+        gameState.desktopSwingPowerSpeed = 5.0 + chargeRatio * 17.0;
+        gameState.desktopSwingTimer = 0.24;
+        gameState.mouseDownTime = 0;
+        sound.playWhoosh(gameState.desktopSwingPowerSpeed);
+      }
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // =========================================================================
+    // 11. MAIN ANIMATION & PHYSICS LOOP
+    // =========================================================================
+    const clock = new THREE.Clock();
+    const curBatBase = new THREE.Vector3();
+    const curBatTip = new THREE.Vector3();
+    const tipVel = new THREE.Vector3();
+    const handWorldPos = new THREE.Vector3();
+    const btnWorldPos = new THREE.Vector3();
+
+    getBatSegmentWorld(gameState.prevBatBase, gameState.prevBatTip);
+    updateScoreboard();
+
+    function checkPhysical3DButtonTouch(btnObj, onPress) {
+      if (btnObj.pressedCooldown > 0) return;
+      btnObj.cap.getWorldPosition(btnWorldPos);
+
+      const sources = renderer.xr.isPresenting ? [controller0, controller1] : [];
+      for (const ctrl of sources) {
+        ctrl.getWorldPosition(handWorldPos);
+        if (handWorldPos.distanceTo(btnWorldPos) < 0.13) {
+          btnObj.pressedCooldown = 0.5;
+          triggerHaptics(0.7, 80);
+          onPress();
+          break;
+        }
+      }
+    }
+
+    function animate() {
+      const rawDt = Math.min(clock.getDelta(), 0.05);
+
+      // ド派手演出の更新（ヒットストップ中でも衝撃波やフラッシュは進行）
+      updateExaggeratedVFX(rawDt);
+
+      // カメラシェイク（PC視点時の衝撃揺れ）
+      if (!renderer.xr.isPresenting) {
+        if (gameState.cameraShakeTimer > 0) {
+          gameState.cameraShakeTimer -= rawDt;
+          const shake = gameState.cameraShakeIntensity * (gameState.cameraShakeTimer / 0.45);
+          camera.position.set(
+            (Math.random() - 0.5) * shake,
+            1.62 + (Math.random() - 0.5) * shake,
+            (Math.random() - 0.5) * shake
+          );
+        } else {
+          camera.position.set(0, 1.62, 0);
+        }
+      }
+
+      // ヒットストップ（当たった瞬間の「タメ」演出）
+      if (gameState.hitStopTimer > 0) {
+        gameState.hitStopTimer -= rawDt;
+        renderer.render(scene, camera);
+        return;
+      }
+
+      const dt = rawDt;
+
+      syncRightControllerGrip();
+
+      [startBtn3D, exitBtn3D].forEach(b => {
+        if (b.pressedCooldown > 0) {
+          b.pressedCooldown = Math.max(0, b.pressedCooldown - dt);
+          b.cap.position.z = 0.008;
+        } else {
+          b.cap.position.z = 0.025;
+        }
+      });
+      checkPhysical3DButtonTouch(startBtn3D, startGame);
+      checkPhysical3DButtonTouch(exitBtn3D, exitGame);
+
+      // PCモードでのバット位置・スイングアニメーション更新
+      if (!renderer.xr.isPresenting && batHolder.visible) {
+        const targetX = 0.34 + gameState.mouseNorm.x * 0.38;
+        const targetY = 1.05 + gameState.mouseNorm.y * 0.35;
+        batHolder.position.lerp(new THREE.Vector3(targetX, targetY, -0.32), 0.25);
+        gameState.mouseMoveSpeed *= 0.85;
+
+        if (gameState.desktopSwingTimer > 0) {
+          gameState.desktopSwingTimer -= dt;
+          const prog = 1 - (gameState.desktopSwingTimer / 0.24);
+          batHolder.rotation.set(0.25, -0.4 + Math.sin(prog * Math.PI) * 2.4, -0.35);
+        } else {
+          batHolder.rotation.set(0.15, -0.25, -0.2);
+        }
+      }
+
+      // バットのワールド座標・スイング速度計算
+      getBatSegmentWorld(curBatBase, curBatTip);
+      tipVel.subVectors(curBatTip, gameState.prevBatTip).divideScalar(Math.max(dt, 0.001));
+      const measuredSpeed = tipVel.length();
+
+      if (!renderer.xr.isPresenting && gameState.desktopSwingTimer > 0) {
+        gameState.batSpeed = gameState.desktopSwingPowerSpeed;
+      } else {
+        gameState.batSpeed = measuredSpeed;
+      }
+
+      // 隣接ブースのNPCバッター更新
+      npcBatters.forEach(npc => {
+        npc.timer += dt;
+        const cycle = npc.timer % 5.2;
+        if (cycle < 3.6) {
+          const bProg = cycle / 3.6;
+          npc.ball.position.set(npc.baseX, 1.05 + Math.sin(bProg * Math.PI) * 0.35, -18.4 + bProg * 18.4);
+          npc.armPivot.rotation.set(0.2, 0, -0.4);
+        } else if (cycle < 4.0) {
+          const sProg = (cycle - 3.6) / 0.4;
+          npc.armPivot.rotation.set(0.5, -Math.sin(sProg * Math.PI) * 2.2, -1.2);
+          const fProg = (cycle - 3.6) / 1.6;
+          npc.ball.position.set(npc.baseX - fProg * 3.5, 1.05 + Math.sin(fProg * Math.PI) * 4.2, -fProg * 26);
+        } else {
+          const fProg = (cycle - 3.6) / 1.6;
+          npc.ball.position.set(npc.baseX - fProg * 3.5, 1.05 + Math.sin(fProg * Math.PI) * 4.2, -fProg * 26);
+          npc.armPivot.rotation.set(0.2, 0, -0.4);
+        }
+      });
+
+      // 観客の歓声モーション更新
+      spectators.forEach((s, i) => {
+        s.phase += dt * 2.5;
+        if (s.cheerTimer > 0) {
+          s.cheerTimer -= dt;
+          const wave = Math.sin(s.phase * 5) * 0.35;
+          s.leftArm.rotation.z = 2.6 + wave;
+          s.rightArm.rotation.z = -2.6 - wave;
+          s.person.position.y = Math.abs(Math.sin(s.phase * 4)) * 0.14;
+        } else {
+          s.leftArm.rotation.z = 0.15 + Math.sin(s.phase) * 0.04;
+          s.rightArm.rotation.z = -0.15 - Math.sin(s.phase) * 0.04;
+          s.person.position.y = 0;
+        }
+      });
+
+      // ホームラン的のフラッシュ演出更新
+      hrTargets.forEach(t => {
+        if (t.flashTimer > 0) {
+          t.flashTimer -= dt;
+          const blink = Math.sin(t.flashTimer * 28) > 0;
+          t.outerRing.material.emissiveIntensity = blink ? 2.5 : 0.3;
+          t.centerBull.material.emissiveIntensity = blink ? 2.8 : 0.5;
+        } else {
+          t.outerRing.material.emissiveIntensity = 0.4;
+          t.centerBull.material.emissiveIntensity = 0.6;
+        }
+      });
+
+      // ピッチャーロボット＆ボール進行ステートマシン
+      if (gameState.isRunning) {
+        if (gameState.phase === 'INTERVAL') {
+          gameState.timer -= dt;
+          const breathe = Math.sin(gameState.timer * 3.0) * 0.03;
+          robotTorso.position.y = 1.15 + breathe;
+          robotTorso.rotation.y = Math.sin(gameState.timer * 1.5) * 0.06;
+          pitchingArmPivot.rotation.x = -0.35;
+          robotLeftLeg.position.set(-0.18, 0.62, 0);
+
+          if (gameState.timer <= 0) {
+            startWindup();
+          }
+        } else if (gameState.phase === 'WINDUP') {
+          gameState.windupTime += dt;
+          const wDur = 1.15;
+          const p = Math.min(1, gameState.windupTime / wDur);
+
+          if (p < 0.55) {
+            const lift = p / 0.55;
+            robotLeftLeg.position.set(-0.18, 0.62 + lift * 0.38, lift * 0.25);
+            robotTorso.rotation.y = -lift * 0.55;
+            pitchingArmPivot.rotation.x = -0.35 - lift * 2.2;
+          } else {
+            const stride = (p - 0.55) / 0.45;
+            robotLeftLeg.position.set(-0.18, 1.0 - stride * 0.38, 0.25 + stride * 0.45);
+            robotTorso.rotation.y = -0.55 + stride * 0.95;
+            pitchingArmPivot.rotation.x = -2.55 + stride * 3.4;
+          }
+
+          if (p >= 1) {
+            releaseBallFromRobot();
+          }
+        } else if (gameState.phase === 'PITCHING') {
+          gameState.pitchTime += dt;
+          const pitch = gameState.currentPitch;
+
+          // ピッチャーリリース(prog=0)からバッター手元(prog=1)までの進行度（1.0を超えても直進継続）
+          const prog = gameState.pitchTime / gameState.pitchDuration;
+
+          // フォロースルー減衰
+          pitchingArmPivot.rotation.x = THREE.MathUtils.lerp(pitchingArmPivot.rotation.x, 0.4, dt * 4);
+          robotTorso.rotation.y = THREE.MathUtils.lerp(robotTorso.rotation.y, 0, dt * 4);
+          robotLeftLeg.position.lerp(new THREE.Vector3(-0.18, 0.62, 0), dt * 4);
+
+          gameState.prevBallPos.copy(gameState.ballPos);
+
+          // 1. 基本直線軌道：必ずストライクゾーン（pitchTargetPos）へ到達する
+          gameState.ballPos.lerpVectors(gameState.pitchStartPos, gameState.pitchTargetPos, prog);
+
+          // 2. 途中経過（0 < prog < 1）での変則軌道・魔球モーション（prog=1で必ずストライクゾーンに収束！）
+          const envelope = prog <= 1.0 ? Math.sin(prog * Math.PI) : 0; // リリース時0 → 途中最大 → 打者到達時0
+
+          if (pitch.id === 'zigzag') {
+            // 蛇行ジグザグ魔球：左右＆上下に激しくうねりながら最後はストライクゾーンへ飛び込む
+            gameState.ballPos.x += Math.sin(prog * Math.PI * 6.0) * 0.48 * envelope;
+            gameState.ballPos.y += Math.cos(prog * Math.PI * 5.0) * 0.22 * envelope;
+          } else if (pitch.id === 'rising') {
+            // ホップ・ライジング魔球：低めを這うように進み、打者手前で急浮上してストライクゾーンへ
+            gameState.ballPos.y -= Math.pow(envelope, 1.3) * 0.55;
+          } else if (pitch.id === 'skyball') {
+            // 超スロー・天空魔球：高く舞い上がる大放物線を描き、上からストライクゾーンへ落ちる
+            gameState.ballPos.y += envelope * 2.15;
+          } else {
+            // 通常球種・カーブ・スライダー・フォークの自然な重力弧と変化球の膨らみ（最後は必ずゾーンへ！）
+            const baseArc = envelope * 0.28;
+            gameState.ballPos.y += baseArc - envelope * pitch.dropY;
+            gameState.ballPos.x += envelope * pitch.curveX;
+          }
+
+          if (pitch.id === 'vanish') {
+            // 消える魔球：中盤（prog 0.35〜0.78）で透明化し、打者の手前（prog > 0.78）で再び実体化！
+            if (prog > 0.35 && prog < 0.78) {
+              ballMesh.material.opacity = 0.04;
+            } else {
+              ballMesh.material.opacity = 1.0;
+            }
+          }
+
+          // 打撃計算用に現在フレームの瞬間速度ベクトルを更新
+          gameState.ballVel.subVectors(gameState.ballPos, gameState.prevBallPos).divideScalar(Math.max(dt, 0.001));
+
+          ballMesh.position.copy(gameState.ballPos);
+          ballMesh.rotation.x += dt * 16;
+
+          if (ballMesh.material.opacity > 0.25) {
+            trailPoints.push(gameState.ballPos.clone());
+            if (trailPoints.length > MAX_TRAIL) trailPoints.shift();
+            trailGeo.setFromPoints(trailPoints);
+          }
+
+          // スイング衝突判定（直径2倍ボール半径 0.074 + バット半径 0.036 = 0.110）
+          if (batHolder.visible && gameState.batSpeed > 1.8) {
+            const hit = closestPointsSegmentToSegment(
+              curBatBase, curBatTip,
+              gameState.prevBallPos, gameState.ballPos
+            );
+            if (hit.dist <= 0.112) {
+              handleBatHit(hit, tipVel);
+            }
+          }
+
+          if (gameState.phase === 'PITCHING' && gameState.ballPos.z > 1.8) {
+            handleMissOrEnd(`${pitch.name}を見逃し / 空振り！`);
+          }
+        } else if (gameState.phase === 'HIT_FLIGHT') {
+          gameState.flightTime += dt;
+          gameState.prevBallPos.copy(gameState.ballPos);
+
+          // 空気抵抗（飛びすぎ防止のため飛行中に適度に減速）
+          const drag = Math.max(0.85, 1.0 - 0.38 * dt);
+          gameState.ballVel.x *= drag;
+          gameState.ballVel.z *= drag;
+          gameState.ballVel.y -= 9.8 * dt;
+          gameState.ballPos.addScaledVector(gameState.ballVel, dt);
+
+          // 芝生でのバウンド＆転がり減衰（直径2倍ボール半径 0.074）
+          if (gameState.ballPos.y < 0.074) {
+            gameState.ballPos.y = 0.074;
+            gameState.ballVel.y = Math.abs(gameState.ballVel.y) * 0.42;
+            gameState.ballVel.x *= 0.65;
+            gameState.ballVel.z *= 0.65;
+          }
+
+          ballMesh.position.copy(gameState.ballPos);
+          trailPoints.push(gameState.ballPos.clone());
+          if (trailPoints.length > MAX_TRAIL) trailPoints.shift();
+          trailGeo.setFromPoints(trailPoints);
+
+          if (checkTargetCollision()) {
+            handleMissOrEnd(null);
+          } else if (
+            gameState.ballPos.z < -34.5 ||
+            Math.abs(gameState.ballPos.x) > 10.5 ||
+            gameState.flightTime > 3.6 ||
+            (gameState.flightTime > 0.5 && gameState.ballVel.length() < 0.8)
+          ) {
+            handleMissOrEnd(null);
+          }
+        }
+      }
+
+      gameState.prevBatBase.copy(curBatBase);
+      gameState.prevBatTip.copy(curBatTip);
+
+      renderer.render(scene, camera);
+    }
+
+    renderer.setAnimationLoop(animate);
+  </script>
+</body>
+</html>
